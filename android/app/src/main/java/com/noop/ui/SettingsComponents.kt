@@ -1,10 +1,9 @@
 package com.noop.ui
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,35 +59,38 @@ internal fun ToggleCheckbox(
     enabled: Boolean = true,
     interactive: Boolean = true,
 ) {
-    // A circular toggle that reads like a checkbox but with NOOP's palette:
-    // accent fill when checked, hairline border when off, surface base checkmark.
+    // Checkbox fill animation only.
+    val fillColor by animateColorAsState(
+        targetValue = if (checked) Palette.accent else Color.Transparent,
+        animationSpec = tween(150),
+        label = "toggle_checkbox_fill",
+    )
+    val borderColor = if (checked) Color.Transparent else Palette.hairline
+
     // When [interactive] is false the circle is visual only: an enclosing row owns
     // the tap target and the accessibility state, and taps on the circle pass to it.
     Box(
-        modifier = modifier
-            .size(48.dp)
-            .then(
-                if (interactive) Modifier.toggleable(
-                    value = checked,
-                    enabled = enabled,
-                    role = Role.Checkbox,
-                    onValueChange = onCheckedChange,
-                ) else Modifier
-            ),
+        modifier = modifier.size(48.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
                 .size(16.dp)
                 .clip(CircleShape)
+                .then(
+                    if (interactive) Modifier.toggleable(
+                        value = checked,
+                        enabled = enabled,
+                        role = Role.Checkbox,
+                        onValueChange = onCheckedChange,
+                    ) else Modifier
+                )
                 .border(
                     width = 1.5.dp,
-                    color = if (checked) Color.Transparent else Palette.hairline,
+                    color = borderColor,
                     shape = CircleShape,
                 )
-                .background(
-                    if (checked) Palette.accent else Color.Transparent
-                ),
+                .background(fillColor),
             contentAlignment = Alignment.Center,
         ) {
             if (checked) {
