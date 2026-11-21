@@ -392,7 +392,7 @@ internal fun ForgeMetricTile(label: String, value: String?, unit: String?, tint:
         Column(Modifier.heightIn(min = minHeight), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 if (icon != null) {
-                    androidx.compose.material3.Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+                    MetricSquircleIcon(icon, tint, false)
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(label, style = Forge.type.footnote.copy(fontWeight = FontWeight.Medium), color = colors.textSecondary,

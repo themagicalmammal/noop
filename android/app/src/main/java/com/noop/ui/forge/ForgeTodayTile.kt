@@ -2,6 +2,7 @@ package com.noop.ui.forge
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -108,18 +110,43 @@ internal fun ForgeTodayTile(icon: ImageVector, tint: Color, label: String, value
  * against the gradient, so the metric's identity comes from the shape of the colour, not a flat tint.
  */
 @Composable
-private fun MetricSquircleIcon(icon: ImageVector, tint: Color, dense: Boolean) {
+internal fun MetricSquircleIcon(icon: ImageVector, tint: Color, dense: Boolean) {
     val plateSize = if (dense) 16.dp else 20.dp
     val cornerRadius = (plateSize.value * 0.24f).dp
     val topColor = tint.lerpTowards(Color.White, 0.45f)
     val bottomColor = tint.lerpTowards(Color(0xFF1A1A2E), 0.35f)
     Box(
-        modifier = Modifier.size(plateSize).background(
-            Brush.verticalGradient(0f to topColor, 1f to bottomColor),
-            RoundedCornerShape(cornerRadius)
-        ),
+        modifier = Modifier.size(plateSize).clip(RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
+        // Base vertical gradient
+        Box(
+            modifier = Modifier.matchParentSize().background(
+                Brush.verticalGradient(0f to topColor, 1f to bottomColor)
+            )
+        )
+        // Glossy sheen: soft white highlight along the top edge
+        Box(
+            modifier = Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.35f),
+                    0.25f to Color.White.copy(alpha = 0.1f),
+                    0.5f to Color.Transparent
+                )
+            )
+        )
+        // Faint inner glow: subtle inner stroke
+        Box(
+            modifier = Modifier.matchParentSize().border(
+                width = 0.5.dp,
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.25f),
+                    0.5f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.15f)
+                ),
+                shape = RoundedCornerShape(cornerRadius)
+            )
+        )
         Icon(
             icon,
             contentDescription = null,
@@ -130,7 +157,7 @@ private fun MetricSquircleIcon(icon: ImageVector, tint: Color, dense: Boolean) {
 }
 
 /** Blend [this] color toward [target] by [fraction] (0 = this, 1 = target). */
-private fun Color.lerpTowards(target: Color, fraction: Float): Color {
+internal fun Color.lerpTowards(target: Color, fraction: Float): Color {
     val r = (red + (target.red - red) * fraction)
     val g = (green + (target.green - green) * fraction)
     val b = (blue + (target.blue - blue) * fraction)
