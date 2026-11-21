@@ -794,17 +794,8 @@ internal fun HubRow(icon: ImageVector, tint: Color, title: String, subtitle: Str
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = ForgeMetrics.space4, vertical = ForgeMetrics.space3),
         verticalAlignment = Alignment.CenterVertically) {
-        if (compact) {
-            // Settings rows: white glyph on a coloured square.
-            Box(Modifier.size(30.dp).background(tint, RoundedCornerShape(8.4.dp)), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-            }
-        } else {
-            // List rows: coloured glyph on a wash circle, as iOS's non-compact ForgeRow.
-            Box(Modifier.size(38.dp).background(tint.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            }
-        }
+        // Circular gradient icon, as the focus-area icons.
+        GradientCircleIcon(icon, tint, if (compact) 30.dp else 38.dp)
         Spacer(Modifier.width(ForgeMetrics.space3))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
             Text(title, style = Forge.type.body.copy(fontWeight = if (compact) FontWeight.Normal else FontWeight.SemiBold), color = colors.text)
@@ -835,10 +826,7 @@ internal fun SettingsCard(title: String?, blurb: String?, icon: ImageVector? = n
         if (title != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
-                    Box(Modifier.size(26.dp).background(tint ?: Forge.colors.accent, RoundedCornerShape(7.dp)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                    }
+                    GradientCircleIcon(icon, tint ?: Forge.colors.accent, 26.dp)
                     Spacer(Modifier.width(ForgeMetrics.space2))
                 }
                 Text(title, style = Forge.type.title2, color = Forge.colors.text)

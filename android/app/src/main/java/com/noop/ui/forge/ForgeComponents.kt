@@ -309,6 +309,27 @@ fun ForgeOverlayPage(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     }
 }
 
+/** A circular gradient icon: vertical gradient from a lighter tint at top to the base color at bottom,
+ * with a white glyph at 55 % of the plate, as the focus-area icons. */
+@Composable
+internal fun GradientCircleIcon(icon: ImageVector, tint: Color, size: Dp, glyphFraction: Float = 0.55f) {
+    val topColor = tint.lerpTowards(Color.White, 0.45f)
+    val bottomColor = tint.lerpTowards(Color(0xFF1A1A2E), 0.35f)
+    Box(
+        modifier = Modifier
+            .size(size)
+            .background(Brush.verticalGradient(0f to topColor, 1f to bottomColor), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size((size.value * glyphFraction).dp)
+        )
+    }
+}
+
 /** The tone of a [ForgeBadgePill], as iOS's `ForgeBadge.Tone`. */
 internal enum class ForgeBadgeTone { Good, Attention, Neutral }
 
