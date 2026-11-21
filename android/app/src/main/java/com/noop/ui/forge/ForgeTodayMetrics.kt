@@ -192,18 +192,18 @@ internal fun rememberKeyTiles(model: TodayModel?, metrics: Collection<KeyMetric>
     // The logical day, as Today's own date (#144): past midnight the evening's row is still today's.
     val date = model?.date ?: com.noop.ui.logicalDayNow()
     val isToday = date == com.noop.ui.logicalDayNow()
-    // Weight and today's burn come from their own stores, read only while their tile is chosen.
-    val weightKg by produceState<Double?>(null, date, metrics) {
-        value = if (KeyMetric.WEIGHT !in metrics) null else withContext(Dispatchers.IO) {
-            CoreBody.snapshot(context)?.weight?.lastOrNull { it.day <= date.toString() }?.value
-        }
-    }
-    val energyTotal by produceState<Double?>(null, date, metrics) {
-        value = if (KeyMetric.CALORIES !in metrics || !isToday) null else withContext(Dispatchers.IO) {
-            CoreEnergyDetail.today(context, dismissedTrainingWorkouts(context))?.total
-        }
-    }
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    // Weight and today's burn come from their own stores, read only while their tile is chosen.
+    val weightKg by produceState<Double?>(null, date, metrics, coreRevision) {
+        value = if (KeyMetric.WEIGHT !in metrics) null else withContext(Dispatchers.IO) {
+            CoreCache.bodySnapshot(context, coreRevision)?.weight?.lastOrNull { it.day <= date.toString() }?.value
+        }
+    }
+    val energyTotal by produceState<Double?>(null, date, metrics, coreRevision) {
+        value = if (KeyMetric.CALORIES !in metrics || !isToday) null else withContext(Dispatchers.IO) {
+            CoreCache.energyToday(context, dismissedTrainingWorkouts(context), coreRevision)?.total
+        }
+    }
     val sparks by produceState<Map<KeyMetric, List<Double>>>(emptyMap(), date, metrics, detailed, windowDays, coreRevision) {
         value = if (!detailed) emptyMap() else withContext(Dispatchers.IO) {
             val cutoff = date.minusDays(windowDays - 1L).toString(); val to = date.toString()

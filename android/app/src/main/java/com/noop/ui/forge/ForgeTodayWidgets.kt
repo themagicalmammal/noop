@@ -883,6 +883,7 @@ private fun CatalogMeasureTile(key: String, history: CoreTile.History, today: St
     // The measure's own fact first, as every other tile has it; the range line stays as the fallback. Until
     // 2026-11-19 these four were the only tiles whose two-column form could say nothing about the week.
     val context = LocalContext.current
+    val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     // The wearer's years live in the profile prefs, not the app's ("noop_profile", the file Settings
     // writes). Reading them from the wrong file answered zero, so the age line never appeared at all.
     val calendarAge = remember {
@@ -892,10 +893,10 @@ private fun CatalogMeasureTile(key: String, history: CoreTile.History, today: St
     // Stress over two columns says how much of today was calm (owner's table, 2026-11-19): a daily stress
     // figure as a word says what it is, the share of the day says how it got there. Read only where a
     // stress tile is actually placed and detailed.
-    val calm by androidx.compose.runtime.produceState<Double?>(null, key, detailed) {
+    val calm by androidx.compose.runtime.produceState<Double?>(null, key, detailed, coreRevision) {
         // `this.value`, not `value`: the tile's own figure is called that too, and the outer one wins.
         this.value = if (key != "stress" || !detailed) null else withContext(Dispatchers.IO) {
-            runCatching { CoreStress.day(NoopPrefs.stressPersonalBaseline(context))?.calmShare }.getOrNull()
+            runCatching { CoreCache.stressDay(NoopPrefs.stressPersonalBaseline(context), coreRevision)?.calmShare }.getOrNull()
         }
     }
     val factsLine = if (!detailed) null
@@ -1162,7 +1163,7 @@ private fun StressDayWideCard() {
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     val personal = remember { NoopPrefs.stressPersonalBaseline(context) }
     val day by produceState<com.noop.core.CoreStress.Day?>(null, coreRevision, personal) {
-        value = withContext(Dispatchers.IO) { com.noop.core.CoreStress.day(personal) }
+        value = withContext(Dispatchers.IO) { CoreCache.stressDay(personal, coreRevision) }
     }
     ForgeCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
@@ -1548,9 +1549,10 @@ private fun WaterTile(viewModel: AppViewModel, dense: Boolean, modifier: Modifie
 @Composable
 private fun AgeLessTile(dense: Boolean, modifier: Modifier, onOpen: () -> Unit, detailed: Boolean = false) {
     val context = LocalContext.current
-    val week by produceState<com.noop.core.CoreAgeLess.Week?>(null) {
+    val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    val week by produceState<com.noop.core.CoreAgeLess.Week?>(null, coreRevision) {
         value = withContext(Dispatchers.IO) {
-            CoreRead.open(context); runCatching { com.noop.core.CoreAgeLess.snapshot(context)?.weeks?.lastOrNull() }.getOrNull()
+            CoreCache.ageLess(context, coreRevision)?.weeks?.lastOrNull()
         }
     }
     val years = { v: Double -> String.format(java.util.Locale.getDefault(), "%.1f", v) }
@@ -1575,7 +1577,7 @@ private fun AgeLessWideCard(onOpen: () -> Unit) {
     val revision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     val week by produceState<com.noop.core.CoreAgeLess.Week?>(null, revision) {
         value = withContext(Dispatchers.IO) {
-            CoreRead.open(context); runCatching { com.noop.core.CoreAgeLess.snapshot(context)?.weeks?.lastOrNull() }.getOrNull()
+            CoreCache.ageLess(context, revision)?.weeks?.lastOrNull()
         }
     }
     ForgeAgeLessSummary(week, onOpen)
@@ -1585,9 +1587,10 @@ private fun AgeLessWideCard(onOpen: () -> Unit) {
 @Composable
 private fun CoachNoteCard() {
     val colors = Forge.colors
-    val note by produceState<String?>(null) {
+    val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    val note by produceState<String?>(null, coreRevision) {
         value = withContext(Dispatchers.IO) {
-            runCatching { com.noop.core.CoreCoach.notes().maxByOrNull { it.date }?.headline?.replace("**", "")?.trim() }
+            runCatching { CoreCache.coachNotes(coreRevision).maxByOrNull { it.date }?.headline?.replace("**", "")?.trim() }
                 .getOrNull()?.takeIf { it.isNotEmpty() }
         }
     }

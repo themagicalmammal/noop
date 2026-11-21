@@ -89,4 +89,25 @@ object CoreCache {
         get("delta:$key:${values.hashCode()}", rev) {
             CoreTile.delta(key, values)
         }
+
+    /** Weight/body snapshot, read only while a weight tile is placed. */
+    fun bodySnapshot(context: android.content.Context, rev: Long): CoreBody.Snapshot? =
+        get("bodySnapshot", rev) { CoreBody.snapshot(context) }
+
+    /** Today's energy total, keyed by the dismissed-workout list. */
+    fun energyToday(context: android.content.Context, dismissed: List<String>, rev: Long): CoreEnergyDetail.Summary? =
+        get("energy:${dismissed.hashCode()}", rev) { CoreEnergyDetail.today(context, dismissed) }
+
+    /** The day's stress timeline, keyed by whether a personal baseline is used. */
+    fun stressDay(personal: Boolean, rev: Long): CoreStress.Day? =
+        get("stressDay:${personal}", rev) { CoreStress.day(personal) }
+
+    /** AgeLess snapshot, keyed by revision. */
+    fun ageLess(context: android.content.Context, rev: Long): CoreAgeLess.Output? =
+        get("ageLess", rev) { CoreAgeLess.snapshot(context) }
+
+    /** Coach notes, keyed by revision. */
+    fun coachNotes(rev: Long): List<CoreCoach.Note> =
+        get("coachNotes", rev) { CoreCoach.notes() }
+
 }
