@@ -292,8 +292,8 @@ object ForgeMetrics {
     val cardPadding = ForgeTokens.NoopMetrics.cardPadding.dp
     // The new design (preview) uses Apple's tight grouped corners, as iOS's `ForgeRadius.card` (14): 22 and 17 read
     // as soft and bubbly beside it. The shipped Forge keeps its tokens.
-    val cardRadius: Dp get() = if (ForgeDesign.preview) NEW_DESIGN_CARD_RADIUS else ForgeTokens.NoopMetrics.cardRadius.dp
-    val groupedRadius: Dp get() = if (ForgeDesign.preview) NEW_DESIGN_INNER_RADIUS else ForgeTokens.NoopMetrics.groupedRadius.dp
+    val cardRadius: Dp get() = NEW_DESIGN_CARD_RADIUS
+    val groupedRadius: Dp get() = NEW_DESIGN_INNER_RADIUS
     private val NEW_DESIGN_CARD_RADIUS = 14.dp
     private val NEW_DESIGN_INNER_RADIUS = 10.dp
     val heroRadius = ForgeTokens.NoopMetrics.heroRadius.dp

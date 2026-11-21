@@ -77,7 +77,7 @@ enum class ForgeTab(val labelRes: Int, val icon: ImageVector, val backdrop: Forg
     Coach(R.string.nav_coach, Icons.Rounded.AutoAwesome, ForgeBackdrop.Sky);
 
     /** The bar's glyph: the new design takes iOS's tab symbols (sun, runner, moon, heart). */
-    val glyph: ImageVector get() = if (ForgeDesign.preview) newIcon else icon
+    val glyph: ImageVector get() = newIcon
 }
 
 /** How wide the window is, by the Compose window size class breakpoints (600 and 840 dp). */

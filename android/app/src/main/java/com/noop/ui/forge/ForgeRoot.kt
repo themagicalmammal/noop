@@ -112,11 +112,11 @@ fun ForgeRoot(viewModel: AppViewModel) {
 
     ForgeOverlayHost {
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalForgeOpenMore provides (if (ForgeDesign.preview) ({ moreOpen = true }) else null),
-            LocalForgeOpenSettings provides (if (ForgeDesign.preview) ({ settingsOpen = true }) else null),
-            LocalForgeOpenSearch provides (if (ForgeDesign.preview) ({ searchOpen = true }) else null),
+            LocalForgeOpenMore provides ({ moreOpen = true }),
+            LocalForgeOpenSettings provides ({ settingsOpen = true }),
+            LocalForgeOpenSearch provides ({ searchOpen = true }),
             // The tabs lie under the More page while it is open.
-            LocalForgeCovered provides (LocalForgeCovered.current || (moreOpen && ForgeDesign.preview))) {
+            LocalForgeCovered provides (LocalForgeCovered.current || moreOpen)) {
         ForgeShell { tab, padding, width ->
             // All tabs stay composed so their state survives switches, as iOS keeps all
             // tab view controllers alive. Hidden tabs are offset off-screen so their

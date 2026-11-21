@@ -1172,8 +1172,7 @@ private fun AppearanceSection(change: (() -> Unit) -> Unit) {
                       onSelect = { navy -> change { setAppIcon(context, navy) } })
         }
         // The new design's colour profiles, as iOS's Design card: colourful by default, Stone, Slate and Sage calm.
-        if (ForgeDesign.preview) {
-            RowDivider()
+        RowDivider()
             SettingRow(stringResource(R.string.forge_ap_color_profile)) {
                 Segmented(ForgeColorProfile.entries.toList(), ForgeColorProfile.current,
                           label = { stringResource(when (it) {
@@ -1201,7 +1200,6 @@ private fun AppearanceSection(change: (() -> Unit) -> Unit) {
                               onSelect = { change { ForgeAccent.set(context, it) } })
                 }
             }
-        }
     }
     BackgroundCard()
     // iOS's Motion card: hold every looping surface still, and choose living or classic score rings.
