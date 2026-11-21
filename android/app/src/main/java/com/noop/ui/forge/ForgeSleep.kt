@@ -283,17 +283,6 @@ fun ForgeSleepScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.n
             }
             Times(night, zone)
             }
-            // Customize sits at the end of the hero, as on iOS (`sleepArrangeAffordance`); the new design has no arranging.
-            if (!ForgeDesign.preview) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Row(Modifier.clickable(role = Role.Button) { customizing = true }.padding(ForgeMetrics.space2),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = Forge.colors.textTertiary,
-                         modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(ForgeMetrics.space1))
-                    Text(stringResource(R.string.forge_lay_customize), style = Forge.type.footnote,
-                         color = Forge.colors.textTertiary)
-                }
-            }
         }
         if (ForgeDesign.preview) {
             NewDesignSleep(viewModel, night, i == nights.lastIndex, wakeDay, zone, model?.days.orEmpty(), tiles, traits, need,

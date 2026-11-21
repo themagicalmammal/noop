@@ -126,8 +126,7 @@ fun ForgeRoot(viewModel: AppViewModel) {
                     ) {
                         when (t) {
                             ForgeTab.Today ->
-                                if (!ForgeDesign.preview && DashboardStylePrefs.style(context) == "classic") ForgeClassicToday(padding, viewModel)
-                                else ForgeTodayScreen(padding, width, viewModel)
+                                ForgeTodayScreen(padding, width, viewModel)
                             ForgeTab.Trends -> ForgeTrendsScreen(padding, width, viewModel)
                             ForgeTab.Health -> ForgeHealthTab(padding, width, viewModel)
                             ForgeTab.Training -> ForgeTrainingScreen(padding, viewModel)
