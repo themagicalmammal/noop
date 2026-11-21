@@ -148,12 +148,12 @@ fun OrganicRing(score: Double?, tint: Color, diameter: Dp, metric: OrganicMetric
     // page laid over the tabs. Paused, it keeps its pose and goes on from there; before, an off-screen or covered
     // ring redrew its blurred layers sixty times a second for nobody.
     var onScreen by remember { mutableStateOf(true) }
-    if (!still && onScreen && !covered) {
-        LaunchedEffect(Unit) {
-            // 60 fps, the iOS ring's TimelineView rate. Unbounded, a 120 Hz panel redrew the ring's blurred layers
-            // twice as often and left scrolling short of frames.
-            cappedFrameLoop(maxFps = 60) { clock.doubleValue += it }
-        }
+    val shouldAnimate = !still && onScreen && !covered
+    LaunchedEffect(shouldAnimate) {
+        if (!shouldAnimate) return@LaunchedEffect
+        // 60 fps, the iOS ring's TimelineView rate. Unbounded, a 120 Hz panel redrew the ring's blurred layers
+        // twice as often and left scrolling short of frames.
+        cappedFrameLoop(maxFps = 60) { clock.doubleValue += it }
     }
     val glow = model.intensity.glowStrength
     val smoke = model.intensity.smokeStrength
