@@ -576,7 +576,13 @@ internal fun ForgeCoachDestination(title: String, onBack: () -> Unit, onOpen: (M
     val vm = viewModel<CoachViewModel>()
     var sub by remember { mutableStateOf<String?>(null) }
     var draftId by remember { mutableStateOf<String?>(null) }
-    androidx.activity.compose.BackHandler(enabled = sub != null) { sub = if (sub == "identity" || sub == "memory" || sub == "info") "settings" else null }
+    androidx.activity.compose.BackHandler {
+        if (sub != null) {
+            sub = if (sub == "identity" || sub == "memory" || sub == "info") "settings" else null
+        } else {
+            onBack()
+        }
+    }
     when (sub) {
         "history" -> ForgeCoachHistoryPage(onBack = { sub = null }, onPicked = { vm.showCoreConversation(); sub = null })
         "plan" -> ForgeCoachPlanPage(onBack = { sub = null })

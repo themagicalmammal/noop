@@ -161,7 +161,6 @@ fun ForgeRoot(viewModel: AppViewModel) {
                             ForgeTab.More -> ForgeMoreScreen(padding, viewModel)
                             ForgeTab.Coach -> {
                                 val select = LocalForgeTabSelect.current
-                                if (isVisible) androidx.activity.compose.BackHandler { select(ForgeTab.Today) }
                                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(padding)) {
                                     ForgeCoachChatPages(viewModel, androidx.compose.ui.res.stringResource(com.noop.R.string.nav_coach),
                                                         onBack = { select(ForgeTab.Today) })
