@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -271,6 +272,7 @@ fun MoreIndexSections(nav: MoreNavigator, onOpenSettings: () -> Unit,
     LaunchedEffect(ForgeDesign.focusSearch) {
         if (ForgeDesign.focusSearch) { ForgeDesign.focusSearch = false; runCatching { searchFocus.requestFocus() } }
     }
+    Spacer(Modifier.height(ForgeMetrics.space2))
     SearchField(query, Modifier.focusRequester(searchFocus)) { query = it }
     if (query.isNotBlank()) {
         val q = query.trim()
@@ -594,7 +596,7 @@ internal fun ForgeCoachDestination(title: String, onBack: () -> Unit, onOpen: (M
         }
         // As the iOS chat: only a way back up here; the plan book sits in the chat's own header row and the
         // history in its overflow menu.
-        else -> Hosted("", onBack) {
+        else -> Hosted("", null) {
             CoachScreen(vm, onGoalOnboarding = { sub = "onboarding" },
                         onReviewDraft = { kind, id -> if (kind == "goal") { draftId = id; sub = "reviewGoal" } else sub = "review" + kind.replaceFirstChar { it.uppercase() } }, onOpenSettings = { sub = "settings" }, onOpenPlan = { sub = "plan" },
                         onOpenHistory = { sub = "history" }, onOpenBreathe = { onOpen(MoreDest.Breathe) },

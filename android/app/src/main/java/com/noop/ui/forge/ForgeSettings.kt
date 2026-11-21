@@ -479,11 +479,13 @@ private fun NewDesignHub(onClose: () -> Unit, onOpen: (ForgeSettingsPage) -> Uni
 
 /** A page title with its back arrow, as the pages and the hosted screens open. */
 @Composable
-internal fun PageTitle(title: String?, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+internal fun PageTitle(title: String?, onBack: (() -> Unit)?, trailing: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space2), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.forge_settings_back),
-                 tint = Forge.sceneInk.text)
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.forge_settings_back),
+                     tint = Forge.sceneInk.text)
+            }
         }
         if (title != null) {
             Text(title, style = Forge.type.title1, color = Forge.sceneInk.text,
@@ -556,7 +558,7 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
 
 /** A classic screen under a Forge back bar. Screens that carry their own title get the bar without one. */
 @Composable
-internal fun Hosted(title: String?, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun Hosted(title: String?, onBack: (() -> Unit)?, content: @Composable () -> Unit) {
     // Every Settings page has one look, as on iOS: the classic screen takes the Forge colours (no beige canvas),
     // draws nothing behind itself so the backdrop runs through, and puts the Forge title at the top of its own
     // scroll instead of under a fixed bar.
