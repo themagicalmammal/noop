@@ -875,13 +875,14 @@ internal fun TodayGoals() {
 internal fun ForgeDayHeartRatePage(date: LocalDate, onBack: () -> Unit) {
     val context = LocalContext.current
     val colors = Forge.colors
+    val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     var points by remember(date) { mutableStateOf<List<CoreRead.HeartPoint>?>(null) }
     val zone = java.time.ZoneId.systemDefault()
     val from = date.atStartOfDay(zone).toEpochSecond()
-    LaunchedEffect(date) {
+    LaunchedEffect(date, coreRevision) {
         // Refreshed every five minutes, so a day still in progress keeps growing while the page is open.
         while (true) {
-            points = withContext(Dispatchers.IO) { CoreRead.open(context); CoreRead.heartRate(from, from + 86_400 - 1) }
+            points = withContext(Dispatchers.IO) { CoreRead.open(context); CoreCache.heartRate(from, from + 86_400 - 1, coreRevision) }
             kotlinx.coroutines.delay(300_000)
         }
     }
