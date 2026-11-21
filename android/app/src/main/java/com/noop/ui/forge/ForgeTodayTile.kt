@@ -111,14 +111,21 @@ internal fun ForgeTodayTile(icon: ImageVector, tint: Color, label: String, value
  */
 @Composable
 internal fun MetricSquircleIcon(icon: ImageVector, tint: Color, dense: Boolean) {
-    val iconSize = if (dense) 10.dp else 12.dp
+    val iconSize = if (dense) 14.dp else 16.dp
     Box(contentAlignment = Alignment.Center) {
-        // Subtle glow layer: slightly larger, semi-transparent white icon behind
+        // Outer glow: larger, semi-transparent tint-colored icon
         Icon(
             icon,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.15f),
-            modifier = Modifier.size(iconSize + 1.dp)
+            tint = tint.copy(alpha = 0.4f),
+            modifier = Modifier.size(iconSize + 6.dp)
+        )
+        // Inner glow: medium glow layer
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = tint.copy(alpha = 0.6f),
+            modifier = Modifier.size(iconSize + 3.dp)
         )
         // Main icon glyph in bright white
         Icon(
