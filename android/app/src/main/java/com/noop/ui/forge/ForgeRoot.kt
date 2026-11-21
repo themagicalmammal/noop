@@ -66,7 +66,7 @@ fun ForgeRoot(viewModel: AppViewModel) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.noop.core.CoreRead.open(context)
             val d = java.time.LocalDate.now()
-            val from = d.minusDays(7).toString()
+            val from = d.minusDays(30).toString()
             val to = d.minusDays(1).toString()
             // Each prefetch is independent; a failure on one never blocks the rest
             // (the tiles fall back to live reads).

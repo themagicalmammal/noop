@@ -17,18 +17,26 @@ object CoreCache {
     private val locks = ConcurrentHashMap<String, ReentrantLock>()
 
     /**
-     * Returns [fetch] if the cache holds no entry for [key] at revision [rev]; otherwise the cached
-     * value. The fetch runs at most once per key even when several screens ask at the same time.
+     * A cache entry fetched within the last [GRACE_PERIOD] revisions is still considered fresh: a
+     * revision bump (a sync row, an analysis pass) does not invalidate every tile at once. This
+     * prevents the cascade of JNI re-reads when any data changes while the user is browsing.
+     */
+    private const val GRACE_PERIOD = 3L
+
+    /**
+     * Returns the cached value when the entry for [key] was fetched within the last [GRACE_PERIOD]
+     * revisions of [rev]; otherwise runs [fetch] and stores the result. The fetch runs at most
+     * once per key even when several screens ask at the same time.
      */
     @Suppress("UNCHECKED_CAST")
     fun <T> get(key: String, rev: Long, fetch: () -> T): T {
         val hit = map[key] as? Entry<T>
-        if (hit != null && hit.revision == rev) return hit.value
+        if (hit != null && rev - hit.revision < GRACE_PERIOD) return hit.value
         val lock = locks.computeIfAbsent(key) { ReentrantLock() }
         lock.lock()
         try {
             val fresh = map[key] as? Entry<T>
-            if (fresh != null && fresh.revision == rev) return fresh.value
+            if (fresh != null && rev - fresh.revision < GRACE_PERIOD) return fresh.value
             val value = fetch()
             map[key] = Entry(rev, value)
             return value
