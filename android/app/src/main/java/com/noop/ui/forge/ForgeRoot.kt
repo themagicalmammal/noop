@@ -60,18 +60,28 @@ fun ForgeRoot(viewModel: AppViewModel) {
     androidx.compose.runtime.LaunchedEffect(coreRevision) { viewModel.loadWorkouts() }
     // Prefetch Today's data on app start so the first tab opens instantly.
     // The cache is keyed by revision, so this only fetches when data has changed.
+    // Runs in parallel: series for the metrics tiles read, plus tile history for the default
+    // measures, so the first layout draws from cache instead of JNI.
     androidx.compose.runtime.LaunchedEffect(coreRevision) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.noop.core.CoreRead.open(context)
             val d = java.time.LocalDate.now()
             val from = d.minusDays(7).toString()
             val to = d.minusDays(1).toString()
-            com.noop.core.CoreCache.day(d.toString(), coreRevision)
-            com.noop.core.CoreCache.series(com.noop.core.CoreRead.Metric.Charge, from, to, coreRevision)
-            com.noop.core.CoreCache.series(com.noop.core.CoreRead.Metric.Rest, from, to, coreRevision)
-            com.noop.core.CoreCache.series(com.noop.core.CoreRead.Metric.Hrv, from, to, coreRevision)
-            com.noop.core.CoreCache.series(com.noop.core.CoreRead.Metric.RestingHr, from, to, coreRevision)
-            com.noop.core.CoreCache.series(com.noop.core.CoreRead.Metric.RespRate, from, to, coreRevision)
+            // Each prefetch is independent; a failure on one never blocks the rest
+            // (the tiles fall back to live reads).
+            kotlin.runCatching { com.noop.core.CoreCache.day(d.toString(), coreRevision) }
+            for (m in listOf(com.noop.core.CoreRead.Metric.Charge, com.noop.core.CoreRead.Metric.Rest,
+                    com.noop.core.CoreRead.Metric.Hrv, com.noop.core.CoreRead.Metric.RestingHr,
+                    com.noop.core.CoreRead.Metric.RespRate, com.noop.core.CoreRead.Metric.SleepMinutes,
+                    com.noop.core.CoreRead.Metric.Steps)) {
+                kotlin.runCatching { com.noop.core.CoreCache.series(m, from, to, coreRevision) }
+            }
+            // Tile history for the default Today measures (HRV, Rest HR, Steps, Weight),
+            // the same the tiles read. Keyed by catalog key, as StoreReader.tileHistory expects.
+            for (k in listOf("hrv", "rhr", "steps", "weight", "sleep_minutes")) {
+                kotlin.runCatching { com.noop.core.CoreCache.tileHistory(k, null, coreRevision) }
+            }
         }
     }
     // Settings and pairing open over the tabs in the same window (`ForgeOverlayHost`).
