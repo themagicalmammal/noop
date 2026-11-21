@@ -478,10 +478,12 @@ internal fun ForgeTodayWidgetArea(model: TodayModel?, viewModel: AppViewModel, w
     val date = model?.date ?: com.noop.ui.logicalDayNow()
     // The latest night as the Sleep tab shows it, read only while a sleep tile is placed (iOS `withLatestNight`).
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    val widgetRev = remember { androidx.compose.runtime.mutableStateOf(coreRevision) }
+    androidx.compose.runtime.SideEffect { widgetRev.value = coreRevision }
     // The sleep tile's 30 nights, as iOS draws its trend.
-    val sleepTrend by produceState(emptyList<Double>(), date, widgets.any { it.key == TodayWidget.SLEEP_KEY }, coreRevision) {
+    val sleepTrend by produceState(emptyList<Double>(), date, widgets.any { it.key == TodayWidget.SLEEP_KEY }) {
         value = if (widgets.none { it.key == TodayWidget.SLEEP_KEY }) emptyList() else withContext(Dispatchers.IO) {
-            CoreCache.series(CoreRead.Metric.SleepMinutes, date.minusDays(29).toString(), date.toString(), coreRevision).map { it.value / 60 }
+            CoreCache.series(CoreRead.Metric.SleepMinutes, date.minusDays(29).toString(), date.toString(), widgetRev.value).map { it.value / 60 }
         }
     }
     // The measures whose two-column form says a fact about the wearer's own recent past rather than the
@@ -495,7 +497,7 @@ internal fun ForgeTodayWidgetArea(model: TodayModel?, viewModel: AppViewModel, w
         .filter { KeyMetric.fromRaw(it) != null || it in TodayWidgets.catalogMeasures || it == TodayWidget.SLEEP_KEY }
         .distinct().sorted()
     val skinTempPreferred = remember { com.noop.ui.UnitPrefs.skinTempPreferred(context) }
-    val factSeries by produceState(emptyMap<String, CoreTile.History>(), date, factPlaced, coreRevision) {
+    val factSeries by produceState(emptyMap<String, CoreTile.History>(), date, factPlaced) {
         value = if (factPlaced.isEmpty()) emptyMap() else withContext(Dispatchers.IO) {
             // One door, one route per measure, decided in the core (`StoreReader.tileHistory`). Asking
             // for every measure under the strap's source was how the weight tile came to read nothing
@@ -504,15 +506,15 @@ internal fun ForgeTodayWidgetArea(model: TodayModel?, viewModel: AppViewModel, w
             // revision, so a tab switch or recomposition does not re-run the JNI work.
             factPlaced.associateWith { raw ->
                 runCatching {
-                    CoreCache.tileHistory(KeyMetric.fromRaw(raw)?.catalogKey() ?: raw, skinTempPreferred.raw, coreRevision)
+                    CoreCache.tileHistory(KeyMetric.fromRaw(raw)?.catalogKey() ?: raw, skinTempPreferred.raw, widgetRev.value)
                 }.getOrDefault(CoreTile.History.none)
             }
         }
     }
-    val sleepMinutes by produceState<Double?>(null, date, widgets.any { it.key == TodayWidget.SLEEP_KEY }, coreRevision) {
+    val sleepMinutes by produceState<Double?>(null, date, widgets.any { it.key == TodayWidget.SLEEP_KEY }) {
         value = if (widgets.none { it.key == TodayWidget.SLEEP_KEY }) null else withContext(Dispatchers.IO) {
             val end = date.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
-            CoreCache.nights(end - 3 * 86_400, end, coreRevision).maxByOrNull { it.endTs }?.minutes
+            CoreCache.nights(end - 3 * 86_400, end, widgetRev.value).maxByOrNull { it.endTs }?.minutes
                 ?.let { m -> (m["light"] ?: 0.0) + (m["deep"] ?: 0.0) + (m["rem"] ?: 0.0) }?.takeIf { it > 0 }
         }
     }
