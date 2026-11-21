@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -63,8 +64,7 @@ internal fun ForgeTodayTile(icon: ImageVector, tint: Color, label: String, value
             Column(Modifier.fillMaxWidth().padding(horizontal = if (dense) 12.dp else 14.dp, vertical = if (dense) 11.dp else 12.dp),
                    verticalArrangement = Arrangement.spacedBy(if (dense) 5.dp else 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Plain icon with no plate behind it, as iOS's tile draws it.
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (dense) 14.dp else 16.dp))
+                    MetricSquircleIcon(icon, tint, dense)
                     Spacer(Modifier.width(if (dense) 6.dp else 8.dp))
                     ShrinkText(label, (if (dense) Forge.type.caption else Forge.type.footnote).copy(fontWeight = FontWeight.SemiBold),
                                colors.textSecondary, minScale = 0.72f, modifier = Modifier.weight(1f))
@@ -98,6 +98,43 @@ internal fun ForgeTodayTile(icon: ImageVector, tint: Color, label: String, value
         }
         overlay?.invoke()
     }
+}
+
+
+/**
+ * A squircle icon plate: a rounded square (24% corner radius) with a vertical gradient from a lighter
+ * tint at the top to a deeper tint at the bottom, the metric glyph centred and sized at 60% of the
+ * plate. The plate gives each metric its own colour field without shouting — the glyph reads white
+ * against the gradient, so the metric's identity comes from the shape of the colour, not a flat tint.
+ */
+@Composable
+private fun MetricSquircleIcon(icon: ImageVector, tint: Color, dense: Boolean) {
+    val plateSize = if (dense) 16.dp else 20.dp
+    val cornerRadius = (plateSize.value * 0.24f).dp
+    val topColor = tint.lerpTowards(Color.White, 0.45f)
+    val bottomColor = tint.lerpTowards(Color(0xFF1A1A2E), 0.35f)
+    Box(
+        modifier = Modifier.size(plateSize).background(
+            Brush.verticalGradient(0f to topColor, 1f to bottomColor),
+            RoundedCornerShape(cornerRadius)
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(if (dense) 10.dp else 12.dp)
+        )
+    }
+}
+
+/** Blend [this] color toward [target] by [fraction] (0 = this, 1 = target). */
+private fun Color.lerpTowards(target: Color, fraction: Float): Color {
+    val r = (red + (target.red - red) * fraction)
+    val g = (green + (target.green - green) * fraction)
+    val b = (blue + (target.blue - blue) * fraction)
+    return Color(r, g, b)
 }
 
 /** The change chip: green, yellow or red by what the move means for the body (`MeasureTileReading`), grey without. */

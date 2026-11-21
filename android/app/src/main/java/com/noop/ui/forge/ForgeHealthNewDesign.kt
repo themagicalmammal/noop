@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.DirectionsWalk
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Spa
@@ -84,6 +86,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -114,10 +118,10 @@ import java.util.Locale
 internal enum class FocusArea(val titleRes: Int, val subRes: Int, val icon: ImageVector, val dests: List<MoreDest>) {
     Fitness(R.string.forge_hf_fitness, R.string.forge_hf_fitness_sub, Icons.Rounded.DirectionsRun,
             listOf(MoreDest.Cardio, MoreDest.Strength, MoreDest.TrainingLoad, MoreDest.Workouts)),
-    Sleep(R.string.forge_hf_sleep, R.string.forge_hf_sleep_sub, Icons.Rounded.Bedtime, emptyList()),
+    Sleep(R.string.forge_hf_sleep, R.string.forge_hf_sleep_sub, Icons.Rounded.WbTwilight, emptyList()),
     Vitals(R.string.forge_hf_vitals, R.string.forge_hf_vitals_sub, Icons.Rounded.Favorite,
            listOf(MoreDest.Health, MoreDest.Ecg, MoreDest.BeatRhythm, MoreDest.Live)),
-    Body(R.string.forge_hf_body, R.string.forge_hf_body_sub, Icons.Rounded.Accessibility,
+    Body(R.string.forge_hf_body, R.string.forge_hf_body_sub, Icons.Rounded.Person,
          listOf(MoreDest.Body, MoreDest.Food, MoreDest.Energy, MoreDest.Biomarkers)),
     Mind(R.string.forge_hf_mind, R.string.forge_hf_mind_sub, Icons.Rounded.Psychology,
          listOf(MoreDest.Stress, MoreDest.Breathe, MoreDest.Insights, MoreDest.Journal)),
@@ -136,6 +140,34 @@ internal enum class FocusArea(val titleRes: Int, val subRes: Int, val icon: Imag
     }
 }
 
+
+/** A rounded-square gradient icon for focus areas, sized down from the old circle. */
+@Composable
+internal fun FocusGradientIcon(area: FocusArea, size: Dp) {
+    val (top, bottom) = when (area) {
+        FocusArea.Fitness -> Color(0xFFF7A86B) to Color(0xFFE8702A)
+        FocusArea.Sleep -> Color(0xFF1C2150) to Color(0xFF0B0D26)
+        FocusArea.Vitals -> Color(0xFFE85D75) to Color(0xFFC93A5A)
+        FocusArea.Body -> Color(0xFF9B5FBF) to Color(0xFF6B3FA0)
+        FocusArea.Mind -> Color(0xFF5BA3E5) to Color(0xFF2E86C9)
+        FocusArea.More -> Color(0xFF4ECDC4) to Color(0xFF2B9E9E)
+    }
+    val glyphTint = if (area == FocusArea.Sleep) Color(0xFFC9C8FF) else Color.White
+    Box(
+        modifier = Modifier
+            .size(size)
+            .background(Brush.verticalGradient(listOf(top, bottom)), RoundedCornerShape(0.24f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = area.icon,
+            contentDescription = null,
+            tint = glyphTint,
+            modifier = Modifier.size((size.value * 0.55f).dp),
+        )
+    }
+}
+
 /** The focus areas as six tiles in two columns, as iOS's grid of `ForgeFocusTile`. */
 @Composable
 internal fun HealthFocusGrid(onOpen: (FocusArea) -> Unit) {
@@ -147,19 +179,7 @@ internal fun HealthFocusGrid(onOpen: (FocusArea) -> Unit) {
                     val tint = area.tint()
                     ForgeCard(Modifier.weight(1f).heightIn(min = 128.dp).clickable(role = Role.Button) { onOpen(area) }) {
                         Column(Modifier.fillMaxWidth()) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(tint.copy(alpha = 0.15f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = area.icon,
-                                    contentDescription = null,
-                                    tint = tint,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
+                            FocusGradientIcon(area, 48.dp)
                             Spacer(Modifier.height(8.dp))
                             Text(stringResource(area.titleRes), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
                                  color = colors.text, maxLines = 2)
@@ -336,19 +356,7 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
                          tint = Forge.sceneInk.text)
                 }
             }
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .background(tint.copy(alpha = 0.15f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = area.icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
+            FocusGradientIcon(area, 48.dp)
             Spacer(Modifier.width(ForgeMetrics.space2))
             Text(stringResource(area.titleRes), style = Forge.type.title1, color = Forge.sceneInk.text,
                  maxLines = 1, overflow = TextOverflow.Ellipsis)
