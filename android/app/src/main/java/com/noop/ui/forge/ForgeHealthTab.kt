@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShowChart
@@ -482,7 +483,20 @@ private fun OffRangeCard(v: Vital, coachOn: Boolean, onAsk: (String) -> Unit) {
 }
 
 
-/** The icon for a measure, as iOS's . */
+/** The icon for a measure, as iOS's. */
+private fun vitalIcon(key: String): androidx.compose.ui.graphics.vector.ImageVector = when (key) {
+    "rhr", "resting_hr" -> Icons.Rounded.Favorite
+    "hrv" -> Icons.Rounded.ShowChart
+    "resp", "respiratory" -> Icons.Rounded.Air
+    "spo2", "spo2raw" -> Icons.Rounded.WaterDrop
+    "skin", "skin_temp" -> Icons.Rounded.Thermostat
+    "weight" -> Icons.Rounded.MonitorWeight
+    "stress" -> Icons.Rounded.Bolt
+    "vo2max", "vo2max_est" -> Icons.Rounded.Favorite
+    "temp" -> Icons.Rounded.Thermostat
+    else -> Icons.Rounded.MonitorHeart
+}
+
 /** One vital tile, as iOS's vitalTile: label, figure with unit, trend line and a state badge. */
 @Composable
 private fun VitalTile(v: Vital, modifier: Modifier, compact: Boolean, onClick: () -> Unit) {
@@ -497,6 +511,7 @@ private fun VitalTile(v: Vital, modifier: Modifier, compact: Boolean, onClick: (
         minHeight = if (compact) 96.dp else 132.dp,
         onClick = onClick,
         modifier = modifier,
+        icon = vitalIcon(v.key),
     )
 }
 
