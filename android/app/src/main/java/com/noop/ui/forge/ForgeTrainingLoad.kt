@@ -128,38 +128,14 @@ fun ForgeTrainingLoadPage(onClose: () -> Unit, onStrength: (() -> Unit)? = null,
     SettingsColumn {
         PageTitle(stringResource(R.string.forge_tl_title), onClose)
         // iOS writes the subtitle in the shipped design only (`classicOnlySubtitle`).
-        if (!ForgeDesign.preview) Text(stringResource(R.string.forge_tl_subtitle), style = Forge.type.subhead,
-                                       color = Forge.sceneInk.secondary, modifier = Modifier.padding(horizontal = ForgeMetrics.space1))
         if (!loaded) return@SettingsColumn
         if (o == null) return@SettingsColumn
-        if (ForgeDesign.preview) {
-            // The new design as iOS's `forgeBody`: where the week stands, what is left of it, how it got here and
-            // what it builds toward.
-            ForgeStandingCard(o, onStrength, onCardio)
-            RoomCard(o)
-            MaturityLine(o)
-            // iOS's `duplicateReviewCard`: two records that may be one session, answered here.
-            SameSessionCard(o.ambiguous) { merge ->
-                scope.launch {
-                    withContext(Dispatchers.IO) { com.noop.core.CoreTrainingLoad.decidePair(o.ambiguous.map { it.id }, merge) }
-                    com.noop.core.CoreShadow.noteDataChanged()
-                    reload++
-                }
-            }
-            SustainedCard(o)
-            ForgeHistoryCard(o)
-            ShapeCard(o)
-            ForgeDevelopment(o) { detail = it }
-            StrengthDevelopment(o)
-            CardioDevelopment(o)
-            TrainingHistoryButton { history = true }
-            LoadExplainers(o) { detail = it }
-            return@SettingsColumn
-        }
-        HeroLanes(o)
-        StatementCard(o)
+        // The new design as iOS's `forgeBody`: where the week stands, what is left of it, how it got here and
+        // what it builds toward.
+        ForgeStandingCard(o, onStrength, onCardio)
         RoomCard(o)
         MaturityLine(o)
+        // iOS's `duplicateReviewCard`: two records that may be one session, answered here.
         SameSessionCard(o.ambiguous) { merge ->
             scope.launch {
                 withContext(Dispatchers.IO) { com.noop.core.CoreTrainingLoad.decidePair(o.ambiguous.map { it.id }, merge) }
@@ -168,9 +144,14 @@ fun ForgeTrainingLoadPage(onClose: () -> Unit, onStrength: (() -> Unit)? = null,
             }
         }
         SustainedCard(o)
-        SummaryGrid(o) { detail = it }
+        ForgeHistoryCard(o)
+        ShapeCard(o)
+        ForgeDevelopment(o) { detail = it }
         StrengthDevelopment(o)
         CardioDevelopment(o)
+        TrainingHistoryButton { history = true }
+        LoadExplainers(o) { detail = it }
+        return@SettingsColumn
         ShapeCard(o)
         TrainingHistoryButton { history = true }
         LoadExplainers(o) { detail = it }
