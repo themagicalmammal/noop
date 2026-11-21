@@ -156,7 +156,7 @@ internal fun FocusGradientIcon(area: FocusArea, size: Dp) {
     Box(
         modifier = Modifier
             .size(size)
-            .background(Brush.verticalGradient(listOf(top, bottom)), RoundedCornerShape(0.24f)),
+            .background(Brush.verticalGradient(listOf(top, bottom)), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
