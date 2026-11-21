@@ -508,7 +508,7 @@ private fun VitalTile(v: Vital, modifier: Modifier, compact: Boolean, onClick: (
         tint = v.metricColor,
         trend = v.sparkline,
         badge = badge,
-        minHeight = if (compact) 96.dp else 132.dp,
+        minHeight = if (compact) 84.dp else 110.dp,
         onClick = onClick,
         modifier = modifier,
         icon = vitalIcon(v.key),
@@ -599,7 +599,7 @@ private fun MeasureTile(viewModel: AppViewModel, key: String, modifier: Modifier
         unit = unit,
         tint = measureTint(key),
         trend = values.takeIf { it.size > 1 }?.takeLast(60),
-        minHeight = if (compact) 96.dp else 132.dp,
+        minHeight = if (compact) 84.dp else 110.dp,
         onClick = onClick,
         modifier = modifier,
     )
