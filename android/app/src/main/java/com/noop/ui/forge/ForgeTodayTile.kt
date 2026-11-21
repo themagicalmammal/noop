@@ -111,26 +111,21 @@ internal fun ForgeTodayTile(icon: ImageVector, tint: Color, label: String, value
  */
 @Composable
 internal fun MetricSquircleIcon(icon: ImageVector, tint: Color, dense: Boolean) {
-    val plateSize = if (dense) 16.dp else 20.dp
-    val cornerRadius = (plateSize.value * 0.24f).dp
-    val topColor = tint.lerpTowards(Color.White, 0.45f)
-    val bottomColor = tint.lerpTowards(Color(0xFF1A1A2E), 0.35f)
-    // Glossy gradient: lighter at top with a sheen, deeper at bottom
-    val glossyBrush = Brush.verticalGradient(
-        0f to topColor.lerpTowards(Color.White, 0.3f),
-        0.2f to topColor,
-        0.7f to bottomColor,
-        1f to bottomColor.lerpTowards(Color.Black, 0.2f)
-    )
-    Box(
-        modifier = Modifier.size(plateSize).background(glossyBrush, RoundedCornerShape(cornerRadius)),
-        contentAlignment = Alignment.Center
-    ) {
+    val iconSize = if (dense) 10.dp else 12.dp
+    Box(contentAlignment = Alignment.Center) {
+        // Subtle glow layer: slightly larger, semi-transparent white icon behind
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.15f),
+            modifier = Modifier.size(iconSize + 1.dp)
+        )
+        // Main icon glyph in bright white
         Icon(
             icon,
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(if (dense) 10.dp else 12.dp)
+            modifier = Modifier.size(iconSize)
         )
     }
 }
