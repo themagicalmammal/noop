@@ -679,7 +679,7 @@ private fun CoachHeaderRow(
             .clip(RoundedCornerShape(28.dp))
             .background(Palette.surfaceBase.copy(alpha = 0.32f))
             .border(1.dp, Palette.textPrimary.copy(alpha = 0.18f), RoundedCornerShape(28.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
