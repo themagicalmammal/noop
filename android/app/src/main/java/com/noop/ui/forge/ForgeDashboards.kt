@@ -668,9 +668,7 @@ private fun androidx.compose.foundation.layout.RowScope.MiniCard(icon: ImageVect
     ForgeCard(Modifier.weight(1f).fillMaxHeight().clickable(onClick = onClick), radius = ForgeMetrics.groupedRadius) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(20.dp).background(tint.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = tint, modifier = Modifier.size(10.dp))
-                }
+                GradientCircleIcon(icon, tint, 20.dp)
                 Text(title, style = Forge.type.footnote, color = Forge.colors.textSecondary, maxLines = 1)
             }
             content()
@@ -691,9 +689,7 @@ internal fun DashboardHealthList(cards: List<DashboardCard>, d: DashboardDay, hi
                     if (i > 0) HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 40.dp))
                     Row(Modifier.fillMaxWidth().clickable { onOpen(card) }.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(22.dp).background(cardTint(card).copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(card.icon, null, tint = cardTint(card), modifier = Modifier.size(10.dp))
-                        }
+                        GradientCircleIcon(card.icon, cardTint(card), 22.dp)
                         Text(stringResource(card.titleRes), style = Forge.type.footnote, color = colors.text, modifier = Modifier.weight(1f))
                         Text(cardValue(card, d), style = Forge.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = colors.text)
                         if (card.unit.isNotEmpty()) Text(card.unit, style = Forge.type.footnote, color = colors.textTertiary)
@@ -845,9 +841,7 @@ internal fun ForgeArrangeHint(dashboard: String) {
         Column(Modifier.fillMaxWidth().padding(horizontal = ForgeMetrics.screenPadding).padding(bottom = ForgeMetrics.space6),
                verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(36.dp).background(colors.accent.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.TouchApp, null, tint = colors.accent, modifier = Modifier.size(16.dp))
-                }
+                GradientCircleIcon(Icons.Rounded.TouchApp, colors.accent, 36.dp)
                 Text(stringResource(R.string.forge_db_hint_title), style = Forge.type.title2, color = colors.text)
             }
             Text(stringResource(R.string.forge_db_hint_body), style = Forge.type.subhead, color = colors.textSecondary)

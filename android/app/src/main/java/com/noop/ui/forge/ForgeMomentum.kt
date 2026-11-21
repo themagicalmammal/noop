@@ -138,10 +138,7 @@ internal fun ForgeTodayMomentum(viewModel: com.noop.ui.AppViewModel) {
             Text(stringResource(R.string.forge_mw_none), style = Forge.type.caption, color = Forge.colors.textSecondary)
         } else {
             Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-                }
+                GradientSquircleIcon(Icons.Rounded.Bolt, tint, 40.dp)
                 Spacer(Modifier.width(ForgeMetrics.space3))
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(top.headline, style = Forge.type.headline, color = Forge.colors.text)

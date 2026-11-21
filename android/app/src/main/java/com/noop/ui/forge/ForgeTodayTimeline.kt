@@ -467,10 +467,7 @@ internal fun ForgeTodayTimeline(viewModel: AppViewModel, onSleep: () -> Unit, on
                             val (icon, tint) = noticeLook(e.notice)
                             ForgeCard(Modifier.fillMaxWidth()) {
                                 Row(horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.Top) {
-                                    Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center) {
-                                        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-                                    }
+                                    GradientCircleIcon(icon, tint, 40.dp)
                                     Text(e.notice.headline, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Forge.colors.text,
                                          modifier = Modifier.weight(1f).padding(start = 8.dp))
                                 }

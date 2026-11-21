@@ -336,9 +336,7 @@ private fun CycleLogRow(onLog: () -> Unit) {
                       contentPadding = ForgeMetrics.space2) {
                 Column(Modifier.fillMaxWidth().heightIn(min = 72.dp), horizontalAlignment = Alignment.CenterHorizontally,
                        verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                    }
+                    GradientCircleIcon(icon, tint, 40.dp)
                     Spacer(Modifier.height(6.dp))
                     Text(label, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Forge.colors.text, maxLines = 1)
                 }
@@ -451,9 +449,7 @@ private fun CycleTopicCard(topic: CycleTopic, phase: CyclePhase, snap: CycleSnap
     val tint = phase.color()
     ForgeCard(Modifier.width(250.dp).heightIn(min = 190.dp).fillMaxHeight().clickable(role = Role.Button, onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(topic.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            }
+            GradientCircleIcon(topic.icon, tint, 40.dp)
             Spacer(Modifier.width(10.dp))
             Text(stringResource(topic.title), style = Forge.type.headline, color = colors.text)
         }
@@ -487,9 +483,7 @@ private fun CycleTopicPage(topic: CycleTopic, phase: CyclePhase, snap: CycleSnap
                  style = Forge.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = colors.surface,
                  modifier = Modifier.background(tint, CircleShape).padding(horizontal = ForgeMetrics.space3, vertical = 6.dp))
             Spacer(Modifier.height(10.dp))
-            Box(Modifier.size(84.dp).background(tint.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(topic.icon, contentDescription = null, tint = tint, modifier = Modifier.size(40.dp))
-            }
+            GradientCircleIcon(topic.icon, tint, 84.dp)
             Spacer(Modifier.height(10.dp))
             Text(stringResource(topic.title), style = Forge.type.title1, color = colors.text)
         }

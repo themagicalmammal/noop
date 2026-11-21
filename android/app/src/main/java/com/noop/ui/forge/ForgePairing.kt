@@ -179,10 +179,7 @@ private fun ChoiceCard(icon: ImageVector, tint: Color, title: String, detail: St
     val colors = Forge.colors
     ForgeCard(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).background(tint.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = tint)
-            }
+            GradientSquircleIcon(icon, tint, 44.dp)
             Spacer(Modifier.width(ForgeMetrics.space4))
             Column(Modifier.weight(1f)) {
                 Text(title, style = Forge.type.headline, color = colors.text)

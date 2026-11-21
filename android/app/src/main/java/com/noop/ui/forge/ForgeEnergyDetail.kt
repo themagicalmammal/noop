@@ -408,9 +408,7 @@ private fun PartRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint:
     val colors = Forge.colors
     Row(Modifier.fillMaxWidth().padding(horizontal = ForgeMetrics.space4, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(32.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
-        }
+        GradientCircleIcon(icon, tint, 32.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(title, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = colors.text, modifier = Modifier.weight(1f))
@@ -439,9 +437,7 @@ private fun EmptyCard(isToday: Boolean) {
     val tint = ForgeTokens.StrandPalette.forgeEnergyActive.resolve()
     ForgeCard(Modifier.fillMaxWidth(), contentPadding = ForgeMetrics.space4) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.LocalFireDepartment, null, tint = tint)
-            }
+            GradientCircleIcon(Icons.Rounded.LocalFireDepartment, tint, 48.dp)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(stringResource(if (isToday) R.string.forge_en_nothing_today else R.string.forge_en_nothing_day),
                      style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = colors.text)
@@ -550,9 +546,7 @@ private fun QualityRow(s: CoreEnergyDetail.Summary, onOpen: () -> Unit) {
     val tint = confidenceColor(s.confidence)
     ForgeCard(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen), contentPadding = ForgeMetrics.space4) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.VerifiedUser, null, tint = tint, modifier = Modifier.size(18.dp))
-            }
+            GradientCircleIcon(Icons.Rounded.VerifiedUser, tint, 36.dp)
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.forge_en_quality), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = colors.text)
                 Text(s.compactLine ?: s.sourceLabel, style = Forge.type.caption, color = colors.textSecondary, maxLines = 2)

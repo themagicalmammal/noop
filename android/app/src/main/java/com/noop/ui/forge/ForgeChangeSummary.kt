@@ -201,10 +201,7 @@ internal fun TodayChangesForge(onOpen: () -> Unit, strapId: String = "my-whoop")
             if (i > 0) Box(Modifier.padding(start = 40.dp).fillMaxWidth().height(0.5.dp).background(colors.divider))
             val tint = row.measure.tile?.tileTint() ?: colors.rest
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(28.dp).background(tint.copy(alpha = 0.16f), RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
-                    Icon(row.measure.tile?.icon ?: Icons.Rounded.Bedtime, contentDescription = null,
-                         tint = tint, modifier = Modifier.size(16.dp))
-                }
+                GradientSquircleIcon(row.measure.tile?.icon ?: Icons.Rounded.Bedtime, tint, 28.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(measureName(row.measure), style = Forge.type.subhead.copy(fontWeight = FontWeight.Medium), color = colors.text, maxLines = 1)
                     Text(stringResource(R.string.forge_ch_from_to, valueText(row.measure, row.before, effortFormat),
