@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MonitorHeart
@@ -64,6 +68,7 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Accessibility
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -141,19 +146,25 @@ internal fun HealthFocusGrid(onOpen: (FocusArea) -> Unit) {
                 pair.forEach { area ->
                     val tint = area.tint()
                     ForgeCard(Modifier.weight(1f).heightIn(min = 128.dp).clickable(role = Role.Button) { onOpen(area) }) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(area.titleRes), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                                     color = colors.text, maxLines = 2)
-                                Spacer(Modifier.height(4.dp))
-                                Text(stringResource(area.subRes), style = Forge.type.caption, color = colors.textSecondary, maxLines = 2)
+                        Column(Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .background(tint.copy(alpha = 0.15f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = area.icon,
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(28.dp),
+                                )
                             }
-                            Icon(
-                                imageVector = area.icon,
-                                contentDescription = null,
-                                tint = tint,
-                                modifier = Modifier.size(48.dp),
-                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(stringResource(area.titleRes), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                                 color = colors.text, maxLines = 2)
+                            Spacer(Modifier.height(4.dp))
+                            Text(stringResource(area.subRes), style = Forge.type.caption, color = colors.textSecondary, maxLines = 2)
                         }
                     }
                 }
@@ -318,11 +329,30 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
         }
     }
     SettingsColumn {
-        PageTitle(stringResource(area.titleRes), onBack, trailing = {
-            CoachPicture(mainIcon = area.icon, accentAIcon = Icons.Rounded.AutoAwesome,
-                         accentBIcon = Icons.Rounded.Star, tint = tint, size = 72,
-                         modifier = Modifier.padding(end = ForgeMetrics.space2))
-        })
+        Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space2), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.forge_settings_back),
+                         tint = Forge.sceneInk.text)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .background(tint.copy(alpha = 0.15f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = area.icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+            Spacer(Modifier.width(ForgeMetrics.space2))
+            Text(stringResource(area.titleRes), style = Forge.type.title1, color = Forge.sceneInk.text,
+                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         data class FocusTile(val key: String?, val label: String, val value: String, val unit: String, val values: List<Double>)
         val tiles = series.map { (m, v) -> FocusTile(m.key, stringResource(m.titleRes), focusValue(v.last(), m), focusUnit(m), v.takeLast(30)) } +
             (if (energy.isNotEmpty()) listOf(FocusTile("energy", stringResource(R.string.forge_fm_energy),
