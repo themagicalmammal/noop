@@ -142,8 +142,8 @@ val LocalForgeTabSelect = androidx.compose.runtime.staticCompositionLocalOf<(For
 @Composable
 private fun Content(tab: ForgeTab, width: ForgeWidth, extra: PaddingValues,
                     screen: @Composable (ForgeTab, PaddingValues, ForgeWidth) -> Unit) {
-    // The coach chat fills edge-to-edge: skip the status-bar inset so its header sits at the very top.
-    val pad = if (tab == ForgeTab.Coach) Modifier else Modifier.statusBarsPadding()
+    // The coach chat keeps a sliver of top padding so its header does not press the status bar.
+    val pad = if (tab == ForgeTab.Coach) Modifier.padding(top = 5.dp) else Modifier.statusBarsPadding()
     Box(Modifier.fillMaxSize().then(pad), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = ForgeMetrics.maxContentWidth).fillMaxHeight()) {
             screen(tab, extra, width)
