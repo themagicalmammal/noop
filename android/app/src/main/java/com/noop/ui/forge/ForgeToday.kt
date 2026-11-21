@@ -829,38 +829,6 @@ internal fun TodayEnergy(compact: TileSize? = null) {
         }
         return
     }
-    ForgeCard(Modifier.fillMaxWidth().clickable { open = true }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.forge_ed_title).uppercase(), style = Forge.type.overline, color = Forge.colors.textSecondary,
-                 modifier = Modifier.weight(1f))
-            Text(stringResource(when (s.confidence) {
-                "solid" -> R.string.forge_et_measured
-                "building" -> R.string.forge_et_partly
-                else -> R.string.forge_et_estimated
-            }), style = Forge.type.footnote, color = Forge.colors.textSecondary)
-        }
-        if (s.total != null) {
-            Text(stringResource(R.string.forge_ed_kcal, kcal(s.total)), style = Forge.type.title1, color = Forge.colors.text)
-            Text(stringResource(R.string.forge_ed_so_far), style = Forge.type.caption, color = Forge.colors.textSecondary)
-        }
-        Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space2)) {
-            listOf(
-                stringResource(if (s.basal == null) R.string.forge_ed_basal_day else R.string.forge_et_resting) to kcal(s.basal ?: s.bmr24h),
-                stringResource(R.string.forge_ed_active) to kcal(s.active),
-                stringResource(R.string.forge_et_projected) to kcal(s.projected),
-            ).forEach { (label, value) ->
-                Column(Modifier.weight(1f)) {
-                    Text(label, style = Forge.type.caption, color = Forge.colors.textSecondary)
-                    Text(value, style = Forge.type.headline, color = Forge.colors.text)
-                }
-            }
-        }
-    }
-    if (open) {
-        ForgeOverlayPage(onDismiss = { open = false }) {
-            ForgeSceneBackdrop(ForgeBackdrop.Sky) { ForgeEnergyDetailPage(onBack = { open = false }) }
-        }
-    }
 }
 
 /** Today's goals card, read from the shared core; it opens the goals page over the tabs. */

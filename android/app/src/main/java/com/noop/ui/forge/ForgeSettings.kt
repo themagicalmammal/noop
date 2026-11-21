@@ -370,9 +370,8 @@ fun ForgeSettings(viewModel: AppViewModel, onClose: () -> Unit, initialPage: For
         ) { shown ->
             pageStates.SaveableStateProvider(shown.encode()) {
             when (val top = shown.lastOrNull()) {
-                null -> if (ForgeDesign.preview) NewDesignHub(onClose, onOpen = { push(Route.Page(it)) },
-                                                         onSub = { push(Route.Sub(it)) }, onSearch = onSearch)
-                        else Hub(onClose, onOpen = { push(Route.Page(it)) }, onAll = { push(Route.Sub(ForgeSettingsSub.AllSettings)) })
+                null -> NewDesignHub(onClose, onOpen = { push(Route.Page(it)) },
+                                     onSub = { push(Route.Sub(it)) }, onSearch = onSearch)
                 is Route.Page ->
                     if (top.page.hosted) HostedPage(top.page, viewModel, onBack = ::pop)
                     else Page(top.page, viewModel, onBack = ::pop, onOpen = { push(Route.Sub(it)) }, onOpenPage = { push(Route.Page(it)) })

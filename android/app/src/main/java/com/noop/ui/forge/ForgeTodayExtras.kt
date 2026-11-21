@@ -74,11 +74,6 @@ internal fun TodayWorkoutsForge(viewModel: AppViewModel, compact: TileSize? = nu
     val workouts by viewModel.workouts.collectAsState()
     if (compact != null) { LatestWorkoutTile(workouts, compact); return }
     if (ForgeDesign.preview) { LatestWorkoutCard(workouts); return }
-    Classic {
-        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
-            com.noop.ui.TodayWorkoutsSection(workouts) { }
-        }
-    }
 }
 
 @Composable
@@ -149,17 +144,6 @@ internal fun TodayCycleForge(viewModel: AppViewModel) {
         }
         if (page) ForgeCycleOverlay(viewModel, logFirst, onDismiss = { page = false; logFirst = false })
         return
-    }
-    Classic {
-        com.noop.ui.MenstrualCycleHomeCard(enabled = enabled, result = v5?.cycle, starts = starts,
-            onSetUp = { viewModel.setCycleTrackingEnabled(true); tracker = true },
-            onOpen = { tracker = true }, onLogToday = { viewModel.logPeriodStart() })
-    }
-    val cycle = v5?.cycle
-    if (tracker && cycle != null) Classic {
-        com.noop.ui.CycleTrackerDialog(result = cycle, starts = starts, onLog = viewModel::logPeriodStart,
-            onDelete = viewModel::deletePeriodStart, onDeleteAll = viewModel::deleteAllPeriodStarts,
-            onDismiss = { tracker = false })
     }
 }
 

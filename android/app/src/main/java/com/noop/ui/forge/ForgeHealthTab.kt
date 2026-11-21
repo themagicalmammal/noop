@@ -275,8 +275,7 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
         val cycleOn by viewModel.cycleTrackingEnabled.collectAsStateWithLifecycle()
         val periodStarts by viewModel.periodStarts.collectAsStateWithLifecycle()
         if (cycleOn && periodStarts.isNotEmpty()) {
-            if (ForgeDesign.preview) ForgeCycleSummaryCard(viewModel, onOpen = { cycleOpen = true }, onLog = { cycleLogFirst = true; cycleOpen = true })
-            else TodayCycleForge(viewModel)
+            ForgeCycleSummaryCard(viewModel, onOpen = { cycleOpen = true }, onLog = { cycleLogFirst = true; cycleOpen = true })
         }
 
         // Today's food log, one tap from the page, as iOS's `FoodHealthCard`.
@@ -333,16 +332,8 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
         }
     }
     // The cycle, from a focus link or the cycle card: the new design's cycle page, the classic tracker otherwise.
-    if (cycleOpen && ForgeDesign.preview) {
+    if (cycleOpen) {
         ForgeCycleOverlay(viewModel, logFirst = cycleLogFirst, onDismiss = { cycleOpen = false; cycleLogFirst = false })
-    } else if (cycleOpen) {
-        val v5 by viewModel.v5Signals.collectAsStateWithLifecycle()
-        val starts by viewModel.periodStarts.collectAsStateWithLifecycle()
-        v5?.cycle?.let { cycle ->
-            com.noop.ui.CycleTrackerDialog(result = cycle, starts = starts, onLog = viewModel::logPeriodStart,
-                onDelete = viewModel::deletePeriodStart, onDeleteAll = viewModel::deleteAllPeriodStarts,
-                onDismiss = { cycleOpen = false })
-        } ?: run { cycleOpen = false }
     }
     MoreOverlay(more, viewModel, onOpenSettings = { settingsOpen = true })
     vitalKey?.let { key ->
