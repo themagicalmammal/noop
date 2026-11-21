@@ -6,6 +6,7 @@ import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.ui.draw.clip
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -79,6 +80,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.noop.R
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
@@ -998,26 +1000,25 @@ private fun FirstRunCard(connected: Boolean, onConnect: () -> Unit) {
     }
 }
 
-/** A circular battery pill: the border ring fills with the charge level; a horizontal battery icon sits inside. */
+/** A circular battery pill matching TodayHeaderBattery: filled background, border, progress arc, and percentage. */
 @Composable
 internal fun BatteryPill(pct: Double, onClick: () -> Unit) {
     val colors = Forge.colors
     val progress = (pct.coerceIn(0.0, 100.0)) / 100.0
-    Box(Modifier.size(32.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(24.dp)) {
-            val sw = 2.5f
-            val r = size.width / 2f - sw / 2f
-            val center = Offset(size.width / 2f, size.height / 2f)
-            // Track ring
-            drawCircle(color = colors.inset.copy(alpha = 0.25f), radius = r, center = center)
-            // Progress ring: draw a filled arc at the ring radius
+    val tone = com.noop.ui.batteryTone(pct)
+    Box(Modifier.size(28.dp).background(colors.heroFill, CircleShape).border(1.dp, colors.heroBorder, CircleShape)
+            .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().padding(3.dp)) {
+            val stroke = 3.dp.toPx()
             val startAngle = -90f
-            val sweepAngle = (progress * 360f).toFloat()
-            val arcTopLeft = Offset(sw / 2f, sw / 2f)
-            val arcSize = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
-            drawArc(color = colors.accent, startAngle = startAngle, sweepAngle = sweepAngle,
-                    useCenter = false, topLeft = arcTopLeft, size = arcSize)
+            val sweepAngle = maxOf(5.4f, (progress * 360f).toFloat())
+            drawArc(color = tone.color, startAngle = startAngle, sweepAngle = sweepAngle,
+                    useCenter = false,
+                    topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
+                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round))
         }
-        Icon(Icons.Rounded.BatteryFull, null, tint = colors.text, modifier = Modifier.size(10.dp))
+        Text(pct.roundToInt().toString(), style = Forge.type.captionNumber.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+             color = tone.color, maxLines = 1)
     }
 }
