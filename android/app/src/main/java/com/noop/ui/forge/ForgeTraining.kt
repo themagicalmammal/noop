@@ -260,13 +260,13 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
         }
         if (s == null) return@Column
         // The new design opens on the week's workouts, then starting, as iOS's `weekHero` over `startRow`.
-        if (ForgeDesign.preview) TrainingWeekHero(s.week, viewModel)
+        TrainingWeekHero(s.week, viewModel)
         val live = activeWorkout
         if (s.hasDraft || live != null) {
             InProgressCard(subtitle = live?.sport?.name, onResume = {
                 if (live != null) showLive = true else page = TrainingPage.Session
             })
-        } else if (ForgeDesign.preview) {
+        } else {
             // The new design starts from a row of capsules, as iOS's `startRow`: start (the shared start sheet picks
             // the activity), add one that already happened, then the interval timer, live heart rate and breathing.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -288,152 +288,45 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
                     askCoach(prompt)
                 }
             }
-        } else {
-            val today = s.week.firstOrNull { it.isToday }?.routineIds.orEmpty()
-            QuickStartCard(
-                todayTitles = s.routines.filter { it.id in today }.map { it.title },
-                onStrength = { start(today) },
-                onSport = { sport -> startCardio(sport, QuickStartPrefs.route(context, sport)) },
-                onSettings = { configuring = it },
-                onAll = { showAll = true })
         }
-        // The new design heads the week's goals as iOS's "Your week", with a link to every goal.
-        if (ForgeDesign.preview) {
-            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
-                TrainingSectionHead(stringResource(R.string.forge_tr_your_week), stringResource(R.string.forge_tr_goals)) {
-                    more.push(MoreRoute.Dest(MoreDest.Goals))
-                }
-                ForgeGoalsContextCard("training")
+        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
+            TrainingSectionHead(stringResource(R.string.forge_tr_your_week), stringResource(R.string.forge_tr_goals)) {
+                more.push(MoreRoute.Dest(MoreDest.Goals))
             }
-        } else ForgeGoalsContextCard("training")
+            ForgeGoalsContextCard("training")
+        }
 
         // The planned week (the schedule), after starting; the new design opens it from Tools, as iOS does.
-        if (!ForgeDesign.preview) Section(stringResource(R.string.forge_th_this_week), stringResource(R.string.forge_th_schedule),
-                trailing = { TintButton(stringResource(R.string.forge_th_edit)) { page = TrainingPage.Schedule } }) {
-            WeekStrip(s.week) { page = TrainingPage.Schedule }
-        }
 
         // The new design shows its routines only when there are some, with "All" opening the plan and library, as iOS.
-        if (ForgeDesign.preview) {
-            if (s.routines.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
-                TrainingSectionHead(stringResource(R.string.forge_th_routines), stringResource(R.string.forge_tr_all_link)) {
-                    page = TrainingPage.PlanLibrary
-                }
-                TrainingRoutineRow(s.routines, onStart = { start(listOf(it.id)) }, onEdit = { page = TrainingPage.Routine(it) },
-                                   onAsk = askCoach)
+        if (s.routines.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
+            TrainingSectionHead(stringResource(R.string.forge_th_routines), stringResource(R.string.forge_tr_all_link)) {
+                page = TrainingPage.PlanLibrary
             }
-        } else Section(stringResource(R.string.forge_th_routines), stringResource(R.string.forge_th_your_training), trailing = {
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                TintButton(stringResource(R.string.forge_th_add), Icons.Rounded.Add) { menu = true }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.forge_training_new_routine)) },
-                                     onClick = { menu = false; page = TrainingPage.Routine(null) })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.forge_hevy_routines)) },
-                                     onClick = { menu = false; page = TrainingPage.HevyRoutines })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.forge_th_browse_starters)) },
-                                     onClick = { menu = false; page = TrainingPage.Starters })
-                }
-            }
-        }) {
-            if (s.routines.isEmpty()) {
-                ForgeCard(Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.forge_th_build_plan), style = Forge.type.headline, color = Forge.colors.text)
-                    Spacer(Modifier.height(ForgeMetrics.space2))
-                    Text(stringResource(R.string.forge_th_build_plan_detail), style = Forge.type.subhead,
-                         color = Forge.colors.textSecondary)
-                    Spacer(Modifier.height(ForgeMetrics.space2))
-                    Text(stringResource(R.string.forge_th_browse_starters), style = Forge.type.subhead,
-                         color = Forge.colors.accent,
-                         modifier = Modifier.background(Forge.colors.accent.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                             .clickable { page = TrainingPage.Starters }.padding(horizontal = 12.dp, vertical = 7.dp))
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
-                    s.routines.forEach { routine ->
-                        RoutineCard(routine, onStart = { start(listOf(routine.id)) },
-                                    onEdit = { page = TrainingPage.Routine(routine) },
-                                    onDuplicate = { title ->
-                                        scope.launch { core(context) { CoreTraining.duplicateRoutine(routine.id, title) }; reload() }
-                                    },
-                                    onDelete = { deleting = routine })
-                    }
-                }
-            }
+            TrainingRoutineRow(s.routines, onStart = { start(listOf(it.id)) }, onEdit = { page = TrainingPage.Routine(it) },
+                               onAsk = askCoach)
         }
-
         // The new design lists every recent activity with its Effort, as iOS's `recentActivities`.
-        if (ForgeDesign.preview) Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
             // As iOS: "All" opens the Workouts page, a session opens itself.
             TrainingSectionHead(stringResource(R.string.forge_tr_recent), stringResource(R.string.forge_tr_all_link)) {
                 page = TrainingPage.Workouts
             }
             TrainingRecentList(workouts) { recentOpen = it }
-        } else Section(stringResource(R.string.forge_th_recent), stringResource(R.string.forge_th_logged_in_noop)) {
-            ForgeCard(Modifier.fillMaxWidth()) {
-                if (s.sessions.isEmpty()) {
-                    Text(stringResource(R.string.forge_th_no_recent), style = Forge.type.subhead,
-                         color = Forge.colors.textSecondary)
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        s.sessions.take(5).forEach { session ->
-                            SessionRow(session) { page = TrainingPage.Detail(session) }
-                        }
-                    }
-                }
-            }
         }
 
         // The new design's Key metrics after the recent sessions, as iOS orders them.
-        if (ForgeDesign.preview) {
-            TrainingKeyMetrics(s.week, viewModel, onWorkouts = { page = TrainingPage.History }, onCardio = { page = TrainingPage.Cardio })
-            TrainingAnalysisGroup(onLoad = { page = TrainingPage.Load }, onStrength = { page = TrainingPage.Strength },
-                                  onCardio = { page = TrainingPage.Cardio }, onGoals = { more.push(MoreRoute.Dest(MoreDest.Goals)) })
-        }
+        TrainingKeyMetrics(s.week, viewModel, onWorkouts = { page = TrainingPage.History }, onCardio = { page = TrainingPage.Cardio })
+        TrainingAnalysisGroup(onLoad = { page = TrainingPage.Load }, onStrength = { page = TrainingPage.Strength },
+                              onCardio = { page = TrainingPage.Cardio }, onGoals = { more.push(MoreRoute.Dest(MoreDest.Goals)) })
 
         // iOS's Training tab has no year grid; in the new design it stays in the reports (ForgeTrainingReports).
-        if (!ForgeDesign.preview) Section(stringResource(R.string.forge_th_consistency), stringResource(R.string.forge_th_past_year)) {
-            ForgeCard(Modifier.fillMaxWidth()) {
-                ActivityHeatmap(s.activity)
-                Spacer(Modifier.height(ForgeMetrics.space2))
-                Text(stringResource(R.string.forge_th_consistency_caption), style = Forge.type.caption,
-                     color = Forge.colors.textTertiary)
-            }
-        }
 
         // iOS's Training tab has no muscle map; in the new design it opens from a row in the list below.
-        if (!ForgeDesign.preview) Section(stringResource(R.string.forge_th_muscle_analytics), stringResource(R.string.forge_th_all_sources)) {
-            ForgeCard(Modifier.fillMaxWidth()) {
-                MuscleAnalyticsSurface(s.muscles, compact = true) { _, _ -> page = TrainingPage.Muscles }
-                Spacer(Modifier.height(ForgeMetrics.space3))
-                PanelButton(stringResource(R.string.forge_th_explore_muscles), Icons.Rounded.FitnessCenter) {
-                    page = TrainingPage.Muscles
-                }
-            }
-        }
 
-        if (!ForgeDesign.preview) Section(stringResource(R.string.forge_th_understand), stringResource(R.string.forge_th_noop_analysis)) {
-            ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
-                AnalysisRow(stringResource(R.string.forge_th_strength), stringResource(R.string.forge_th_strength_detail),
-                            Icons.Rounded.FitnessCenter) { page = TrainingPage.Strength }
-                AnalysisRow(stringResource(R.string.forge_tl_cardio), stringResource(R.string.forge_th_cardio_detail),
-                            Icons.Rounded.Speed) { page = TrainingPage.Cardio }
-                AnalysisRow(stringResource(R.string.forge_history_title), stringResource(R.string.forge_history_subtitle),
-                            Icons.Rounded.History) { page = TrainingPage.History }
-                AnalysisRow(stringResource(R.string.forge_library_title), stringResource(R.string.forge_library_subtitle),
-                            Icons.Rounded.Search) { page = TrainingPage.Library }
-                AnalysisRow(stringResource(R.string.forge_lifting_title), stringResource(R.string.forge_lifting_detail),
-                            Icons.Rounded.Add) { page = TrainingPage.Import }
-                AnalysisRow(stringResource(R.string.forge_th_load_title), stringResource(R.string.forge_th_load_detail),
-                            Icons.Rounded.Speed) { page = TrainingPage.Load }
-                if (ForgeDesign.preview) AnalysisRow(stringResource(R.string.forge_th_muscle_analytics),
-                                                     stringResource(R.string.forge_th_explore_muscles),
-                                                     Icons.Rounded.FitnessCenter) { page = TrainingPage.Muscles }
-            }
-        }
         // The new design ends on iOS's Tools group (`ForgeTrainingView.tools`): the timer and breathing, which the
         // shipped design keeps under More only.
-        if (ForgeDesign.preview) Section(stringResource(R.string.forge_th_tools), overline = null) {
+        Section(stringResource(R.string.forge_th_tools), overline = null) {
             ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
                 TrainingPlanRows(onWeekPlan = { page = TrainingPage.WeekPlan },
                                  onLibrary = { page = TrainingPage.PlanLibrary })
@@ -596,7 +489,6 @@ internal fun Section(title: String, overline: String?, trailing: (@Composable ()
             Column(Modifier.weight(1f).padding(horizontal = ForgeMetrics.space1),
                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // The new design heads a section with its title alone, as iOS's Training tab.
-                if (overline != null && !ForgeDesign.preview) Text(overline.uppercase(), style = Forge.type.overline, color = Forge.sceneInk.secondary)
                 Text(title, style = Forge.type.title2, color = Forge.sceneInk.text)
             }
             trailing?.invoke()
