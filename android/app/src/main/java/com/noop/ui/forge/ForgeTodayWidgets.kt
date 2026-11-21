@@ -1514,11 +1514,13 @@ private fun LiveHeartTile(viewModel: AppViewModel, showsCurve: Boolean, dense: B
         samples.add(bpm.toDouble()); if (samples.size > 90) samples.removeAt(0)
     }
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val banked by produceState(emptyList<Double>(), showsCurve, coreRevision) {
+    val liveRev = remember { androidx.compose.runtime.mutableStateOf(coreRevision) }
+    androidx.compose.runtime.SideEffect { liveRev.value = coreRevision }
+    val banked by produceState(emptyList<Double>(), showsCurve) {
         value = if (!showsCurve) emptyList() else withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val from = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
-            CoreCache.heartRate(from, System.currentTimeMillis() / 1000, coreRevision).map { it.bpm }
+            CoreCache.heartRate(from, System.currentTimeMillis() / 1000, liveRev.value).map { it.bpm }
         }
     }
     val curve = if (!showsCurve) null else (if (samples.size >= 2) samples.toList() else banked).takeIf { it.size >= 2 }
@@ -1534,7 +1536,9 @@ private fun WaterTile(viewModel: AppViewModel, dense: Boolean, modifier: Modifie
     val context = LocalContext.current
     val today by viewModel.today.collectAsState()
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val read by produceState<Pair<Double, List<Double>>?>(null, coreRevision) {
+    val waterRev = remember { androidx.compose.runtime.mutableStateOf(coreRevision) }
+    androidx.compose.runtime.SideEffect { waterRev.value = coreRevision }
+    val read by produceState<Pair<Double, List<Double>>?>(null) {
         value = withContext(Dispatchers.IO) {
             runCatching { com.noop.analytics.HydrationStore.total(viewModel.repo) to
                 com.noop.analytics.HydrationStore.history(viewModel.repo, days = 7).map { it.second } }.getOrNull()
@@ -1554,9 +1558,11 @@ private fun WaterTile(viewModel: AppViewModel, dense: Boolean, modifier: Modifie
 private fun AgeLessTile(dense: Boolean, modifier: Modifier, onOpen: () -> Unit, detailed: Boolean = false) {
     val context = LocalContext.current
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val week by produceState<com.noop.core.CoreAgeLess.Week?>(null, coreRevision) {
+    val ageRev = remember { androidx.compose.runtime.mutableStateOf(coreRevision) }
+    androidx.compose.runtime.SideEffect { ageRev.value = coreRevision }
+    val week by produceState<com.noop.core.CoreAgeLess.Week?>(null) {
         value = withContext(Dispatchers.IO) {
-            CoreCache.ageLess(context, coreRevision)?.weeks?.lastOrNull()
+            CoreCache.ageLess(context, ageRev.value)?.weeks?.lastOrNull()
         }
     }
     val years = { v: Double -> String.format(java.util.Locale.getDefault(), "%.1f", v) }
