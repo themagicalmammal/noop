@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
@@ -133,17 +134,26 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
     // Read again whenever the core's data changes (a sync, an import, a new steps source) while Today stays open,
     // not only when the day changes: the rings and tiles kept the figures of the moment the page opened.
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    LaunchedEffect(date, coreRevision) {
+    // A flurry of revision bumps (sync rows, analysis passes) does not restart the loader each time:
+    // track the revision at load, and only reload when it moves beyond the cache's grace period.
+    var loadedRev by remember { mutableStateOf(0L) }
+    val reloadRev = remember { mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - loadedRev >= 50) reloadRev.value = coreRevision
+    }
+    LaunchedEffect(date, reloadRev.value) {
         val d = LocalDate.ofEpochDay(date)
+        loadedRev = coreRevision
+        val rev = coreRevision
         model = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val from = d.minusDays(7).toString(); val to = d.minusDays(1).toString()
             // Load baselines in parallel: each metric's series is an independent JNI call.
             val baselineDeferreds = baselineMetrics.map { m ->
-                async { m to CoreCache.series(m, from, to, coreRevision).map { it.value }.takeIf { it.isNotEmpty() }?.let { it.average() } }
+                async { m to CoreCache.series(m, from, to, rev).map { it.value }.takeIf { it.isNotEmpty() }?.let { it.average() } }
             }
             val baselines = baselineDeferreds.mapNotNull { it.await()?.let { (metric, avg) -> avg?.let { metric to it } } }.toMap()
-            TodayModel(d, CoreCache.day(d.toString(), coreRevision), baselines)
+            TodayModel(d, CoreCache.day(d.toString(), rev), baselines)
         }
     }
     val today = com.noop.ui.logicalDayNow()
@@ -680,12 +690,19 @@ internal fun HeartCard(viewModel: AppViewModel, date: LocalDate, live: Boolean) 
         }
     }
     var day by remember(date) { mutableStateOf<List<CoreRead.HeartPoint>>(emptyList()) }
-    LaunchedEffect(date, coreRevision) {
+    var hrLoadedRev by remember { mutableStateOf(coreRevision) }
+    val hrReloadRev = remember { mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - hrLoadedRev >= 50) hrReloadRev.value = coreRevision
+    }
+    LaunchedEffect(date, hrReloadRev.value) {
+        hrLoadedRev = coreRevision
+        val rev = coreRevision
         val zone = java.time.ZoneId.systemDefault()
         val from = date.atStartOfDay(zone).toEpochSecond()
         day = withContext(Dispatchers.IO) {
             CoreRead.open(context)
-            CoreCache.heartRate(from, from + 86_400 - 1, coreRevision)
+            CoreCache.heartRate(from, from + 86_400 - 1, rev)
         }
     }
     val streaming = live && bpm != null
@@ -766,7 +783,13 @@ internal fun TodayEnergy(compact: TileSize? = null) {
     var open by remember { mutableStateOf(false) }
     // "So far" grows with the day: read again after each analysis pass instead of once when Today opened.
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    LaunchedEffect(coreRevision) {
+    var energyLoadedRev by remember { mutableStateOf(coreRevision) }
+    val energyReloadRev = remember { mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - energyLoadedRev >= 50) energyReloadRev.value = coreRevision
+    }
+    LaunchedEffect(energyReloadRev.value) {
+        energyLoadedRev = coreRevision
         summary = withContext(Dispatchers.IO) {
             CoreRead.open(context); com.noop.core.CoreEnergyDetail.today(context, dismissedTrainingWorkouts(context))
         }
@@ -879,10 +902,17 @@ internal fun ForgeDayHeartRatePage(date: LocalDate, onBack: () -> Unit) {
     var points by remember(date) { mutableStateOf<List<CoreRead.HeartPoint>?>(null) }
     val zone = java.time.ZoneId.systemDefault()
     val from = date.atStartOfDay(zone).toEpochSecond()
-    LaunchedEffect(date, coreRevision) {
+    var tlLoadedRev by remember { mutableStateOf(coreRevision) }
+    val tlReloadRev = remember { mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - tlLoadedRev >= 50) tlReloadRev.value = coreRevision
+    }
+    LaunchedEffect(date, tlReloadRev.value) {
+        tlLoadedRev = coreRevision
         // Refreshed every five minutes, so a day still in progress keeps growing while the page is open.
         while (true) {
-            points = withContext(Dispatchers.IO) { CoreRead.open(context); CoreCache.heartRate(from, from + 86_400 - 1, coreRevision) }
+            val rev = tlLoadedRev
+            points = withContext(Dispatchers.IO) { CoreRead.open(context); CoreCache.heartRate(from, from + 86_400 - 1, rev) }
             kotlinx.coroutines.delay(300_000)
         }
     }

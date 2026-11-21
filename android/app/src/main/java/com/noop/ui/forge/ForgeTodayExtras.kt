@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -174,7 +175,13 @@ internal fun TodayTrainingLoadForge(onOpenAll: () -> Unit) {
     var output by remember { mutableStateOf<CoreTrainingLoad.Output?>(null) }
     // Read again after each analysis pass, so a workout synced while Today stays open shows in the lanes.
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    LaunchedEffect(coreRevision) {
+    var exLoadedRev by remember { mutableStateOf(coreRevision) }
+    val exReloadRev = remember { mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - exLoadedRev >= 50) exReloadRev.value = coreRevision
+    }
+    LaunchedEffect(exReloadRev.value) {
+        exLoadedRev = coreRevision
         output = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val profile = ProfileStore.from(context)

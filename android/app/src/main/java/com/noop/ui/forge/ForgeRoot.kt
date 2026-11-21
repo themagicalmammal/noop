@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -57,12 +59,27 @@ fun ForgeRoot(viewModel: AppViewModel) {
     // model filled it only when the Workouts page, Insights or Data Sources opened, so those stayed empty until then.
     // Loaded at start and again after each analysis pass, when a synced workout can have arrived.
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    // A revision bump within the cache's grace period does not invalidate the prefetch: track the
+    // revision at which we last prefetched, and only rerun this effect when the gap grows large
+    // enough to matter. The effect's key is that tracked value, so a flurry of bumps in between
+    // does not cancel and restart the prefetch.
+    var lastPrefetchRev by remember { androidx.compose.runtime.mutableStateOf(0L) }
+    val prefetchRevState = remember { androidx.compose.runtime.mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - lastPrefetchRev >= 50) {
+            prefetchRevState.value = coreRevision
+            lastPrefetchRev = coreRevision
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(coreRevision) { viewModel.loadWorkouts() }
     // Prefetch Today's data on app start so the first tab opens instantly.
     // The cache is keyed by revision, so this only fetches when data has changed.
     // Runs in parallel: series for the metrics tiles read, plus tile history for the default
     // measures, so the first layout draws from cache instead of JNI.
-    androidx.compose.runtime.LaunchedEffect(coreRevision) {
+    val currentPrefetchRev = prefetchRevState.value
+    androidx.compose.runtime.LaunchedEffect(currentPrefetchRev) {
+        val rev = currentPrefetchRev
+        if (rev == 0L) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.noop.core.CoreRead.open(context)
             val d = java.time.LocalDate.now()
@@ -70,17 +87,17 @@ fun ForgeRoot(viewModel: AppViewModel) {
             val to = d.minusDays(1).toString()
             // Each prefetch is independent; a failure on one never blocks the rest
             // (the tiles fall back to live reads).
-            kotlin.runCatching { com.noop.core.CoreCache.day(d.toString(), coreRevision) }
+            kotlin.runCatching { com.noop.core.CoreCache.day(d.toString(), rev) }
             for (m in listOf(com.noop.core.CoreRead.Metric.Charge, com.noop.core.CoreRead.Metric.Rest,
                     com.noop.core.CoreRead.Metric.Hrv, com.noop.core.CoreRead.Metric.RestingHr,
                     com.noop.core.CoreRead.Metric.RespRate, com.noop.core.CoreRead.Metric.SleepMinutes,
                     com.noop.core.CoreRead.Metric.Steps)) {
-                kotlin.runCatching { com.noop.core.CoreCache.series(m, from, to, coreRevision) }
+                kotlin.runCatching { com.noop.core.CoreCache.series(m, from, to, rev) }
             }
             // Tile history for the default Today measures (HRV, Rest HR, Steps, Weight),
             // the same the tiles read. Keyed by catalog key, as StoreReader.tileHistory expects.
             for (k in listOf("hrv", "rhr", "steps", "weight", "sleep_minutes")) {
-                kotlin.runCatching { com.noop.core.CoreCache.tileHistory(k, null, coreRevision) }
+                kotlin.runCatching { com.noop.core.CoreCache.tileHistory(k, null, rev) }
             }
         }
     }

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -637,10 +638,17 @@ internal fun ForgeHostedTrend(metric: CoreRead.Metric) {
     val context = LocalContext.current
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     var points by remember { mutableStateOf<List<CoreRead.Point>>(emptyList()) }
-    LaunchedEffect(metric, coreRevision) {
+    var trLoadedRev by remember { mutableStateOf(coreRevision) }
+    val trReloadRev = remember { mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - trLoadedRev >= 50) trReloadRev.value = coreRevision
+    }
+    LaunchedEffect(metric, trReloadRev.value) {
+        trLoadedRev = coreRevision
+        val rev = coreRevision
         points = withContext(Dispatchers.IO) {
             CoreRead.open(context)
-            CoreCache.series(metric, LocalDate.now().minusDays(29).toString(), LocalDate.now().toString(), coreRevision)
+            CoreCache.series(metric, LocalDate.now().minusDays(29).toString(), LocalDate.now().toString(), rev)
         }
     }
     val colors = Forge.colors

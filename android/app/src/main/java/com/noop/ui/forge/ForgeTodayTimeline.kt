@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PersonalInjury
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -281,12 +282,19 @@ internal fun ForgeTodayTimeline(viewModel: AppViewModel, onSleep: () -> Unit, on
     val todayKey = com.noop.ui.logicalDayNow(ZoneId.systemDefault()).toString()
     val weighTitle = stringResource(R.string.forge_hint_weigh_title)
     val weighDetail = stringResource(R.string.forge_hint_weigh_detail)
-    LaunchedEffect(coreRevision, live) {
+    var tlLoadedRev by remember { mutableStateOf(coreRevision) }
+    val tlReloadRev = remember { mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - tlLoadedRev >= 50) tlReloadRev.value = coreRevision
+    }
+    LaunchedEffect(tlReloadRev.value, live) {
+        tlLoadedRev = coreRevision
+        val rev = coreRevision
         val end = System.currentTimeMillis() / 1000
         withContext(Dispatchers.IO) {
             CoreRead.open(context)
-            nights = CoreCache.nights(end - 3 * 86_400, end, coreRevision)
-            naps = CoreCache.naps(end - 3 * 86_400, end, coreRevision)
+            nights = CoreCache.nights(end - 3 * 86_400, end, rev)
+            naps = CoreCache.naps(end - 3 * 86_400, end, rev)
             val today = java.time.LocalDate.now()
             meals = listOf(today.minusDays(1), today).flatMap { com.noop.core.CoreFood.day(it.toString())?.meals.orEmpty() }
             ecgs = com.noop.core.CoreEcg.readings().orEmpty()

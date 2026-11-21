@@ -142,16 +142,23 @@ fun ForgeSleepScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.n
     val recentDays by viewModel.recentDays.collectAsState()
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     val live by viewModel.live.collectAsState()
-    LaunchedEffect(recentDays, coreRevision) {
+    var slLoadedRev by remember { mutableStateOf(coreRevision) }
+    val slReloadRev = remember { mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - slLoadedRev >= 50) slReloadRev.value = coreRevision
+    }
+    LaunchedEffect(recentDays, slReloadRev.value) {
+        slLoadedRev = coreRevision
+        val rev = coreRevision
         model = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val now = Instant.now().epochSecond
-            val nights = CoreCache.nights(now - 60L * 86_400, now, coreRevision)
+            val nights = CoreCache.nights(now - 60L * 86_400, now, rev)
             val from = LocalDate.now().minusDays(61).toString()
-            val rest = CoreCache.series(CoreRead.Metric.Rest, from, LocalDate.now().toString(), coreRevision)
+            val rest = CoreCache.series(CoreRead.Metric.Rest, from, LocalDate.now().toString(), rev)
             // The merged daily rows, as iOS's `repo.days`, for the typical stages and the asleep-duration trend.
             val days = com.noop.core.CoreCache.dailyRows(LocalDate.now().minusDays(400).toString(),
-                                                        LocalDate.now().toString(), "core", coreRevision).orEmpty()
+                                                        LocalDate.now().toString(), "core", rev).orEmpty()
             SleepModel(nights, rest.associate { it.day to it.value }, days)
         }
     }

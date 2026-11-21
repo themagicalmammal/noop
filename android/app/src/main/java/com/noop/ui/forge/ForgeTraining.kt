@@ -72,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -213,9 +214,16 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
     // Also after each analysis pass, so a session synced while the tab stays open reaches Recent and the year.
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     val liveState by viewModel.live.collectAsStateWithLifecycle()
-    LaunchedEffect(revision, coreRevision) {
+    var trLoadedRev by remember { mutableStateOf(coreRevision) }
+    val trReloadRev = remember { mutableStateOf(0L) }
+    SideEffect {
+        if (coreRevision - trLoadedRev >= 50) trReloadRev.value = coreRevision
+    }
+    LaunchedEffect(revision, trReloadRev.value) {
+        trLoadedRev = coreRevision
+        val rev = coreRevision
         val dismissed = withContext(Dispatchers.IO) { dismissedTrainingWorkouts(context) }
-        snapshot = core(context) { CoreCache.trainingSnapshot(dismissed, 4_000, "monday", coreRevision) }
+        snapshot = core(context) { CoreCache.trainingSnapshot(dismissed, 4_000, "monday", rev) }
         withContext(Dispatchers.IO) { com.noop.notif.SessionRatingReminderWorker.synchronize(context) }
     }
     fun reload() { revision++ }
