@@ -55,7 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.rounded.KingBed
 import com.noop.R
@@ -218,9 +217,9 @@ private fun TabItem(tab: ForgeTab, selected: Boolean, modifier: Modifier, onClic
             .clickable(role = Role.Tab, onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // SF Symbols' dumbbell lies flat; Material's stands at an angle, so it turns back by 45° to match.
+        // iOS glyphs are upright; no rotation needed.
         Icon(tab.glyph, contentDescription = null, tint = tint,
-             modifier = Modifier.size(26.dp).then(if (tab == ForgeTab.Training) Modifier.rotate(-45f) else Modifier))
+             modifier = Modifier.size(26.dp))
         Spacer(Modifier.height(2.dp))
         Text(stringResource(tab.labelRes), style = Forge.type.caption.copy(fontWeight = FontWeight.Medium), color = tint,
              maxLines = 1, overflow = TextOverflow.Ellipsis)
