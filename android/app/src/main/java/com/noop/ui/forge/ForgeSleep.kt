@@ -233,10 +233,10 @@ fun ForgeSleepScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.n
     // (`restHero` over `sleepNightTopBackground`, then `canvasSheet`).
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
         // The new design's header over the night, as iOS's `ForgeLargeHeader(title: "Sleep")`.
-        LocalForgeOpenMore.current?.let { openMore ->
-            Box(Modifier.padding(horizontal = ForgeMetrics.screenPadding)) {
-                TabHeader(stringResource(R.string.nav_sleep), onProfile = LocalForgeOpenSettings.current ?: openMore, onSearch = rememberOpenSearch())
-            }
+        val openMore = LocalForgeOpenMore.current
+        val selectTab = LocalForgeTabSelect.current
+        if (openMore != null) Box(Modifier.padding(horizontal = ForgeMetrics.screenPadding)) {
+            TabHeader(stringResource(R.string.nav_sleep), onProfile = LocalForgeOpenSettings.current ?: openMore, onSearch = rememberOpenSearch(), batteryPct = live.batteryPct, onBattery = { selectTab?.invoke(ForgeTab.More) })
         }
         // The new design pages the nights in one line under the tab header, as iOS's `nightNavigator`; the shipped
         // design keeps its own titled header over the scene.

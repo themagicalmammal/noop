@@ -165,7 +165,7 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
         val openSettings = LocalForgeOpenSettings.current ?: openMore
         TabHeader(stringResource(R.string.nav_health), onProfile = { openSettings?.invoke() ?: run { settingsOpen = true } },
                   onSearch = rememberOpenSearch(),
-                  batteryPct = live.batteryPct)
+                  batteryPct = live.batteryPct, onBattery = { selectTab?.invoke(ForgeTab.More) })
 
         // The tab's answer: how many of last night's vitals sat in the wearer's own range, then each by name.
         Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
@@ -399,8 +399,8 @@ internal fun TabHeader(title: String, onProfile: () -> Unit, onSearch: (() -> Un
             }
             Spacer(Modifier.size(ForgeMetrics.space1))
         }
-        ProfileAvatar(size = 28.dp, contentDescription = stringResource(R.string.forge_qa_profile_settings),
-                      modifier = Modifier.size(44.dp).clickable(role = Role.Button, onClick = onProfile))
+        ProfileAvatar(size = 24.dp, contentDescription = stringResource(R.string.forge_qa_profile_settings),
+                      modifier = Modifier.size(32.dp).clickable(role = Role.Button, onClick = onProfile))
     }
 }
 /** The magnifier action in the new design: opens the dedicated search overlay, as iOS pushes `ForgeRoute.search`. Null in the shipped design. */
