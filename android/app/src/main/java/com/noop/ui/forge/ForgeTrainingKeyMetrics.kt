@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.noop.R
+import com.noop.core.CoreCache
 import com.noop.core.CoreRead
 import com.noop.core.CoreTraining
 import com.noop.ui.AppViewModel
@@ -70,7 +71,7 @@ internal fun TrainingKeyMetrics(week: List<CoreTraining.PlannedDay>, viewModel: 
         val days = week.map { it.day }
         value = if (days.isEmpty()) emptyList() else withContext(Dispatchers.IO) {
             CoreRead.open(context)
-            val byDay = CoreRead.series(CoreRead.Metric.Effort, days.first(), days.last()).associate { it.day to it.value }
+            val byDay = CoreCache.series(CoreRead.Metric.Effort, days.first(), days.last(), trackedRev.value).associate { it.day to it.value }
             days.map { byDay[it] }
         }
     }

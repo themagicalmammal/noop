@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.noop.R
+import com.noop.core.CoreCache
 import com.noop.core.CoreRead
 import com.noop.ui.AppViewModel
 import com.noop.ui.EffortScale
@@ -106,7 +107,7 @@ internal fun ForgeWeeklyReportPage(viewModel: AppViewModel, onBack: () -> Unit, 
             CoreRead.open(context)
             val today = LocalDate.now()
             val from = today.minusDays(21).toString(); val to = today.toString()
-            fun map(m: CoreRead.Metric) = CoreRead.series(m, from, to).associate { it.day to it.value }
+            fun map(m: CoreRead.Metric) = CoreCache.series(m, from, to, trackedRev.value).associate { it.day to it.value }
             val charge = map(CoreRead.Metric.Charge); val effort = map(CoreRead.Metric.Effort); val rest = map(CoreRead.Metric.Rest)
             val sleep = map(CoreRead.Metric.SleepMinutes); val steps = map(CoreRead.Metric.Steps)
             // The training week starts where Training's does: Monday (Android: Monday).

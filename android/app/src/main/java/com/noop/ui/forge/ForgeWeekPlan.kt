@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.noop.R
 import com.noop.core.CoreCoach
+import com.noop.core.CoreCache
 import com.noop.core.CoreRead
 import com.noop.core.CoreTraining
 import com.noop.data.WorkoutRow
@@ -78,7 +79,7 @@ internal fun ForgeWeekPlanPage(viewModel: AppViewModel, onBack: () -> Unit, onSc
             val snap = runCatching { CoreTraining.snapshot(dismissedTrainingWorkouts(context), days = 14) }.getOrNull()
             val plan = runCatching { CoreCoach.plan(UnitPrefs.effortScale(context).raw) }.getOrNull()
             val today = LocalDate.now()
-            val effort = CoreRead.series(CoreRead.Metric.Effort, today.minusDays(8).toString(), today.plusDays(7).toString())
+            val effort = CoreCache.series(CoreRead.Metric.Effort, today.minusDays(8).toString(), today.plusDays(7).toString(), trackedRev.value)
                 .associate { it.day to it.value }
             Loaded(snap?.week.orEmpty(), snap?.routines.orEmpty().associate { it.id to it.title },
                    plan?.let { it.pending + it.agreed + it.recent }.orEmpty(), effort)
