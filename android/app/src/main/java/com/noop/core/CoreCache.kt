@@ -71,4 +71,22 @@ object CoreCache {
             CoreLiveEffort.today(context, restingHr, storedEffort)
         }
 
+
+    /** A measure's tile history (days, values, skin kind); keyed by key and skin preference. */
+    fun tileHistory(key: String, skinTempPrefer: String?, rev: Long): CoreTile.History =
+        get("tile:$key:${skinTempPrefer ?: ""}", rev) {
+            CoreTile.history(key, skinTempPrefer)
+        }
+
+    /** A tile's facts, from its history. */
+    fun tileFacts(catalogKey: String, days: List<String>, values: List<Double>, today: String, target: Double?, rev: Long): CoreTile.Facts? =
+        get("facts:$catalogKey:$today:${target ?: ""}", rev) {
+            CoreTile.facts(catalogKey, days, values, today, target)
+        }
+
+    /** A tile's delta from its values. */
+    fun tileDelta(key: String, values: List<Double>, rev: Long): CoreTile.Delta? =
+        get("delta:$key:${values.hashCode()}", rev) {
+            CoreTile.delta(key, values)
+        }
 }

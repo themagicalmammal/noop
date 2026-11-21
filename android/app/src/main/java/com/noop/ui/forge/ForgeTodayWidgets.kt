@@ -497,13 +497,14 @@ internal fun ForgeTodayWidgetArea(model: TodayModel?, viewModel: AppViewModel, w
     val skinTempPreferred = remember { com.noop.ui.UnitPrefs.skinTempPreferred(context) }
     val factSeries by produceState(emptyMap<String, CoreTile.History>(), date, factPlaced, coreRevision) {
         value = if (factPlaced.isEmpty()) emptyMap() else withContext(Dispatchers.IO) {
+            // One door, one route per measure, decided in the core (`StoreReader.tileHistory`). Asking
+            // for every measure under the strap's source was how the weight tile came to read nothing
+            // at all while the iPhone's said "Weighed today · ±0,0 kg this week", and how steps were
+            // read here by a different layering than the steps page uses. Each call is cached by
+            // revision, so a tab switch or recomposition does not re-run the JNI work.
             factPlaced.associateWith { raw ->
-                // One door, one route per measure, decided in the core (`StoreReader.tileHistory`). Asking
-                // for every measure under the strap's source was how the weight tile came to read nothing
-                // at all while the iPhone's said "Weighed today · ±0,0 kg this week", and how steps were
-                // read here by a different layering than the steps page uses.
                 runCatching {
-                    CoreTile.history(KeyMetric.fromRaw(raw)?.catalogKey() ?: raw, skinTempPreferred.raw)
+                    CoreCache.tileHistory(KeyMetric.fromRaw(raw)?.catalogKey() ?: raw, skinTempPreferred.raw, coreRevision)
                 }.getOrDefault(CoreTile.History.none)
             }
         }
