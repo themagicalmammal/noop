@@ -164,11 +164,8 @@ fun MetricTile(icon: ImageVector, tint: Color, label: String, value: String?, un
     val newDesignTile = ForgeDesign.preview
     ForgeCard(modifier, contentPadding = ForgeMetrics.cardPadding) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // iOS's `TodayMetricTile`: a round plate at 13 % of the tint.
-            Box(Modifier.size(30.dp).background(tint.copy(alpha = 0.13f), CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-            }
+            // The metric's icon, tinted but with no plate behind it, as iOS's `ForgeMetricTile` draws it.
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(ForgeMetrics.space2 + ForgeMetrics.space1))
             // Two lines before it gives way: a longer name ("Effort this week", German "Blutsauerstoff") reads whole
             // instead of ending in an ellipsis in a half-width tile.
