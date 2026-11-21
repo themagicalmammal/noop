@@ -423,7 +423,7 @@ private fun CoachChat(vm: CoachViewModel, onOpenSettings: () -> Unit, onOpenPlan
         transcript.animateScrollTo(transcript.maxValue)
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalCoachIdentity provides identity) {
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
 
         // One compact glass row, as the iOS chat header: the coach's avatar (breathing while a reply is
         // written), its name with "Thinking…" in place of the provider line, New chat, and the rest in an
