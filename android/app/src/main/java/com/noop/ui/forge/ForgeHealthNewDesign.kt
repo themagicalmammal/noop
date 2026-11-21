@@ -356,7 +356,7 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
                          tint = Forge.sceneInk.text)
                 }
             }
-            FocusGradientIcon(area, 36.dp)
+            FocusGradientIcon(area, 28.dp)
             Spacer(Modifier.width(ForgeMetrics.space2))
             Text(stringResource(area.titleRes), style = Forge.type.title1, color = Forge.sceneInk.text,
                  maxLines = 1, overflow = TextOverflow.Ellipsis)
