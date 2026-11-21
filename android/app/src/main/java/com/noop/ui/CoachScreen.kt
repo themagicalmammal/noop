@@ -138,6 +138,8 @@ fun CoachScreen(vm: CoachViewModel = viewModel(), onOpenSettings: () -> Unit = {
     ScreenScaffold(
         // The connected chat opens on its own header row, as on iOS; the setup keeps the page title.
         title = if (configured) null else uiString(R.string.l10n_coach_screen_coach_b32c9ad3),
+        // The chat supplies its own compact header row; zero the scaffold's top inset so it sits flush.
+        topPadding = if (configured) 0.dp else 28.dp,
         trailing = trailing,
         // LIQUID SKY BACKDROP (the pilot pattern — LiquidScreenSky.kt): the liquid sky sits behind the
         // header and the cards float over the flat canvas below. Reuses the shared LiquidScreenSky() slot
