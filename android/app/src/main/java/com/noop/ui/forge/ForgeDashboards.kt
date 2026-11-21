@@ -47,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.noop.core.CoreBody
@@ -368,12 +369,14 @@ internal fun DashboardTrendsCard(date: LocalDate, isToday: Boolean, effortFormat
     val context = LocalContext.current
     val colors = Forge.colors
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
     val from = date.minusDays(13)
-    val series by produceState<Map<CoreRead.Metric, List<CoreRead.Point>>>(emptyMap(), date, coreRevision) {
+    val series by produceState<Map<CoreRead.Metric, List<CoreRead.Point>>>(emptyMap(), date) {
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             listOf(CoreRead.Metric.Charge, CoreRead.Metric.Effort, CoreRead.Metric.Rest)
-                .associateWith { CoreCache.series(it, from.toString(), date.toString(), coreRevision) }
+                .associateWith { CoreCache.series(it, from.toString(), date.toString(), trackedRev.value) }
         }
     }
     fun last(m: CoreRead.Metric) = series[m]?.lastOrNull { it.day == date.toString() }?.value

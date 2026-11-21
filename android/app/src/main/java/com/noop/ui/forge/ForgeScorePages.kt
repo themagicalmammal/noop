@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -227,12 +228,14 @@ internal fun ForgeEffortPage(viewModel: AppViewModel, effortStored: Double?, cha
     val todays = workouts.filter { java.time.Instant.ofEpochSecond(it.startTs).atZone(ZoneId.systemDefault()).toLocalDate() == today }
         .sortedByDescending { it.startTs }
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val days by produceState(emptyList<Triple<String, Double, Double?>>(), coreRevision) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val days by produceState(emptyList<Triple<String, Double, Double?>>()) {
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val from = today.minusDays(30).toString(); val to = today.toString()
-            val charges = CoreCache.series(CoreRead.Metric.Charge, from, to, coreRevision).associate { it.day to it.value }
-            CoreCache.series(CoreRead.Metric.Effort, from, to, coreRevision).takeLast(14).map { Triple(it.day, it.value, charges[it.day]) }
+            val charges = CoreCache.series(CoreRead.Metric.Charge, from, to, trackedRev.value).associate { it.day to it.value }
+            CoreCache.series(CoreRead.Metric.Effort, from, to, trackedRev.value).takeLast(14).map { Triple(it.day, it.value, charges[it.day]) }
         }
     }
     val sentence = if (effortStored != null && target != null) {
@@ -294,20 +297,22 @@ internal fun ForgeRestPage(viewModel: AppViewModel, rest: Double?, onBack: () ->
     val colors = Forge.colors
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     val recentDays by viewModel.recentDays.collectAsState()
-    val night by produceState<CoreRead.Night?>(null, coreRevision) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val night by produceState<CoreRead.Night?>(null) {
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val now = System.currentTimeMillis() / 1000
-            CoreCache.nights(now - 3 * 86_400, now + 86_400, coreRevision).maxByOrNull { it.endTs }
+            CoreCache.nights(now - 3 * 86_400, now + 86_400, trackedRev.value).maxByOrNull { it.endTs }
         }
     }
-    val model by produceState<com.noop.ui.SleepModel?>(null, coreRevision, recentDays) {
+    val model by produceState<com.noop.ui.SleepModel?>(null, recentDays) {
         value = withContext(Dispatchers.IO) { runCatching { nightDetailModel(viewModel, recentDays) }.getOrNull() }
     }
-    val days by produceState(emptyList<Pair<String, Double>>(), coreRevision) {
+    val days by produceState(emptyList<Pair<String, Double>>()) {
         value = withContext(Dispatchers.IO) {
             val today = LocalDate.now()
-            CoreCache.series(CoreRead.Metric.Rest, today.minusDays(30).toString(), today.toString(), coreRevision).takeLast(14).map { it.day to it.value }
+            CoreCache.series(CoreRead.Metric.Rest, today.minusDays(30).toString(), today.toString(), trackedRev.value).takeLast(14).map { it.day to it.value }
         }
     }
     val clock = rememberClockFormatter()
@@ -408,11 +413,13 @@ internal fun ForgeChargePage(viewModel: AppViewModel, onBack: () -> Unit, onHist
         }
     }
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val days by produceState(emptyList<Pair<String, Double>>(), coreRevision) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val days by produceState(emptyList<Pair<String, Double>>()) {
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val now = LocalDate.now()
-            CoreCache.series(CoreRead.Metric.Charge, now.minusDays(30).toString(), now.toString(), coreRevision).takeLast(14).map { it.day to it.value }
+            CoreCache.series(CoreRead.Metric.Charge, now.minusDays(30).toString(), now.toString(), trackedRev.value).takeLast(14).map { it.day to it.value }
         }
     }
     val format = rememberEffortFormat()

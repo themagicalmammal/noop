@@ -22,6 +22,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -96,8 +98,10 @@ internal fun ForgeWeeklyReportPage(viewModel: AppViewModel, onBack: () -> Unit, 
     val effortMax = if (scale == EffortScale.WHOOP) 21.0 else 100.0
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     val workouts by viewModel.workouts.collectAsState()
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
     data class Loaded(val weeks: Pair<ForgeWeekly.Week, ForgeWeekly.Week>?, val needMin: Double)
-    val loaded by produceState(Loaded(null, 480.0), coreRevision) {
+    val loaded by produceState(Loaded(null, 480.0)) {
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val today = LocalDate.now()
@@ -105,7 +109,7 @@ internal fun ForgeWeeklyReportPage(viewModel: AppViewModel, onBack: () -> Unit, 
             fun map(m: CoreRead.Metric) = CoreRead.series(m, from, to).associate { it.day to it.value }
             val charge = map(CoreRead.Metric.Charge); val effort = map(CoreRead.Metric.Effort); val rest = map(CoreRead.Metric.Rest)
             val sleep = map(CoreRead.Metric.SleepMinutes); val steps = map(CoreRead.Metric.Steps)
-            // The training week starts where Training's does: Monday (Android never stores another start).
+            // The training week starts where Training's does: Monday (Android: Monday).
             val weeks = ForgeWeekly.weeks(today, DayOfWeek.MONDAY) { d ->
                 ForgeWeekly.DayValues(charge[d], effort[d], rest[d], sleep[d], steps[d])
             }
@@ -127,7 +131,7 @@ internal fun ForgeWeeklyReportPage(viewModel: AppViewModel, onBack: () -> Unit, 
                  style = Forge.type.title1, color = Forge.sceneInk.text)
         }
         // The coach's weekly review on top when there is one this week (iOS `weeklyNote`), else "Your week".
-        val review by produceState<com.noop.core.CoreCoach.Note?>(null, coreRevision) {
+        val review by produceState<com.noop.core.CoreCoach.Note?>(null) {
             value = if (onAsk == null) null else withContext(Dispatchers.IO) {
                 runCatching { com.noop.core.CoreCoach.notes(days = 7).firstOrNull { it.origin == "weeklyReview" } }.getOrNull()
             }

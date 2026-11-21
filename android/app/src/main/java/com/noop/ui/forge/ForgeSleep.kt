@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -165,7 +166,9 @@ fun ForgeSleepScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.n
     val v5 by viewModel.v5Signals.collectAsState()
     // The Night detail tiles' model, built as the former Android Sleep screen built it (`fallbackSleepModel`
     // over the daily rows, the export-verbatim sleep figures and the merged sessions with their naps).
-    val tiles by androidx.compose.runtime.produceState<com.noop.ui.SleepModel?>(null, recentDays, coreRevision) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val tiles by androidx.compose.runtime.produceState<com.noop.ui.SleepModel?>(null, recentDays) {
         value = withContext(Dispatchers.IO) {
             // The daily rows come from the shared core (the merged rows iOS's `repo.days` reads); Room's recent days
             // stand in only when the core is not open.
@@ -175,7 +178,7 @@ fun ForgeSleepScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.n
         }
     }
     // The stored Rest traits (AI-35): the need every new-design sleep card names and each night's regularity.
-    val traits by androidx.compose.runtime.produceState(com.noop.analytics.RestTraitLookup.EMPTY, recentDays, coreRevision) {
+    val traits by androidx.compose.runtime.produceState(com.noop.analytics.RestTraitLookup.EMPTY, recentDays) {
         value = withContext(Dispatchers.IO) {
             runCatching { viewModel.repo.restTraits(viewModel.activeStrapId) }.getOrDefault(com.noop.analytics.RestTraitLookup.EMPTY)
         }
@@ -269,8 +272,8 @@ fun ForgeSleepScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.n
                     Text(stringResource(RestWord.of(rest)), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
                          color = Forge.colors.rest)
                     // Who supplied the night's inputs, a pill under the verdict as on iOS (`restHero`'s source badge).
-                    val sources by produceState(emptyList<String>(), wakeDay, coreRevision) {
-                        value = withContext(Dispatchers.IO) { wakeDay?.let { CoreCache.day(it.toString(), coreRevision)?.heroSource }.orEmpty() }
+                    val sources by produceState(emptyList<String>(), wakeDay) {
+                        value = withContext(Dispatchers.IO) { wakeDay?.let { CoreCache.day(it.toString(), trackedRev.value)?.heroSource }.orEmpty() }
                     }
                     heroSourceLabel(sources)?.let { label ->
                         Spacer(Modifier.height(ForgeMetrics.space3))
@@ -412,9 +415,11 @@ private fun DayNaps(night: CoreRead.Night, wakeDay: java.time.LocalDate, zone: Z
                     onDelete: ((CoreRead.Nap) -> Unit)? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val naps by produceState(emptyList<CoreRead.Nap>(), night.endTs, wakeDay, coreRevision) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val naps by produceState(emptyList<CoreRead.Nap>(), night.endTs, wakeDay) {
         val end = wakeDay.plusDays(1).atStartOfDay(zone).toEpochSecond()
-        value = withContext(Dispatchers.IO) { CoreCache.naps(night.endTs, end, coreRevision) }
+        value = withContext(Dispatchers.IO) { CoreCache.naps(night.endTs, end, trackedRev.value) }
     }
     if (naps.isEmpty()) return
     val clockFormat = rememberClockFormatter()

@@ -26,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -129,13 +132,15 @@ internal fun TodayChangesForge(onOpen: () -> Unit, strapId: String = "my-whoop")
     val context = LocalContext.current
     val colors = Forge.colors
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
     val today = com.noop.ui.logicalDayNow()
-    val rows by produceState<List<ChangeSummary.Row>?>(null, coreRevision, today) {
+    val rows by produceState<List<ChangeSummary.Row>?>(null, today) {
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val from = today.minusDays(14).toString()
             val series = ChangeSummary.measures.associateWith { m ->
-                m.metric?.let { CoreCache.series(it, from, today.toString(), coreRevision).associate { p -> p.day to p.value } }
+                m.metric?.let { CoreCache.series(it, from, today.toString(), trackedRev.value).associate { p -> p.day to p.value } }
                     ?: runCatching {
                         com.noop.core.CoreResolvedSeries.read(m.key!!, m.source!!, from, today.toString(), strapId)?.points
                             ?.associate { it.day to it.value }

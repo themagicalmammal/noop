@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -63,7 +64,9 @@ internal fun TrainingKeyMetrics(week: List<CoreTraining.PlannedDay>, viewModel: 
     val context = LocalContext.current
     val effortFormat = rememberEffortFormat()
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val weekEffort by produceState(emptyList<Double?>(), week, coreRevision) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val weekEffort by produceState(emptyList<Double?>(), week) {
         val days = week.map { it.day }
         value = if (days.isEmpty()) emptyList() else withContext(Dispatchers.IO) {
             CoreRead.open(context)
@@ -71,7 +74,7 @@ internal fun TrainingKeyMetrics(week: List<CoreTraining.PlannedDay>, viewModel: 
             days.map { byDay[it] }
         }
     }
-    val vo2max by produceState(emptyList<Double>(), coreRevision) {
+    val vo2max by produceState(emptyList<Double>()) {
         val today = LocalDate.now()
         value = withContext(Dispatchers.IO) {
             runCatching {

@@ -57,6 +57,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -886,6 +887,8 @@ private fun CatalogMeasureTile(key: String, history: CoreTile.History, today: St
     // 2026-11-19 these four were the only tiles whose two-column form could say nothing about the week.
     val context = LocalContext.current
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
     // The wearer's years live in the profile prefs, not the app's ("noop_profile", the file Settings
     // writes). Reading them from the wrong file answered zero, so the age line never appeared at all.
     val calendarAge = remember {
@@ -895,10 +898,10 @@ private fun CatalogMeasureTile(key: String, history: CoreTile.History, today: St
     // Stress over two columns says how much of today was calm (owner's table, 2026-11-19): a daily stress
     // figure as a word says what it is, the share of the day says how it got there. Read only where a
     // stress tile is actually placed and detailed.
-    val calm by androidx.compose.runtime.produceState<Double?>(null, key, detailed, coreRevision) {
+    val calm by androidx.compose.runtime.produceState<Double?>(null, key, detailed) {
         // `this.value`, not `value`: the tile's own figure is called that too, and the outer one wins.
         this.value = if (key != "stress" || !detailed) null else withContext(Dispatchers.IO) {
-            runCatching { CoreCache.stressDay(NoopPrefs.stressPersonalBaseline(context), coreRevision)?.calmShare }.getOrNull()
+            runCatching { CoreCache.stressDay(NoopPrefs.stressPersonalBaseline(context), trackedRev.value)?.calmShare }.getOrNull()
         }
     }
     val factsLine = if (!detailed) null
@@ -1598,9 +1601,11 @@ private fun AgeLessWideCard(onOpen: () -> Unit) {
 private fun CoachNoteCard() {
     val colors = Forge.colors
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val note by produceState<String?>(null, coreRevision) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val note by produceState<String?>(null) {
         value = withContext(Dispatchers.IO) {
-            runCatching { CoreCache.coachNotes(coreRevision).maxByOrNull { it.date }?.headline?.replace("**", "")?.trim() }
+            runCatching { CoreCache.coachNotes(trackedRev.value).maxByOrNull { it.date }?.headline?.replace("**", "")?.trim() }
                 .getOrNull()?.takeIf { it.isNotEmpty() }
         }
     }

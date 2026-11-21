@@ -70,6 +70,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -284,7 +287,9 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
     val tint = area.tint()
     val noData = stringResource(R.string.forge_no_data)
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val series by produceState(emptyList<Pair<FocusMeasure, List<Double>>>(), area, coreRevision) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val series by produceState(emptyList<Pair<FocusMeasure, List<Double>>>(), area) {
         value = withContext(Dispatchers.IO) {
             val today = LocalDate.now()
             val from = today.minusDays(90).toString(); val to = today.toString()
@@ -292,7 +297,7 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
             area.measures().mapNotNull { m ->
                 if (m.key in seen) return@mapNotNull null
                 // Steps from the core's one steps reader and the wearer's chosen source (`StepsSource`), as Today reads.
-                val points = if (m.key == "steps") runCatching { CoreCache.series(CoreRead.Metric.Steps, from, to, coreRevision).map { it.value } }
+                val points = if (m.key == "steps") runCatching { CoreCache.series(CoreRead.Metric.Steps, from, to, trackedRev.value).map { it.value } }
                         .getOrDefault(emptyList())
                     else runCatching { viewModel.repo.resolvedSeries(m.key, m.source, from, to, strapDeviceId = viewModel.activeStrapId).points }
                         .getOrDefault(emptyList()).map { it.value }.filter { it.isFinite() }
@@ -363,11 +368,13 @@ internal fun HealthWeekInRings(days: List<DailyMetric>, onOpen: () -> Unit) {
     val colors = Forge.colors
     val week = days.takeLast(7)
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val rest by produceState(emptyMap<String, Double>(), week.firstOrNull()?.day, coreRevision) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val rest by produceState(emptyMap<String, Double>(), week.firstOrNull()?.day) {
         val from = week.firstOrNull()?.day ?: return@produceState
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
-            CoreCache.series(CoreRead.Metric.Rest, from, week.last().day, coreRevision).associate { it.day to it.value }
+            CoreCache.series(CoreRead.Metric.Rest, from, week.last().day, trackedRev.value).associate { it.day to it.value }
         }
     }
     if (week.isEmpty()) return

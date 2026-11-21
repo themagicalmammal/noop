@@ -35,6 +35,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,7 +174,9 @@ internal fun TodayWeekPlanForge(viewModel: AppViewModel, onOpen: () -> Unit) {
             .filter { it >= start && it <= start.plusDays(6) }.toSet()
     }
     val scale = remember { com.noop.ui.UnitPrefs.effortScale(context).raw }
-    val planned by produceState(emptySet<LocalDate>(), coreRevision, start) {
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
+    val planned by produceState(emptySet<LocalDate>(), start) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 CoreRead.open(context)
@@ -254,8 +258,10 @@ internal fun TodayNextSessionForge(onOpenTraining: () -> Unit) {
     val colors = Forge.colors
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    val trackedRev = remember { mutableStateOf(coreRevision) }
+    SideEffect { trackedRev.value = coreRevision }
     val today = com.noop.ui.logicalDayNow()
-    val loaded by produceState<Pair<List<NextDay>, Map<String, String>>?>(null, coreRevision, today) {
+    val loaded by produceState<Pair<List<NextDay>, Map<String, String>>?>(null, today) {
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val s = com.noop.core.CoreTraining.snapshot(days = 14) ?: return@withContext emptyList<NextDay>() to emptyMap()
