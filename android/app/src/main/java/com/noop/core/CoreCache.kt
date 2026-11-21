@@ -21,7 +21,7 @@ object CoreCache {
      * revision bump (a sync row, an analysis pass) does not invalidate every tile at once. This
      * prevents the cascade of JNI re-reads when any data changes while the user is browsing.
      */
-    private const val GRACE_PERIOD = 3L
+    private const val GRACE_PERIOD = 100L
 
     /**
      * Returns the cached value when the entry for [key] was fetched within the last [GRACE_PERIOD]
