@@ -750,9 +750,7 @@ private fun WakeEntry(e: TodayTimeline.Entry.Wake) {
 private fun FactRow(icon: ImageVector, tint: Color, title: String, detail: String, value: String?, unit: String, onClick: (() -> Unit)? = null) {
     val colors = Forge.colors
     Row(verticalAlignment = Alignment.CenterVertically, modifier = if (onClick != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else Modifier) {
-        Box(Modifier.size(34.dp).background(tint.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-        }
+        GradientCircleIcon(icon, tint, 34.dp)
         Spacer(Modifier.width(ForgeMetrics.space3))
         Column(Modifier.weight(1f)) {
             Text(title, style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold), color = colors.text,
