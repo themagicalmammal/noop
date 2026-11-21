@@ -47,11 +47,13 @@ internal fun TodayLastNightForge(onOpen: () -> Unit, compact: TileSize? = null) 
     val context = LocalContext.current
     val colors = Forge.colors
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val night by produceState<CoreRead.Night?>(null, coreRevision) {
+    val lastNightRev = remember { androidx.compose.runtime.mutableStateOf(coreRevision) }
+    androidx.compose.runtime.SideEffect { lastNightRev.value = coreRevision }
+    val night by produceState<CoreRead.Night?>(null) {
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val now = System.currentTimeMillis() / 1000
-            CoreCache.nights(now - 3 * 86_400, now + 86_400, coreRevision).maxByOrNull { it.endTs }
+            CoreCache.nights(now - 3 * 86_400, now + 86_400, lastNightRev.value).maxByOrNull { it.endTs }
         }
     }
     val m = night?.minutes.orEmpty()
