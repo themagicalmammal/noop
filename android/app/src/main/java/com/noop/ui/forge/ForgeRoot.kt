@@ -167,7 +167,7 @@ fun ForgeRoot(viewModel: AppViewModel) {
                                 androidx.compose.foundation.layout.Box(
                                     modifier = androidx.compose.ui.Modifier.padding(
                                         androidx.compose.foundation.layout.PaddingValues(
-                                            bottom = ForgeMetrics.tabBarClearance
+                                            bottom = 52.dp
                                         )
                                     )
                                 ) {
