@@ -114,9 +114,7 @@ internal fun SleepTonightCard(viewModel: AppViewModel, need: Double, onOpen: () 
     val clock = rememberClockFormatter()
     ForgeCard(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(colors.rest.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = colors.rest, modifier = Modifier.size(20.dp))
-            }
+            GradientCircleIcon(Icons.Rounded.Bedtime, colors.rest, 40.dp)
             Spacer(Modifier.width(ForgeMetrics.space3))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(stringResource(R.string.forge_sl_tonight), style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold),
@@ -538,9 +536,7 @@ internal fun SleepHighlights(night: CoreRead.Night, model: com.noop.ui.SleepMode
                 val item = items[i]
                 Column(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(38.dp).background(colors.rest.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = colors.restInk, modifier = Modifier.size(18.dp))
-                        }
+                        GradientCircleIcon(Icons.Rounded.Schedule, colors.rest, 38.dp)
                         Spacer(Modifier.width(ForgeMetrics.space3))
                         Column(Modifier.weight(1f)) {
                             Text(item.title, style = Forge.type.headline, color = colors.text)
@@ -736,9 +732,7 @@ private fun AlarmRow(icon: ImageVector, title: String, subtitle: String, onClick
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = ForgeMetrics.space4, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         // iOS `ForgeRow` (not compact): the symbol in the tint on a round wash of it, the title semibold.
-        Box(Modifier.size(38.dp).background(colors.rest.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = colors.rest, modifier = Modifier.size(18.dp))
-        }
+        GradientCircleIcon(icon, colors.rest, 38.dp)
         Spacer(Modifier.width(ForgeMetrics.space3))
         Column(Modifier.weight(1f)) {
             Text(title, style = Forge.type.headline, color = colors.text)

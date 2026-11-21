@@ -313,12 +313,23 @@ fun ForgeOverlayPage(onDismiss: () -> Unit, content: @Composable () -> Unit) {
  * with a white glyph at 55 % of the plate, as the focus-area icons. */
 @Composable
 internal fun GradientCircleIcon(icon: ImageVector, tint: Color, size: Dp, glyphFraction: Float = 0.55f) {
+    GradientIcon(icon, tint, size, glyphFraction, CircleShape)
+}
+
+/** A rounded-square gradient icon, same gradient treatment as [GradientCircleIcon] but with squircle corners. */
+@Composable
+internal fun GradientSquircleIcon(icon: ImageVector, tint: Color, size: Dp, glyphFraction: Float = 0.55f) {
+    GradientIcon(icon, tint, size, glyphFraction, RoundedCornerShape((size.value * 0.24f).dp))
+}
+
+@Composable
+private fun GradientIcon(icon: ImageVector, tint: Color, size: Dp, glyphFraction: Float, shape: RoundedCornerShape) {
     val topColor = tint.lerpTowards(Color.White, 0.45f)
     val bottomColor = tint.lerpTowards(Color(0xFF1A1A2E), 0.35f)
     Box(
         modifier = Modifier
             .size(size)
-            .background(Brush.verticalGradient(0f to topColor, 1f to bottomColor), CircleShape),
+            .background(Brush.verticalGradient(0f to topColor, 1f to bottomColor), shape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
