@@ -1967,3 +1967,133 @@ is lost while they are unset, and nothing reaches the public repository either, 
 question.
 
 Analysis migration required: no
+
+## 2026-11-21 — Five reported faults, checked against a real store before any of them was built
+
+Four upstream reports (ryanbr/noop #2923, #2928, #2929, #2930) and one fork report (#54) were each
+verified against this tree and, where the data could answer it, against a real strap database, rather
+than taken at face value. Two of them turned out to be partly different from their description.
+
+**#2930, two efficiencies for one night — true here, for another reason.** The report blames the
+stage breakdown falling back to today's daily figure; that fallback is already gone, and both
+breakdown copies go through `NightSummaryFacts.efficiencyPct`. What remained is a definition split:
+the breakdown divided by the fragments' stage minutes, which do not contain the wake gap between
+bridged fragments, while the daily rollup has folded that gap into its in-bed denominator since
+#777/#705. On thirty-six nights of a real store, ten were bridged, and the breakdown read 4.5 to 11.9
+points above the Night-detail tile beside it; a four-fragment night read 89.8 % against the tile's
+77.9 %. `SleepNight.main` now counts the gap as awake through the same
+`interFragmentAwakeSeconds` the rollup uses, so the night's figure reproduces the stored one exactly
+(verified against every bridged night in that store), `SleepNight.Main.efficiency` is the one
+resolver all three readers go through (`Night.efficiencyPct` on Apple, `CoreRead.nights` for
+Android), and the tile states the shown night rather than the series its sparkline draws.
+
+**#2923, the experiment baseline — true as described, on both platforms.** The baseline took every
+day before the start that was not a logged YES, so silence counted as "without". In that store 1755
+days carry a Charge value and 145 days carry a journal answer, the last of them 2026-08-02: an
+experiment started today would have had a baseline composed entirely of unanswered days. The
+contrast moved into `PersonalExperiment` (StrandAnalytics) and reads the explicit NO set Behaviour
+Effects already uses; Android's `experimentDaySplit` is its twin, pinned to the Swift suite's numbers.
+
+**#2929, one session under two sport names — the mechanism is true, the scenario is not ours.**
+`collapseCrossSource` buckets strictly by sport, so a Health copy renamed by another app survives
+beside NOOP's own row. No Strava is connected here; what the store does hold is 636 surviving
+cross-sport pairs with one Health side, almost all of them a localized WHOOP name against the English
+Apple one (313 × "Spazieren" vs "Walking"), none of them dismissed. `crossSportSameSession` collapses
+a phone-health row and one of NOOP's own when the starts are within a minute and the windows overlap,
+keeping NOOP's row; a second importer (Hevy, Oura, a lifting export, an activity file) keeps its own
+session, which is what `crossSportSide` is for.
+
+**#2928, the indoor flag — only half true, and the half that was there was conditional.** The write
+set `locationType` only when the row had a recorded GPS capture, which 71 of 76 of this store's own
+recent sessions do not, and `HKMetadataKeyIndoorWorkout` (what Strava actually reads) and the
+swimming water were written nowhere. The location now comes from `WorkoutCatalog.healthLocation` for
+every row, `either` resolved by whether a route was captured, and it travels in the export
+fingerprint, so a session already in Health is rewritten with its flag instead of keeping a stale
+"outdoors" reading.
+
+**#54, a night exported twice — the code path holds in all four of its steps.** The window reaches
+sixteen days back, the stale sweep runs with that same lower bound, a night is keyed by its first
+fragment's start, and the pass is scheduled hourly, so a bound that falls between two fragments of a
+bridged night is reachable; this store's nights span up to ten hours between their first and last
+fragment start. 37 of 218 sleep keys recorded in `healthExportVersion` are not the first fragment of
+their bridged night, which is consistent with the report, though Apple Health itself cannot be read
+from here, so the duplicate was not observed. One limit of the report does not hold: it heals if a
+later sleep change pulls that date into the historical rewrite. The fix reads a night's length wider
+than the window (`sleepReadLeadSeconds`) so a night is always planned whole, and writes only the
+nights the window owns (`sleepEntriesOwned`) while still claiming every fragment's key, so a legacy
+per-fragment sample is never orphaned and a copy the bug wrote — which carries a sync identifier no
+plan expects — is retired by the sweep.
+
+Analysis migration required: yes — AI-37, for #2929 only. The dedup the Workouts list reads is the
+same one the energy model prices a day from (`EnergyModelRefresh.workoutIntervals`), so a day that
+held both rows was priced from whichever sport came first. The other four are UI readouts and health
+exports and derive nothing stored; AI-36 shipped in the testing build of 2026-11-20 (`048b50a38`), so
+this is its own number rather than a rider.
+
+## 2026-11-21 — The proposal lane has no free model, and the labels it writes now exist
+
+Two things were tried here and one of them was wrong, which is the part worth writing down.
+
+The lane that drafts an English title and summary for a reported problem wants a model key, and that
+was the only value in this project that costs money. A ChatGPT or a Claude plan cannot stand in: both
+are sold for use by hand, the interface behind them is billed apart, and a runner has nobody to sign
+in as. GitHub Models looked like the way out, because it answered the same request shape and a
+workflow could have used its own token. It is retired. GitHub switched it off on 2026-07-30, and its
+host still answers a POST with HTTP 200 and the body `OK`, which the script reads as JSON and reports
+as "the model could not be reached". A development machine behind a sandbox showed exactly the same
+answer, so the local probe looked like interception rather than the finding it was. The run on
+GitHub is what settled it. Searching named the endpoint confidently from pages that had not been
+read since; the endpoint answering is the only evidence that counts.
+
+So the key stays something the owner supplies, and unset is a first-class state: no proposal is
+drafted and the step says so. What was kept from the attempt is the pair beside it, the address and
+the model name as repository values, both defaulted to what the script already assumed. That is what
+makes a local model on the owner's own machine possible later, and it is why they must be set
+together: a key without its address is sent to the wrong house.
+
+The second thing is a fault this uncovered. `moderate_suggestions.py` labels an issue through
+`gh issue edit --add-label`, which fails outright when the label does not exist in the repository,
+and `needs-you`, `publish`, `published` and `in-progress` had never been created there. The first
+real suggestion would have taken the whole feed job down with a traceback, and the reason printed
+would have been the label, not the suggestion. The four labels now exist. The fragility behind it is
+NOT fixed: one deleted label still fails the job for every issue in that run, not just its own.
+
+Analysis migration required: no
+
+## 2026-11-21 — A send that did not go out says which of four reasons it was
+
+A tester reported that sending a problem from inside the app failed, and the screen answered "That did
+not go out. Try again later." Everything after that was guesswork, including ours: the service was up,
+its database answered, its token could read AND write the private repository, and the route validated
+a deliberately bad request correctly. Four causes reach that one sentence, and three of them are not
+the same advice at all.
+
+So the reason is now a value, `ProjectWriteFailure`, resolved in ONE place
+(`ProjectService.failure(status:)`) and carried by both result types:
+
+- **notSending** — nothing left the device. Sending is switched off, or the feed carries no address.
+  This used to return `.refused`, which is the app telling somebody the SERVICE said no about a switch
+  they threw themselves.
+- **tooMany** — 429. The one answer worth its own sentence, because waiting actually fixes it. The
+  service allows thirty calls an hour per device and every thumb on the Roadmap page is one of them, so
+  a tester who browses and votes before reporting can genuinely hit it.
+- **refused** — the service answered and did not take it, whether 400, 410 or 502. What it is NOT is a
+  connection problem; the old mapping called 410 and 500 "unreachable" and sent people to their network
+  settings.
+- **unreachable** — nothing answered. The only one.
+
+Two readouts show it, the report form and the thread's reply box, and both take their words from one
+funnel (`ProjectReportWording`, with its Kotlin twin) so the same cause cannot be worded two ways. The
+switch has a second defence as well: the report screen reads it again when it opens, on both platforms,
+and shows what it is instead of a Send that cannot send. It was gated on whatever the page last
+loaded, and the switch sits on that same page.
+
+One fault was found in the writing of it rather than in review: an early draft of the reason-carrying
+path called the service twice to get at the status, which would have filed every working report twice.
+`testAReportIsSentExactlyOnce` is there because of that, not as decoration.
+
+Not fixed, and not the tester's cause either: which of the four actually hit them cannot be recovered.
+The service records nothing about who called, by design, so the first real evidence is the next send
+from a build that carries this.
+
+Analysis migration required: no

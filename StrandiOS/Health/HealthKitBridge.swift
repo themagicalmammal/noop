@@ -1322,7 +1322,16 @@ final class HealthKitBridge: ObservableObject {
         // Sleep sessions drive both the sleep write and the vitals' wake-time stamps: computed
         // sessions (deviceId + "-noop") first, imported rows override on startTs collision — the
         // same source precedence as the dailies union below and IntelligenceEngine's sleep reads.
-        let allSleeps = try await repo.healthExportSleeps(from: sleepFrom, to: nowTs)
+        //
+        // Read a day WIDER than the window this pass owns (#54). A night the detector split on a
+        // mid-night wake is exported as ONE entry keyed by its FIRST fragment's start, and the lower
+        // bound moves with the clock: a pass that ran while it sat between two fragments of one night
+        // read the second half alone, planned it as a night of its own under its own key, and wrote a
+        // second copy of that half into Health beside the whole night already there — permanently, since
+        // the next pass had both starts below the bound. Reading the night whole is what stops the
+        // second copy being written; `writeSleep` then writes only the entries this window owns.
+        let allSleeps = try await repo.healthExportSleeps(
+            from: max(0, sleepFrom - HealthWriteback.sleepReadLeadSeconds), to: nowTs)
         let sleepsByStart = Dictionary(uniqueKeysWithValues: allSleeps.map { ($0.startTs, $0) })
         let selectedComputedStarts = Set(allSleeps.filter { $0.deviceId?.hasSuffix("-noop") == true }.map(\.startTs))
         // A night the strap may still be recording is held back, with its day's vitals, until it closes
@@ -1398,7 +1407,12 @@ final class HealthKitBridge: ObservableObject {
             let lo = max(0, change.fromTs - 2 * 86_400), hi = min(nowTs, change.toTs + 2 * 86_400)
             var historical = 0
             if lo < sleepFrom {
-                let history = try await repo.healthExportSleeps(from: lo, to: hi)
+                // A day wider on BOTH sides, for the reason above (#54): at the upper bound a night whose
+                // first fragment fell inside the window and whose second did not was planned from the
+                // first alone, and the sweep then removed the second half's stages from Health.
+                let history = try await repo.healthExportSleeps(
+                    from: max(0, lo - HealthWriteback.sleepReadLeadSeconds),
+                    to: hi + HealthWriteback.sleepReadLeadSeconds)
                 historical = try await writeSleep(sessions: history.filter { !openStarts.contains($0.startTs) },
                     whoopStore: whoopStore, fromTs: lo, toTs: hi, holdingStarts: openStarts)
             }
@@ -1731,10 +1745,14 @@ final class HealthKitBridge: ObservableObject {
     private func writeSleep(sessions: [CachedSleepSession], whoopStore: WhoopStore, fromTs: Int, toTs: Int, holdingStarts: Set<Int> = []) async throws -> Int {
         guard let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
               store.authorizationStatus(for: type) == .sharingAuthorized else { return 0 }
+        // Only the nights this window OWNS are written (#54); every night's keys are claimed either way,
+        // so the sweep below cannot orphan a legacy per-fragment sample. The sessions were read a day
+        // wider (`sleepReadLeadSeconds`) so a bridged night is never planned from half of itself.
+        let owned = HealthWriteback.sleepEntriesOwned(Self.sleepPlan(sessions: sessions),
+                                                      fromTs: fromTs, toTs: toTs)
+        let keys = owned.claimedKeys
         var samples: [HKCategorySample] = []
-        var keys: [String] = []
-        for entry in Self.sleepPlan(sessions: sessions) {
-            keys.append(contentsOf: entry.allKeyStartTs.map { HealthWriteback.appleHealthSleepKey(startTs: $0) })
+        for entry in owned.write {
             samples.append(contentsOf: Self.sleepSamples(for: entry))
         }
         let count = try await HealthSampleWriter.save(samples, store: store, db: whoopStore)
@@ -2423,11 +2441,20 @@ final class HealthKitBridge: ObservableObject {
                     sample.endDate.timeIntervalSince1970 > pause.startUnixSeconds && sample.startDate.timeIntervalSince1970 < (pause.endUnixSeconds ?? end.timeIntervalSince1970)
                 }
             }
+            // Where the session happened, from the catalogue, for EVERY row rather than only a recorded
+            // one: a hand-logged treadmill run carried no location at all and read as outdoors (#2928).
+            // `either` is resolved by whether a route was actually captured.
+            let location = WorkoutCatalog.healthLocation(sportNamed: recording?.row.sport ?? row.sport,
+                                                         hasRoute: !(route?.points?.isEmpty ?? true))
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
             var payload = try encoder.encode(row)
             payload.append(try encoder.encode(recording))
             payload.append(try encoder.encode(route))
             payload.append(try encoder.encode(activeKcal(row)))
+            // The location travels in the fingerprint: it is part of the object written, so a row whose
+            // flag changes (or one exported before this carried any) is rewritten on the next pass
+            // instead of keeping a stale "outdoors" reading for ever.
+            payload.append(Data("loc:\(location.environment.rawValue)|swim:\(location.swim?.rawValue ?? "-")".utf8))
             let childTypes: [HKObjectType] = [HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned),
                 Self.distanceTypeId(forSport: row.sport).flatMap(HKQuantityType.quantityType(forIdentifier:)),
                 HKSeriesType.workoutRoute()].compactMap { $0 }
@@ -2440,12 +2467,13 @@ final class HealthKitBridge: ObservableObject {
                 HKMetadataKeyExternalUUID: key(row), HKMetadataKeySyncVersion: NSNumber(value: version.revision)]
             let config = HKWorkoutConfiguration()
             config.activityType = Self.activityType(forSport: row.sport)
-            if let recording, let sport = WorkoutCatalog.sport(named: recording.row.sport) {
-                config.locationType = switch sport.environment {
-                case .indoor: .indoor
-                case .outdoor: .outdoor
-                case .either: .unknown
-                }
+            config.locationType = switch location.environment {
+            case .indoor: .indoor
+            case .outdoor: .outdoor
+            case .either: .unknown
+            }
+            if let swim = location.swim {
+                config.swimmingLocationType = swim == .pool ? .pool : .openWater
             }
             let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
             // Only unchanged original capture is eligible: an edited/merged envelope is not the event clock.
@@ -2455,6 +2483,16 @@ final class HealthKitBridge: ObservableObject {
                                                       HKMetadataKeySyncIdentifier: version.id,
                                                       HKMetadataKeySyncVersion: NSNumber(value: version.revision),
                                                       Self.originMetadataKey: Self.originMetadataValue]
+                // The indoor flag and the swimming water, which is what a reader outside Health looks at:
+                // Strava reads `HKMetadataKeyIndoorWorkout`, and without it a treadmill run exported from
+                // here showed as an outdoor run. Written only when the sport actually says so (#2928).
+                if let indoor = location.isIndoor {
+                    workoutMetadata[HKMetadataKeyIndoorWorkout] = NSNumber(value: indoor)
+                }
+                if let swim = location.swim {
+                    let type: HKWorkoutSwimmingLocationType = swim == .pool ? .pool : .openWater
+                    workoutMetadata[HKMetadataKeySwimmingLocationType] = NSNumber(value: type.rawValue)
+                }
                 // The barometer's climb, as Apple's own workouts carry it.
                 if let ascent = recording?.timeline.ascentM {
                     workoutMetadata[HKMetadataKeyElevationAscended] = HKQuantity(unit: .meter(), doubleValue: ascent)
