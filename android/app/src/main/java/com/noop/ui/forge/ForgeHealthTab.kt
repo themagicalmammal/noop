@@ -568,7 +568,21 @@ private fun measureTitle(key: String): String = when (key) {
     "stress" -> stringResource(R.string.forge_vt_stress); else -> stringResource(R.string.forge_vt_steps)
 }
 
+/** The measure's icon, each with its own symbol so the tiles read as different things. */
+@Composable
+private fun vitalMeasureIcon(key: String): androidx.compose.ui.graphics.vector.ImageVector {
+    return when (key) {
+        "vo2max" -> androidx.compose.material.icons.Icons.Rounded.DirectionsRun
+        "stress" -> androidx.compose.material.icons.Icons.Rounded.Psychology
+        "steps" -> androidx.compose.material.icons.Icons.Rounded.DirectionsWalk
+        "weight" -> androidx.compose.material.icons.Icons.Rounded.MonitorWeight
+        "ageless" -> androidx.compose.material.icons.Icons.Rounded.HourglassBottom
+        else -> androidx.compose.material.icons.Icons.Rounded.MonitorHeart
+    }
+}
+
 /** A measure beside the vitals, its latest value and two months as a line (iOS `ForgeHealthMeasureTile`). */
+
 @Composable
 private fun MeasureTile(viewModel: AppViewModel, key: String, modifier: Modifier, compact: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
@@ -602,6 +616,7 @@ private fun MeasureTile(viewModel: AppViewModel, key: String, modifier: Modifier
         minHeight = if (compact) 84.dp else 110.dp,
         onClick = onClick,
         modifier = modifier,
+        icon = vitalMeasureIcon(key),
     )
 }
 

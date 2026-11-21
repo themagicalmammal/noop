@@ -179,7 +179,7 @@ internal fun HealthFocusGrid(onOpen: (FocusArea) -> Unit) {
                     val tint = area.tint()
                     ForgeCard(Modifier.weight(1f).heightIn(min = 128.dp).clickable(role = Role.Button) { onOpen(area) }) {
                         Column(Modifier.fillMaxWidth()) {
-                            FocusGradientIcon(area, 48.dp)
+                            FocusGradientIcon(area, 36.dp)
                             Spacer(Modifier.height(8.dp))
                             Text(stringResource(area.titleRes), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
                                  color = colors.text, maxLines = 2)
@@ -356,7 +356,7 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
                          tint = Forge.sceneInk.text)
                 }
             }
-            FocusGradientIcon(area, 48.dp)
+            FocusGradientIcon(area, 36.dp)
             Spacer(Modifier.width(ForgeMetrics.space2))
             Text(stringResource(area.titleRes), style = Forge.type.title1, color = Forge.sceneInk.text,
                  maxLines = 1, overflow = TextOverflow.Ellipsis)
