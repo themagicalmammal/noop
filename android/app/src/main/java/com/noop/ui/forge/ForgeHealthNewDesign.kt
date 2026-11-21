@@ -141,17 +141,20 @@ internal fun HealthFocusGrid(onOpen: (FocusArea) -> Unit) {
                 pair.forEach { area ->
                     val tint = area.tint()
                     ForgeCard(Modifier.weight(1f).heightIn(min = 128.dp).clickable(role = Role.Button) { onOpen(area) }) {
-                        CoachPicture(
-                            mainIcon = area.icon,
-                            accentAIcon = Icons.Rounded.AutoAwesome,
-                            accentBIcon = Icons.Rounded.Star,
-                            tint = tint,
-                            size = 56,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(stringResource(area.titleRes), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                             color = colors.text, maxLines = 2)
-                        Text(stringResource(area.subRes), style = Forge.type.caption, color = colors.textSecondary, maxLines = 2)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(area.titleRes), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                                     color = colors.text, maxLines = 2)
+                                Spacer(Modifier.height(4.dp))
+                                Text(stringResource(area.subRes), style = Forge.type.caption, color = colors.textSecondary, maxLines = 2)
+                            }
+                            Icon(
+                                imageVector = area.icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(48.dp),
+                            )
+                        }
                     }
                 }
             }
