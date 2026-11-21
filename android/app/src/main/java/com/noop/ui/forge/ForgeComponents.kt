@@ -507,9 +507,9 @@ private fun zoneStringRes(zone: Int): Int = when (zone) {
 }
 
 /**
- * The coach picture, as iOS's `CoachPicture`: a symbol large on a glowing disc in a given colour, with two
- * small motifs around it. Drawn, not a file, so it follows light and dark and every size. The three sizes
- * match iOS's `CoachPictureSize`: small (56), medium (72), large (96).
+ * The coach picture, as iOS's `CoachPicture`: a symbol large on a glowing disc in a given colour, with one
+ * small accent motif top-right. Drawn, not a file, so it follows light and dark and every size. The three
+ * sizes match iOS's `CoachPictureSize`: small (56), medium (72), large (96).
  */
 @Composable
 internal fun CoachPicture(
@@ -524,11 +524,11 @@ internal fun CoachPicture(
     Box(
         modifier = modifier.size(s),
     ) {
-        // A faint halo behind the disc, not a glow.
+        // A faint halo behind the disc, not a glow (iOS: blur radius side*0.12, scale 0.95).
         Canvas(Modifier.size(s)) {
-            drawCircle(color = tint.copy(alpha = 0.14f), radius = size * 0.55f)
+            drawCircle(color = tint.copy(alpha = 0.14f), radius = size * 0.55f * 0.95f)
         }
-        // The disc itself, 78% of the size, with a soft shadow below.
+        // The disc itself, 78% of the size, with a soft shadow below (iOS: shadow radius side*0.05, y side*0.03).
         Canvas(Modifier.size(s)) {
             val r = size * 0.39f
             val c = size / 2f
@@ -536,17 +536,19 @@ internal fun CoachPicture(
                 center = androidx.compose.ui.geometry.Offset(c, c + size * 0.03f))
             drawCircle(color = tint, radius = r, center = androidx.compose.ui.geometry.Offset(c, c))
         }
-        // Main symbol, large and white, centred.
+        // Main symbol, large and white, centred (iOS: size side*0.34, with subtle shadow).
         Icon(
             imageVector = mainIcon,
             contentDescription = null,
             tint = androidx.compose.ui.graphics.Color.White,
             modifier = Modifier.size((size * 0.34).dp),
         )
-        // Accent A: a small filled motif on a light circle, top-right of the disc.
+        // Accent A only (iOS does not render accentB): a small filled motif on a surface circle,
+        // offset top-right from centre (iOS: x side*0.33, y -side*0.30).
+        val accentSize = size * 0.27
         Box(
             modifier = Modifier
-                .size((size * 0.30).dp)
+                .size(accentSize.dp)
                 .align(Alignment.TopEnd)
                 .clip(CircleShape)
                 .background(androidx.compose.ui.graphics.Color(0xFFFAFAFA)),
@@ -556,23 +558,7 @@ internal fun CoachPicture(
                 imageVector = accentAIcon,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size((size * 0.14).dp),
-            )
-        }
-        // Accent B: a second small motif, bottom-left.
-        Box(
-            modifier = Modifier
-                .size((size * 0.26).dp)
-                .align(Alignment.BottomStart)
-                .clip(CircleShape)
-                .background(androidx.compose.ui.graphics.Color(0xFFFAFAFA)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = accentBIcon,
-                contentDescription = null,
-                tint = tint.copy(alpha = 0.75f),
-                modifier = Modifier.size((size * 0.12).dp),
+                modifier = Modifier.size((size * 0.15).dp),
             )
         }
     }
