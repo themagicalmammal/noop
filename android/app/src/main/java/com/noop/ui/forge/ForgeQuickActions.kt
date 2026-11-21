@@ -169,7 +169,7 @@ private fun TodayHeaderBattery(viewModel: AppViewModel, onBattery: () -> Unit) {
 }
 
 /** `NoopMetrics.compactControlSize`. */
-private val HEADER_BUTTON = 36.dp
+private val HEADER_BUTTON = 28.dp
 
 /**
  * The quick-action sheet after the iOS `QuickActionSheet`: the strap's charge and link on top, then the quick

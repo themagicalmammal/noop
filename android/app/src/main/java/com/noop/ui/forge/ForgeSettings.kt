@@ -795,7 +795,7 @@ internal fun HubRow(icon: ImageVector, tint: Color, title: String, subtitle: Str
             .padding(horizontal = ForgeMetrics.space4, vertical = ForgeMetrics.space3),
         verticalAlignment = Alignment.CenterVertically) {
         // Circular gradient icon, as the focus-area icons.
-        if (compact) GradientSquircleIcon(icon, tint, 30.dp) else GradientCircleIcon(icon, tint, 38.dp)
+        if (compact) GradientSquircleIcon(icon, tint, 24.dp) else GradientCircleIcon(icon, tint, 26.dp)
         Spacer(Modifier.width(ForgeMetrics.space3))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
             Text(title, style = Forge.type.body.copy(fontWeight = if (compact) FontWeight.Normal else FontWeight.SemiBold), color = colors.text)
@@ -826,7 +826,7 @@ internal fun SettingsCard(title: String?, blurb: String?, icon: ImageVector? = n
         if (title != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
-                    GradientSquircleIcon(icon, tint ?: Forge.colors.accent, 26.dp)
+                    GradientSquircleIcon(icon, tint ?: Forge.colors.accent, 22.dp)
                     Spacer(Modifier.width(ForgeMetrics.space2))
                 }
                 Text(title, style = Forge.type.title2, color = Forge.colors.text)

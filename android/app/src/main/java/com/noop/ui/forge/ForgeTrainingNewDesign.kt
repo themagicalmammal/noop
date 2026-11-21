@@ -124,7 +124,7 @@ internal fun TrainingPlannedToday(routine: CoreTraining.Routine, onStart: () -> 
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth().background(colors.inset.copy(alpha = 0.6f), RoundedCornerShape(10.dp)).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            GradientCircleIcon(Icons.Rounded.FitnessCenter, colors.effort, 38.dp)
+            GradientCircleIcon(Icons.Rounded.FitnessCenter, colors.effort, 30.dp)
             Spacer(Modifier.width(ForgeMetrics.space3))
             Column(Modifier.weight(1f)) {
                 Text(routine.title, style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold), color = colors.text,
@@ -220,7 +220,7 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, onOpen: (WorkoutRow)
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 12.dp)
                     .semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.CenterVertically) {
                 val tint = forgeSportTint(row.sport)
-                GradientCircleIcon(com.noop.ui.sportIcon(row.sport), tint, 38.dp)
+                GradientCircleIcon(com.noop.ui.sportIcon(row.sport), tint, 30.dp)
                 Spacer(Modifier.width(ForgeMetrics.space3))
                 Column(Modifier.weight(1f)) {
                     Text(com.noop.ui.WorkoutEditing.displaySport(row.sport), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
@@ -252,7 +252,7 @@ internal fun TrainingGroupRow(icon: ImageVector, tint: Color, title: String, sub
     if (divider) Box(Modifier.padding(start = 66.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = ForgeMetrics.space4, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        GradientCircleIcon(icon, tint, 38.dp)
+        GradientCircleIcon(icon, tint, 26.dp)
         Spacer(Modifier.width(ForgeMetrics.space3))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(title, style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold), color = colors.text)

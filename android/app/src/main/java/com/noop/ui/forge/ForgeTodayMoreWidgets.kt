@@ -377,7 +377,7 @@ internal fun TodayWhatWorksForge(viewModel: AppViewModel, onOpen: () -> Unit) {
                     val tint = if (pct >= 0) colors.charge else colors.effort
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            GradientSquircleIcon(Icons.Rounded.EditNote, colors.accent, 24.dp)
+                            GradientSquircleIcon(Icons.Rounded.EditNote, colors.accent, 20.dp)
                             Text(r.behavior, style = Forge.type.footnote.copy(fontWeight = FontWeight.Medium), color = colors.text,
                                  maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                  modifier = Modifier.weight(1f).padding(horizontal = 8.dp))

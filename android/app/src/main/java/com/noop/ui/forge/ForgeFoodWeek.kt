@@ -179,7 +179,7 @@ internal fun FoodScoreRow(score: CoreFood.Score?, loggedDays: Int, onOpen: () ->
     val leaf = nutrientTint("fiber_g", colors.dark)
     ForgeCard(Modifier.fillMaxWidth().clickable(enabled = score != null, role = Role.Button, onClick = onOpen), contentPadding = 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            GradientCircleIcon(Icons.Rounded.Eco, leaf, 34.dp)
+            GradientCircleIcon(Icons.Rounded.Eco, leaf, 28.dp)
             Spacer(Modifier.width(ForgeMetrics.space3))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.food_score_title), style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold), color = colors.text)

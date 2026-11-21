@@ -467,7 +467,7 @@ internal fun ForgeTodayTimeline(viewModel: AppViewModel, onSleep: () -> Unit, on
                             val (icon, tint) = noticeLook(e.notice)
                             ForgeCard(Modifier.fillMaxWidth()) {
                                 Row(horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.Top) {
-                                    GradientCircleIcon(icon, tint, 40.dp)
+                                    GradientCircleIcon(icon, tint, 26.dp)
                                     Text(e.notice.headline, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Forge.colors.text,
                                          modifier = Modifier.weight(1f).padding(start = 8.dp))
                                 }
@@ -747,7 +747,7 @@ private fun WakeEntry(e: TodayTimeline.Entry.Wake) {
 private fun FactRow(icon: ImageVector, tint: Color, title: String, detail: String, value: String?, unit: String, onClick: (() -> Unit)? = null) {
     val colors = Forge.colors
     Row(verticalAlignment = Alignment.CenterVertically, modifier = if (onClick != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else Modifier) {
-        GradientCircleIcon(icon, tint, 34.dp)
+        GradientCircleIcon(icon, tint, 28.dp)
         Spacer(Modifier.width(ForgeMetrics.space3))
         Column(Modifier.weight(1f)) {
             Text(title, style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold), color = colors.text,

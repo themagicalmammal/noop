@@ -238,7 +238,7 @@ private fun SessionRow(viewModel: AppViewModel, row: WorkoutRow, onOpen: () -> U
                 .padding(horizontal = 14.dp, vertical = 12.dp).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically) {
             val tint = forgeSportTint(row.sport)
-            GradientCircleIcon(com.noop.ui.sportIcon(row.sport), tint, 38.dp)
+            GradientCircleIcon(com.noop.ui.sportIcon(row.sport), tint, 30.dp)
             Spacer(Modifier.width(ForgeMetrics.space3))
             Column(Modifier.weight(1f)) {
                 Text(WorkoutEditing.displaySport(row.sport), style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold),

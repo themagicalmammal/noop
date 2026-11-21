@@ -175,7 +175,7 @@ private fun SuggestionCard(r: CoreActivity.Result, item: CoreActivity.Item, more
     ForgeCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GradientCircleIcon(icon(item.likelyKind), tint, 28.dp)
+                GradientCircleIcon(icon(item.likelyKind), tint, 22.dp)
                 val title = titleOf(r, item)
                 Text(title, style = Forge.type.headline, color = colors.text)
                 Text("${item.minutes} " + r.label("min"), style = Forge.type.headline, color = tint)
