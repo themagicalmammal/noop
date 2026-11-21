@@ -185,7 +185,7 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
                 QuickAction.Food -> { FoodArrival.requestAdd(); more.push(MoreRoute.Dest(MoreDest.Food)) }
                 QuickAction.LiveSession -> liveSession = true
                 QuickAction.CustomizeToday ->
-                    if (ForgeDesign.preview) editingWidgets = true else customizing = TodayCustomizationDestination.Today
+                    editingWidgets = true
             }
         }
     }
@@ -594,15 +594,15 @@ private fun Hero(day: CoreRead.Day?, width: ForgeWidth, onHold: (() -> Unit)? = 
     // The new design opens each score's own page, as iOS's rings push `ForgeRoute.charge`, `.effort` and `.rest`; the
     // trend stays behind each page's History. The shipped design keeps opening the trend.
     var history by remember { mutableStateOf<CoreRead.Metric?>(null) }
-    if (ForgeDesign.preview && viewModel != null) when (open) {
+    if (viewModel != null) when (open) {
         // The new design opens Charge as a page of its own, as iOS's `ForgeChargeDetailView`; the shipped design keeps
         // its breakdown sheet.
-        CoreRead.Metric.Charge -> if (ForgeDesign.preview) ForgeOverlayPage(onDismiss = { open = null }) {
+        CoreRead.Metric.Charge -> ForgeOverlayPage(onDismiss = { open = null }) {
             ForgeSceneBackdrop(ForgeBackdrop.Sky) {
                 androidx.activity.compose.BackHandler { open = null }
                 ForgeChargePage(viewModel, onBack = { open = null }, onHistory = { history = CoreRead.Metric.Charge })
             }
-        } else ChargeBreakdownHost(viewModel, onDismiss = { open = null })
+        }
         CoreRead.Metric.Effort -> ForgeOverlayPage(onDismiss = { open = null }) {
             ForgeSceneBackdrop(ForgeBackdrop.Sky) {
                 androidx.activity.compose.BackHandler { open = null }
