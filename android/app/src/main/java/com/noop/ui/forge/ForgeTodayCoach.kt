@@ -112,7 +112,7 @@ internal fun ForgeTodayCoach(viewModel: com.noop.ui.AppViewModel) {
  * and Live from its action row opening over it and Back returning to it.
  */
 @Composable
-internal fun ForgeCoachChatPages(viewModel: com.noop.ui.AppViewModel, title: String, onBack: () -> Unit) {
+internal fun ForgeCoachChatPages(viewModel: com.noop.ui.AppViewModel, title: String, onBack: () -> Unit, padStatusBars: Boolean = true) {
     var sub by rememberSaveable { mutableStateOf<String?>(null) }
     when (sub) {
         "breathe" -> {
@@ -129,7 +129,7 @@ internal fun ForgeCoachChatPages(viewModel: com.noop.ui.AppViewModel, title: Str
                 MoreDest.Live -> sub = "live"
                 else -> Unit
             }
-        })
+        }, padStatusBars = padStatusBars)
     }
 }
 

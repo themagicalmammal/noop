@@ -558,7 +558,7 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
 
 /** A classic screen under a Forge back bar. Screens that carry their own title get the bar without one. */
 @Composable
-internal fun Hosted(title: String?, onBack: (() -> Unit)?, content: @Composable () -> Unit) {
+internal fun Hosted(title: String?, onBack: (() -> Unit)?, padStatusBars: Boolean = true, content: @Composable () -> Unit) {
     // Every Settings page has one look, as on iOS: the classic screen takes the Forge colours (no beige canvas),
     // draws nothing behind itself so the backdrop runs through, and puts the Forge title at the top of its own
     // scroll instead of under a fixed bar.
@@ -581,7 +581,7 @@ internal fun Hosted(title: String?, onBack: (() -> Unit)?, content: @Composable 
     }
     HostedPalette(tokens, colors.dark) {
         CompositionLocalProvider(LocalHostedChrome provides chrome) {
-            Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) { content() }
+            Box(Modifier.fillMaxSize().then(if (padStatusBars) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding()) { content() }
         }
     }
 }

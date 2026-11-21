@@ -161,9 +161,19 @@ fun ForgeRoot(viewModel: AppViewModel) {
                             ForgeTab.More -> ForgeMoreScreen(padding, viewModel)
                             ForgeTab.Coach -> {
                                 val select = LocalForgeTabSelect.current
-                                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(padding)) {
+                                // The coach chat is full-height: the header sits at the top and the composer docks
+                                // just above the tab bar. Skip the shell's bottom padding and the hosted screen's
+                                // extra status-bar pad (the shell's Content box already clears the status bar).
+                                androidx.compose.foundation.layout.Box(
+                                    modifier = androidx.compose.ui.Modifier.padding(
+                                        androidx.compose.foundation.layout.PaddingValues(
+                                            bottom = ForgeMetrics.tabBarClearance
+                                        )
+                                    )
+                                ) {
                                     ForgeCoachChatPages(viewModel, androidx.compose.ui.res.stringResource(com.noop.R.string.nav_coach),
-                                                        onBack = { select(ForgeTab.Today) })
+                                                        onBack = { select(ForgeTab.Today) },
+                                                        padStatusBars = false)
                                 }
                             }
                         }
