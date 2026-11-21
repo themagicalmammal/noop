@@ -1163,9 +1163,11 @@ private fun WideMeasureChart(days: List<String>, values: List<Double>, tint: Col
 private fun StressDayWideCard() {
     val context = LocalContext.current
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
+    val stressRev = remember { androidx.compose.runtime.mutableStateOf(coreRevision) }
+    androidx.compose.runtime.SideEffect { stressRev.value = coreRevision }
     val personal = remember { NoopPrefs.stressPersonalBaseline(context) }
-    val day by produceState<com.noop.core.CoreStress.Day?>(null, coreRevision, personal) {
-        value = withContext(Dispatchers.IO) { CoreCache.stressDay(personal, coreRevision) }
+    val day by produceState<com.noop.core.CoreStress.Day?>(null, personal) {
+        value = withContext(Dispatchers.IO) { CoreCache.stressDay(personal, stressRev.value) }
     }
     ForgeCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
