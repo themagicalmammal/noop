@@ -115,38 +115,17 @@ internal fun MetricSquircleIcon(icon: ImageVector, tint: Color, dense: Boolean) 
     val cornerRadius = (plateSize.value * 0.24f).dp
     val topColor = tint.lerpTowards(Color.White, 0.45f)
     val bottomColor = tint.lerpTowards(Color(0xFF1A1A2E), 0.35f)
+    // Glossy gradient: lighter at top with a sheen, deeper at bottom
+    val glossyBrush = Brush.verticalGradient(
+        0f to topColor.lerpTowards(Color.White, 0.3f),
+        0.2f to topColor,
+        0.7f to bottomColor,
+        1f to bottomColor.lerpTowards(Color.Black, 0.2f)
+    )
     Box(
-        modifier = Modifier.size(plateSize).clip(RoundedCornerShape(cornerRadius)),
+        modifier = Modifier.size(plateSize).background(glossyBrush, RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
-        // Base vertical gradient
-        Box(
-            modifier = Modifier.matchParentSize().background(
-                Brush.verticalGradient(0f to topColor, 1f to bottomColor)
-            )
-        )
-        // Glossy sheen: soft white highlight along the top edge
-        Box(
-            modifier = Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.35f),
-                    0.25f to Color.White.copy(alpha = 0.1f),
-                    0.5f to Color.Transparent
-                )
-            )
-        )
-        // Faint inner glow: subtle inner stroke
-        Box(
-            modifier = Modifier.matchParentSize().border(
-                width = 0.5.dp,
-                brush = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.25f),
-                    0.5f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.15f)
-                ),
-                shape = RoundedCornerShape(cornerRadius)
-            )
-        )
         Icon(
             icon,
             contentDescription = null,
