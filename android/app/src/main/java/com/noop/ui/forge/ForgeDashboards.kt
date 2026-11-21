@@ -512,9 +512,7 @@ internal fun DashboardActivity(viewModel: AppViewModel, onViewAll: () -> Unit) {
             Text(stringResource(R.string.forge_db_no_workouts), style = Forge.type.subhead, color = Forge.sceneInk.secondary)
         } else ForgeCard(Modifier.fillMaxWidth().clickable(onClick = onViewAll)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(40.dp).background(Forge.colors.charge.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.DirectionsRun, null, tint = Forge.colors.charge, modifier = Modifier.size(18.dp))
-                }
+                GradientCircleIcon(Icons.Rounded.DirectionsRun, Forge.colors.charge, 40.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(latest.sport, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Forge.colors.text)
                     val minutes = ((latest.endTs - latest.startTs) / 60).toInt()
