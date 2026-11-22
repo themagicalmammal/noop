@@ -2149,6 +2149,8 @@
     <string name="settings_choose_language">Choose language</string>
     <string name="settings_language_system">System default</string>
     <string name="settings_appearance_detail">Choose Light, Dark, or follow your system. Dark is the signature near-black; Light keeps the same clean look on a bright canvas.</string>
+    <string name="settings_section_motion">Motion</string>
+    <string name="settings_section_background">Background</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_chart_default">Default</string>

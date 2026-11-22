@@ -1683,6 +1683,13 @@ fun SettingsScreen(
                     adaptsToAvailableWidth = true,
                 )
             }
+            // Motion section header
+            Text(
+                uiString(R.string.settings_section_motion),
+                style = NoopType.subhead.copy(fontWeight = FontWeight.SemiBold),
+                color = Palette.textPrimary,
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+            )
             // In-app "Reduce motion in NOOP" (#941) — parity with the Apple quiet-motion toggle. Poses every
             // looping surface still via the third rememberPoseStill() signal. (SettingsRowDivider, not the
             // file-private RowDivider used elsewhere, which isn't visible here.)
@@ -1711,6 +1718,13 @@ fun SettingsScreen(
                 },
             )
 
+            // Background section header
+            Text(
+                uiString(R.string.settings_section_background),
+                style = NoopType.subhead.copy(fontWeight = FontWeight.SemiBold),
+                color = Palette.textPrimary,
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+            )
             // Day-cycle background (#698): the time-of-day scene behind Today. On by default. Off swaps it
             // for a plain dark canvas for people who find the moving scene distracting. Takes effect next
             // time Today is opened (the pref is read once on entry, like the other Today-screen toggles).
