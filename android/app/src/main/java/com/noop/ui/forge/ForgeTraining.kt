@@ -176,13 +176,6 @@ private sealed interface TrainingPage {
     data object WeekPlan : TrainingPage
 }
 
-/** Activities offered before the wearer's own recents fill the list (`WorkoutQuickStart.starterNames`). */
-private val STARTER_SPORTS = listOf("Walking", "Running", "Cycling")
-
-/** Sports that start the strength logger instead (`ActiveSessionController.strengthSportKeys`). */
-private val STRENGTH_SPORTS = setOf("strength", "strength training", "bodybuilding", "weightlifting", "powerlifting",
-                                    "calisthenics", "traditional strength training", "functional strength training")
-
 /**
  * Fork (DX23876), Android parity plan 2.3: the Training tab as iOS lays it out (`TrainingHubView`): start a workout,
  * the planned week, the routines with their muscles, the recent sessions, a year of consistency and the muscle
@@ -563,14 +556,6 @@ private fun InProgressCard(subtitle: String?, onResume: () -> Unit) {
 }
 
 private val ICON_SIZE = 40.dp
-
-@Composable
-private fun SymbolIcon(icon: ImageVector) {
-    Box(Modifier.size(ICON_SIZE).background(Forge.colors.accent.copy(alpha = 0.12f), CircleShape),
-        contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, tint = Forge.colors.accent, modifier = Modifier.size(20.dp))
-    }
-}
 
 /** One startable line: the row starts at once, the settings button opens the choices first (`QuickStartRow`). */
 @Composable
