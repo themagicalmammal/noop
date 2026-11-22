@@ -3057,7 +3057,7 @@
     <string name="forge_actions_row_subtitle">What a double-tap does, vibration and heart-rate alerts</string>
     <string name="forge_devices_row_title">Devices</string>
     <string name="forge_devices_row_subtitle">Pair, find or restart the strap, other devices</string>
-    <string name="forge_settings_notifications">Notifications</string>
+    <string name="forge_settings_notifications">Alerts &amp; reminders</string>
     <string name="forge_settings_notifications_subtitle">Wrist alerts, calls and daily reports</string>
     <string name="forge_settings_coach">AI Coach</string>
     <string name="forge_settings_coach_subtitle">Provider and model</string>
