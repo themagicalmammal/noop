@@ -1130,7 +1130,6 @@ private fun AppearanceSection(change: (() -> Unit) -> Unit) {
                       },
                       onSelect = { change { AppearancePrefs.set(context, it) } })
         }
-        RowDivider()
         // The launcher icon swaps manifest aliases through the classic helper; the launcher may take a moment.
         SettingRow(stringResource(R.string.l10n_settings_screen_app_icon_abde7a74)) {
             Segmented(listOf(false, true), NoopPrefs.appIconNavy(context),
@@ -1138,7 +1137,6 @@ private fun AppearanceSection(change: (() -> Unit) -> Unit) {
                       onSelect = { navy -> change { setAppIcon(context, navy) } })
         }
         // The new design's colour profiles, as iOS's Design card: colourful by default, Stone, Slate and Sage calm.
-        RowDivider()
             SettingRow(stringResource(R.string.forge_ap_color_profile)) {
                 Segmented(ForgeColorProfile.entries.toList(), ForgeColorProfile.current,
                           label = { stringResource(when (it) {
@@ -1151,7 +1149,6 @@ private fun AppearanceSection(change: (() -> Unit) -> Unit) {
             }
             // iOS shows the accent choice only for the colourful profile; the calm ones bring their own.
             if (ForgeColorProfile.current == ForgeColorProfile.Colorful) {
-                RowDivider()
                 SettingRow(stringResource(R.string.forge_ap_accent)) {
                     // A custom colour chosen in the classic settings stays visible as its own choice, so the row never
                     // claims System Blue while the app wears another colour.
@@ -1174,7 +1171,6 @@ private fun AppearanceSection(change: (() -> Unit) -> Unit) {
         ToggleRow(stringResource(R.string.forge_ap_reduce_motion), stringResource(R.string.forge_ap_reduce_motion_note), quiet) { on ->
             quiet = on; change { NoopPrefs.setQuietMotion(context, on) }
         }
-        RowDivider()
         SettingRow(stringResource(R.string.forge_ap_score_rings)) {
             Segmented(ScoreRingStyle.entries.toList(), ScoreRingStyle.current,
                       label = { stringResource(if (it == ScoreRingStyle.Classic) R.string.forge_ap_classic else R.string.forge_ap_living) },
@@ -1209,19 +1205,16 @@ private fun BackgroundCard() {
         ToggleRow(stringResource(R.string.forge_settings_day_sky), stringResource(R.string.forge_settings_day_sky_detail),
                   ForgeBackground.dayCycle) { ForgeBackground.setDayCycle(context, it) }
         if (ForgeBackground.dayCycle) {
-            RowDivider()
             ToggleRow(stringResource(R.string.forge_settings_sky_behind_cards),
                       stringResource(R.string.forge_settings_sky_behind_cards_detail),
                       ForgeBackground.behindCards) { ForgeBackground.setBehindCards(context, it) }
         }
-        RowDivider()
         // The switch is a shortcut over the same percentage, as on iOS: on starts at 70 % unless already set lower.
         ToggleRow(stringResource(R.string.forge_settings_transparent_cards),
                   stringResource(R.string.forge_settings_transparent_cards_detail), opacityPercent < 100) { on ->
             ForgeBackground.setCardOpacity(context, if (on) (if (opacityPercent >= 100) 70 else opacityPercent) else 100)
         }
         if (opacityPercent < 100) {
-            RowDivider()
             SettingRow(stringResource(R.string.forge_settings_card_transparency)) {
                 Text(stringResource(R.string.forge_percent, 100 - opacityPercent), style = Forge.type.bodyNumber, color = Forge.colors.accent)
             }
