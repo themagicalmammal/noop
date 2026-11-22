@@ -61,6 +61,11 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.noop.ui.forge.CoachPicture
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Star
+
 
 // MARK: - Insights Hub (v5)
 //
@@ -99,7 +104,20 @@ fun InsightsHubScreen(vm: AppViewModel) {
     // PERF (#707): lazy scaffold — each section (and its standalone Spacer, a real child of the eager
     // `spacedBy(20.dp)` Column) becomes one `item { }`, so the LazyColumn's matching `spacedBy(20.dp)`
     // reproduces identical spacing and only on-screen sections compose + are semantics-walked.
-    LazyScreenScaffold(title = uiString(R.string.l10n_insights_hub_screen_insights_b4510362), subtitle = "Patterns in your own data: association, not cause.") {
+    LazyScreenScaffold(
+        title = uiString(R.string.l10n_insights_hub_screen_insights_b4510362),
+        subtitle = "Patterns in your own data: association, not cause.",
+        trailing = {
+            CoachPicture(
+                mainIcon = Icons.Rounded.Lightbulb,
+                accentAIcon = Icons.Rounded.AutoAwesome,
+                accentBIcon = Icons.Rounded.Star,
+                tint = Color(0xFFFFCC00),
+                size = 56,
+                modifier = Modifier.padding(end = 8.dp)
+            )
+        }
+    ) {
         if (!state.loaded) {
             item {
             NoopCard {

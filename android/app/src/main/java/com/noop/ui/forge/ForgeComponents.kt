@@ -544,7 +544,7 @@ private fun zoneStringRes(zone: Int): Int = when (zone) {
  * sizes match iOS's `CoachPictureSize`: small (56), medium (72), large (96).
  */
 @Composable
-internal fun CoachPicture(
+fun CoachPicture(
     mainIcon: ImageVector,
     accentAIcon: ImageVector,
     accentBIcon: ImageVector,
