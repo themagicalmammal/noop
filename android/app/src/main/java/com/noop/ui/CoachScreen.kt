@@ -112,7 +112,8 @@ fun CoachScreen(vm: CoachViewModel = viewModel(), onOpenSettings: () -> Unit = {
                 trailing: (@Composable () -> Unit)? = null, onOpenPlan: (() -> Unit)? = null,
                 onOpenHistory: (() -> Unit)? = null, onOpenBreathe: (() -> Unit)? = null,
                 onOpenLive: (() -> Unit)? = null, onOpenGoals: (() -> Unit)? = null,
-                onGoalOnboarding: (() -> Unit)? = null, onReviewDraft: ((String, String?) -> Unit)? = null) {
+                onGoalOnboarding: (() -> Unit)? = null, onReviewDraft: ((String, String?) -> Unit)? = null,
+                isActive: Boolean = true) {
     val context = LocalContext.current
     val keyVersion by vm.keyVersion.collectAsStateWithLifecycle()
     val provider by vm.provider.collectAsStateWithLifecycle()
@@ -124,7 +125,10 @@ fun CoachScreen(vm: CoachViewModel = viewModel(), onOpenSettings: () -> Unit = {
     // handoff degrades to showing setup rather than a failed request. Swift twin: CoachView's task.
     // Opening the chat shows what the coach sent on its own (`markCoachMessagesSeen`).
     LaunchedEffect(Unit) { vm.markSeen() }
-    LaunchedEffect(configured) {
+    // Re-run when the Coach tab becomes active so a prompt handed over from another tab is sent.
+    // The tabs stay composed, so without this key the handler would only run once at first composition.
+    LaunchedEffect(configured, isActive) {
+        if (!isActive) return@LaunchedEffect
         val handed = CoachHandoff.consume()
         if (handed != null && configured) vm.send(context, handed)
         val card = CoachHandoff.consumeCard()

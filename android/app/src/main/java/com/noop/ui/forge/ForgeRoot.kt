@@ -173,7 +173,8 @@ fun ForgeRoot(viewModel: AppViewModel) {
                                 ) {
                                     ForgeCoachChatPages(viewModel, androidx.compose.ui.res.stringResource(com.noop.R.string.nav_coach),
                                                         onBack = { select(ForgeTab.Today) },
-                                                        padStatusBars = false)
+                                                        padStatusBars = false,
+                                                        isActive = (t == tab))
                                 }
                             }
                         }

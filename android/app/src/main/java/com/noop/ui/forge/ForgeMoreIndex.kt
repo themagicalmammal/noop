@@ -574,7 +574,7 @@ private fun MoreDestination(dest: MoreDest, viewModel: AppViewModel, onBack: () 
 
 /** The coach chat with its history and plan book a tap away, as the chat header offers them on iOS. */
 @Composable
-internal fun ForgeCoachDestination(title: String, onBack: () -> Unit, onOpen: (MoreDest) -> Unit, padStatusBars: Boolean = true) {
+internal fun ForgeCoachDestination(title: String, onBack: () -> Unit, onOpen: (MoreDest) -> Unit, padStatusBars: Boolean = true, isActive: Boolean = true) {
     val vm = viewModel<CoachViewModel>()
     var sub by remember { mutableStateOf<String?>(null) }
     var draftId by remember { mutableStateOf<String?>(null) }
@@ -608,7 +608,7 @@ internal fun ForgeCoachDestination(title: String, onBack: () -> Unit, onOpen: (M
             CoachScreen(vm, onGoalOnboarding = { sub = "onboarding" },
                         onReviewDraft = { kind, id -> if (kind == "goal") { draftId = id; sub = "reviewGoal" } else sub = "review" + kind.replaceFirstChar { it.uppercase() } }, onOpenSettings = { sub = "settings" }, onOpenPlan = { sub = "plan" },
                         onOpenHistory = { sub = "history" }, onOpenBreathe = { onOpen(MoreDest.Breathe) },
-                        onOpenLive = { onOpen(MoreDest.Live) }, onOpenGoals = { sub = "goals" })
+                        onOpenLive = { onOpen(MoreDest.Live) }, onOpenGoals = { sub = "goals" }, isActive = isActive)
         }
     }
 }
