@@ -1685,13 +1685,6 @@ internal fun forgeFieldColors(container: androidx.compose.ui.graphics.Color = Fo
     disabledContainerColor = container,
 )
 
-/** The toggle as iOS draws it: green when on, a quiet grey track when off, a white checkmark. */
-@Composable
-internal fun forgeToggleColors(): androidx.compose.material3.CheckboxColors = androidx.compose.material3.CheckboxDefaults.colors(
-    checkedColor = ForgeTokens.Color.systemGreen.resolve(),
-    uncheckedColor = Forge.colors.textTertiary.copy(alpha = 0.35f),
-    checkmarkColor = androidx.compose.ui.graphics.Color.White,
-)
 
 @Composable
 internal fun RowDivider() {
