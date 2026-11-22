@@ -808,7 +808,7 @@ internal fun HubRow(icon: ImageVector, tint: Color, title: String, subtitle: Str
 
 @Composable
 internal fun HubDivider() {
-    ForgeDivider(startPadding = 66.dp)
+    ForgeDivider()
 }
 
 /**

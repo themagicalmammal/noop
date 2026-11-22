@@ -5,9 +5,11 @@ import com.noop.ui.AppearanceMode
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -385,6 +387,9 @@ internal fun ForgeDivider(
 ) {
     val colors = Forge.colors
     if (topSpacing > 0.dp) Spacer(Modifier.height(topSpacing))
-    Box(Modifier.fillMaxWidth().then(modifier).padding(start = startPadding).height(ForgeMetrics.hairline).background(colors.divider))
+    Row(Modifier.fillMaxWidth().then(modifier)) {
+        if (startPadding > 0.dp) Spacer(Modifier.width(startPadding))
+        Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+    }
     if (bottomSpacing > 0.dp) Spacer(Modifier.height(bottomSpacing))
 }
