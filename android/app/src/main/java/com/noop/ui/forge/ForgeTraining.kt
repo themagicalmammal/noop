@@ -564,67 +564,6 @@ private fun InProgressCard(subtitle: String?, onResume: () -> Unit) {
 
 private val ICON_SIZE = 40.dp
 
-/** The top of the tab (`TrainingQuickStartCard`): today's plan or freestyle, recent activities, all workouts. */
-@Composable
-private fun QuickStartCard(todayTitles: List<String>, onStrength: () -> Unit, onSport: (Sport) -> Unit,
-                           onSettings: (Sport) -> Unit, onAll: () -> Unit) {
-    val context = LocalContext.current
-    val activities = remember {
-        val picked = mutableListOf<Sport>()
-        fun add(name: String) {
-            if (picked.size >= 4 || name.lowercase() in STRENGTH_SPORTS) return
-            val sport = WorkoutSport.all.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return
-            if (picked.none { it.name == sport.name }) picked.add(sport)
-        }
-        RecentSportsPrefs.recent(context).forEach(::add)
-        for (name in STARTER_SPORTS) if (picked.size < 3) add(name)
-        picked.toList()
-    }
-    val effort = ForgeTokens.StrandPalette.effortColor.resolve()
-    ForgeCard(Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.forge_th_start_workout), style = Forge.type.headline, color = Forge.colors.text)
-        Spacer(Modifier.height(ForgeMetrics.space2))
-        if (todayTitles.isNotEmpty()) {
-            QuickStartRow(stringResource(R.string.forge_th_start_today), todayTitles.joinToString(" · "),
-                          onStart = onStrength) { SymbolIcon(Icons.Rounded.CalendarMonth) }
-        } else {
-            QuickStartRow(stringResource(R.string.forge_th_freestyle), stringResource(R.string.forge_th_freestyle_detail),
-                          onStart = onStrength) { SymbolIcon(Icons.Rounded.FitnessCenter) }
-        }
-        QuickStartDivider()
-        activities.forEach { sport ->
-            val detail = if (!sport.isDistanceSport) null
-                         else stringResource(if (QuickStartPrefs.route(context, sport)) R.string.forge_th_route
-                                             else R.string.forge_th_no_route)
-            QuickStartRow(sport.name, detail, onStart = { onSport(sport) }, onSettings = { onSettings(sport) }) {
-                Box(Modifier.size(ICON_SIZE).background(effort.copy(alpha = 0.12f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(sportIcon(sport.name), contentDescription = null, tint = effort, modifier = Modifier.size(20.dp))
-                }
-            }
-            QuickStartDivider()
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onAll).padding(vertical = ForgeMetrics.space2),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(ICON_SIZE).background(Forge.colors.surface, CircleShape)
-                    .border(BorderStroke(ForgeMetrics.hairline, Forge.colors.divider.copy(alpha = 0.35f)), CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Search, contentDescription = null, tint = Forge.colors.textSecondary,
-                     modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(ForgeMetrics.space3))
-            Text(stringResource(R.string.forge_th_all_workouts), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                 color = Forge.colors.text, modifier = Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary)
-        }
-    }
-}
-
-@Composable
-private fun QuickStartDivider() {
-    ForgeDivider(startPadding = ICON_SIZE + ForgeMetrics.space3)
-}
-
 @Composable
 private fun SymbolIcon(icon: ImageVector) {
     Box(Modifier.size(ICON_SIZE).background(Forge.colors.accent.copy(alpha = 0.12f), CircleShape),
