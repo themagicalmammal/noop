@@ -105,20 +105,6 @@ internal fun ToggleCheckbox(
     }
 }
 
-/**
- * NOOP's default checkbox tinting, mapped from the switch palette: accent fill when checked, a hairline
- * border when off, and the surface base as the checkmark — so the control reads like the switch it
- * replaced rather than a stock Material component.
- */
-@Composable
-internal fun noopCheckboxColors(): CheckboxColors {
-    return CheckboxDefaults.colors(
-        checkedColor = Palette.accent,
-        uncheckedColor = Palette.surfaceInset,
-        checkmarkColor = Palette.surfaceBase,
-    )
-}
-
 // MARK: - Advanced disclosure (S3, ports SettingsView's SettingsDisclosureGroup)
 
 /**
