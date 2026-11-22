@@ -130,7 +130,7 @@ internal fun ForgeWeeklyReportPage(viewModel: AppViewModel, onBack: () -> Unit, 
         PageTitle(null, onBack,
             trailing = {
                 CoachPicture(mainIcon = Icons.Rounded.CalendarMonth, accentAIcon = Icons.Rounded.ShowChart,
-                             accentBIcon = Icons.Rounded.Star, tint = Forge.colors.accent, size = 56,
+                             accentBIcon = Icons.Rounded.Star, tint = Forge.colors.accent, size = 72,
                              modifier = Modifier.padding(end = ForgeMetrics.space2))
             })
         val first = LocalDate.parse(thisWeek.days.first()); val last = LocalDate.parse(thisWeek.days.last())

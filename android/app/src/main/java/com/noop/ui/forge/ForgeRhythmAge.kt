@@ -65,7 +65,7 @@ internal fun ForgeRhythmAgePage(onBack: () -> Unit) {
         PageTitle(stringResource(R.string.forge_rhythm_title), onBack,
             trailing = {
                 CoachPicture(mainIcon = Icons.Rounded.WbTwilight, accentAIcon = Icons.Rounded.Timeline,
-                             accentBIcon = Icons.Rounded.Star, tint = Forge.colors.charge, size = 56,
+                             accentBIcon = Icons.Rounded.Star, tint = Forge.colors.charge, size = 72,
                              modifier = Modifier.padding(end = ForgeMetrics.space2))
             })
         val o = output

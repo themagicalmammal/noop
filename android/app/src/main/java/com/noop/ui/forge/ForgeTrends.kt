@@ -155,7 +155,7 @@ fun ForgeTrendsScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.
             if (onBack != null) PageTitle(stringResource(R.string.nav_trends), onBack,
                 trailing = {
                     CoachPicture(mainIcon = Icons.Rounded.ShowChart, accentAIcon = Icons.Rounded.TrendingUp,
-                                 accentBIcon = Icons.Rounded.Star, tint = Forge.colors.charge, size = 56,
+                                 accentBIcon = Icons.Rounded.Star, tint = Forge.colors.charge, size = 72,
                                  modifier = Modifier.padding(end = ForgeMetrics.space2))
                 })
             else Text(stringResource(R.string.nav_trends), style = Forge.type.title1, color = Forge.sceneInk.text)

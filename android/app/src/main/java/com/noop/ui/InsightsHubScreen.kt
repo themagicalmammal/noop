@@ -113,7 +113,7 @@ fun InsightsHubScreen(vm: AppViewModel) {
                 accentAIcon = Icons.Rounded.AutoAwesome,
                 accentBIcon = Icons.Rounded.Star,
                 tint = Color(0xFFFFCC00),
-                size = 56,
+                size = 72,
                 modifier = Modifier.padding(end = 8.dp)
             )
         }

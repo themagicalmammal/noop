@@ -415,7 +415,7 @@ fun TrendsExploreScreen(vm: AppViewModel) {
                 accentAIcon = Icons.Rounded.Search,
                 accentBIcon = Icons.Rounded.Star,
                 tint = Color(0xFF007AFF),
-                size = 56,
+                size = 72,
                 modifier = Modifier.padding(end = 8.dp)
             )
         }
