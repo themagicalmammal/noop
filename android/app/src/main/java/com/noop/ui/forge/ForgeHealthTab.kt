@@ -371,8 +371,10 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
 @Composable
 internal fun TabHeader(title: String, onProfile: () -> Unit, onSearch: (() -> Unit)? = null,
                   batteryPct: Double? = null, onBattery: (() -> Unit)? = null) {
+    val colors = Forge.colors
     val locale = Locale.getDefault()
-    Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space4, start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space4), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(title) }
@@ -386,21 +388,18 @@ internal fun TabHeader(title: String, onProfile: () -> Unit, onSearch: (() -> Un
         )
         // The strap battery, between title and magnifier, as iOS's `DashboardBatteryButton` in `ForgeLargeHeader`.
         if (batteryPct != null && onBattery != null) {
-            Spacer(Modifier.width(ForgeMetrics.space2))
             BatteryPill(batteryPct, onClick = onBattery)
-            Spacer(Modifier.width(ForgeMetrics.space1))
         }
         // The magnifier before the profile, as iOS's `ForgeSearchButton` in each tab's header.
         if (onSearch != null) {
-            Box(Modifier.size(ForgeMetrics.minHitTarget).clickable(role = Role.Button, onClick = onSearch),
+            Box(Modifier.size(28.dp).clickable(role = Role.Button, onClick = onSearch),
                 contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.forge_more_search),
                      tint = Forge.sceneInk.text, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.size(ForgeMetrics.space1))
         }
-        ProfileAvatar(size = 24.dp, contentDescription = stringResource(R.string.forge_qa_profile_settings),
-                      modifier = Modifier.size(32.dp).clickable(role = Role.Button, onClick = onProfile))
+        ProfileAvatar(size = 20.dp, contentDescription = stringResource(R.string.forge_qa_profile_settings),
+                      modifier = Modifier.size(28.dp).clickable(role = Role.Button, onClick = onProfile))
     }
 }
 /** The magnifier action in the new design: opens the dedicated search overlay, as iOS pushes `ForgeRoute.search`. Null in the shipped design. */
