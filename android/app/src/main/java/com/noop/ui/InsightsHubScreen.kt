@@ -108,7 +108,7 @@ fun InsightsHubScreen(vm: AppViewModel) {
         title = uiString(R.string.l10n_insights_hub_screen_insights_b4510362),
         subtitle = "Patterns in your own data: association, not cause.",
         trailing = {
-            GradientSquircleIcon(Icons.Rounded.Lightbulb, Color(0xFFFFCC00), 48.dp)
+            GradientSquircleIcon(Icons.Rounded.Lightbulb, Color(0xFFFFCC00), 32.dp)
         }
     ) {
         if (!state.loaded) {

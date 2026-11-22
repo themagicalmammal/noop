@@ -129,7 +129,7 @@ internal fun ForgeWeeklyReportPage(viewModel: AppViewModel, onBack: () -> Unit, 
     SettingsColumn {
         PageTitle(null, onBack,
             trailing = {
-                GradientSquircleIcon(Icons.Rounded.CalendarMonth, Forge.colors.accent, 48.dp)
+                GradientSquircleIcon(Icons.Rounded.CalendarMonth, Forge.colors.accent, 32.dp)
             })
         val first = LocalDate.parse(thisWeek.days.first()); val last = LocalDate.parse(thisWeek.days.last())
         Column(Modifier.padding(horizontal = ForgeMetrics.space1)) {

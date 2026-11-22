@@ -64,7 +64,7 @@ internal fun ForgeRhythmAgePage(onBack: () -> Unit) {
     SettingsColumn {
         PageTitle(stringResource(R.string.forge_rhythm_title), onBack,
             trailing = {
-                GradientSquircleIcon(Icons.Rounded.WbTwilight, Forge.colors.charge, 48.dp)
+                GradientSquircleIcon(Icons.Rounded.WbTwilight, Forge.colors.charge, 32.dp)
             })
         val o = output
         if (o == null) {

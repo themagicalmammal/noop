@@ -410,7 +410,7 @@ fun TrendsExploreScreen(vm: AppViewModel) {
         title = stringResource(R.string.nav_explore),
         subtitle = stringResource(R.string.explore_subtitle),
         trailing = {
-            GradientSquircleIcon(Icons.Rounded.GridView, Color(0xFF007AFF), 48.dp)
+            GradientSquircleIcon(Icons.Rounded.GridView, Color(0xFF007AFF), 32.dp)
         }
     ) {
 
