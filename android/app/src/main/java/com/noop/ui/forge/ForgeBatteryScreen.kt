@@ -156,7 +156,7 @@ fun ForgeBatteryScreen(viewModel: AppViewModel, onClose: () -> Unit, onOpenDevic
                         Text(
                             "${pct.toInt()}%",
                             style = androidx.compose.ui.text.TextStyle(
-                                fontSize = 30.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Forge.sceneInk.text,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
@@ -263,14 +263,18 @@ fun ForgeBatteryScreen(viewModel: AppViewModel, onClose: () -> Unit, onOpenDevic
  */
 @Composable
 private fun BatteryGlyph(fraction: Double, charging: Boolean, tint: Color) {
-    val bodyWidth = 168.dp
-    val bodyHeight = 76.dp
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
+    val bodyWidth = 160.dp
+    val bodyHeight = 70.dp
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(
             Modifier.width(bodyWidth).height(bodyHeight)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .drawBehind {
-                    val cr = CornerRadius(18.dp.toPx())
+                    val cr = CornerRadius(16.dp.toPx())
                     drawRoundRect(
                         color = if (fraction > 0) tint.copy(alpha = 0.55f) else Color(0xFF8E8E93).copy(alpha = 0.6f),
                         topLeft = Offset.Zero,
@@ -280,15 +284,15 @@ private fun BatteryGlyph(fraction: Double, charging: Boolean, tint: Color) {
                 }
                 .drawBehind {
                     if (fraction > 0) {
-                        val fillWidth = (size.width - 14.dp.toPx()) * fraction.toFloat()
-                        val cr = CornerRadius(12.dp.toPx())
+                        val fillWidth = (size.width - 12.dp.toPx()) * fraction.toFloat()
+                        val cr = CornerRadius(10.dp.toPx())
                         drawRoundRect(
                             brush = Brush.linearGradient(
                                 listOf(tint.copy(alpha = 0.75f), tint),
                                 Offset.Zero, Offset(size.width, size.height)
                             ),
-                            topLeft = Offset(7.dp.toPx(), 7.dp.toPx()),
-                            size = Size(fillWidth, size.height - 14.dp.toPx()),
+                            topLeft = Offset(6.dp.toPx(), 6.dp.toPx()),
+                            size = Size(fillWidth, size.height - 12.dp.toPx()),
                             cornerRadius = cr
                         )
                     }
@@ -299,15 +303,14 @@ private fun BatteryGlyph(fraction: Double, charging: Boolean, tint: Color) {
                     androidx.compose.material.icons.Icons.Rounded.Bolt,
                     null,
                     tint = Color.White,
-                    modifier = Modifier.fillMaxWidth().height(60.dp)
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
                 )
             }
         }
-        Spacer(Modifier.width(4.dp))
         Box(
-            Modifier.width(7.dp).height(26.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (fraction > 0) tint.copy(alpha = 0.55f) else Color(0xFF8E8E93).copy(alpha = 0.6f))
+            Modifier.width(6.dp).height(24.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(if (fraction > 0) tint.copy(alpha = 0.7f) else Color(0xFF8E8E93).copy(alpha = 0.6f))
         )
     }
 }
