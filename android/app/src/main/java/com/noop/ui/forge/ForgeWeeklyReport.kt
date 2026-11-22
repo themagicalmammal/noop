@@ -1,5 +1,9 @@
 package com.noop.ui.forge
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -123,7 +127,12 @@ internal fun ForgeWeeklyReportPage(viewModel: AppViewModel, onBack: () -> Unit, 
     val dayMonth = DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMM"), locale)
     fun narrow(key: String) = runCatching { LocalDate.parse(key).dayOfWeek.getDisplayName(TextStyle.NARROW, locale) }.getOrDefault("")
     SettingsColumn {
-        PageTitle(null, onBack)
+        PageTitle(null, onBack,
+            trailing = {
+                CoachPicture(mainIcon = Icons.Rounded.CalendarMonth, accentAIcon = Icons.Rounded.ShowChart,
+                             accentBIcon = Icons.Rounded.Star, tint = Forge.colors.accent, size = 56,
+                             modifier = Modifier.padding(end = ForgeMetrics.space2))
+            })
         val first = LocalDate.parse(thisWeek.days.first()); val last = LocalDate.parse(thisWeek.days.last())
         Column(Modifier.padding(horizontal = ForgeMetrics.space1)) {
             Text(stringResource(R.string.forge_wr_range, first.format(dayMonth), last.format(dayMonth)).uppercase(locale),

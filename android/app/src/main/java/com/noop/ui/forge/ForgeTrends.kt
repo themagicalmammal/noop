@@ -46,6 +46,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -149,7 +152,12 @@ fun ForgeTrendsScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.
     ) {
         Column(Modifier.padding(top = ForgeMetrics.space4)) {
             // Opened as a page (from Health) it heads itself with a back arrow, as every page does; as a tab, plainly.
-            if (onBack != null) PageTitle(stringResource(R.string.nav_trends), onBack)
+            if (onBack != null) PageTitle(stringResource(R.string.nav_trends), onBack,
+                trailing = {
+                    CoachPicture(mainIcon = Icons.Rounded.ShowChart, accentAIcon = Icons.Rounded.TrendingUp,
+                                 accentBIcon = Icons.Rounded.Star, tint = Forge.colors.charge, size = 56,
+                                 modifier = Modifier.padding(end = ForgeMetrics.space2))
+                })
             else Text(stringResource(R.string.nav_trends), style = Forge.type.title1, color = Forge.sceneInk.text)
             Text(stringResource(R.string.forge_trends_subtitle), style = Forge.type.subhead, color = Forge.sceneInk.secondary)
         }
