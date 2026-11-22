@@ -1695,7 +1695,7 @@ internal fun forgeToggleColors(): androidx.compose.material3.CheckboxColors = an
 
 @Composable
 internal fun RowDivider() {
-    ForgeDivider(topSpacing = 2.dp, bottomSpacing = 2.dp)
+    ForgeDivider(topSpacing = ForgeMetrics.space3, bottomSpacing = ForgeMetrics.space3)
 }
 
 /** Minus, the value, plus: the iOS stepper the classic Settings mirror. */
