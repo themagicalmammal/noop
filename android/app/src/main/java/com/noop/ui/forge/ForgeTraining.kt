@@ -530,22 +530,6 @@ private fun TintButton(label: String, icon: ImageVector? = null, onClick: () -> 
     }
 }
 
-/** One analysis destination (`analysisRow`): a cyan glyph, its title and what it covers, a chevron. */
-@Composable
-private fun AnalysisRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .padding(horizontal = ForgeMetrics.cardPadding, vertical = ForgeMetrics.space3),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(icon, contentDescription = null, tint = ForgeTokens.StrandPalette.metricCyan.resolve(),
-             modifier = Modifier.width(28.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Forge.colors.text)
-            Text(subtitle, style = Forge.type.caption, color = Forge.colors.textTertiary)
-        }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary,
-             modifier = Modifier.size(16.dp))
-    }
-}
 
 /** A secondary button on the raised panel surface (`NoopButton(kind: .secondary)`). */
 @Composable
