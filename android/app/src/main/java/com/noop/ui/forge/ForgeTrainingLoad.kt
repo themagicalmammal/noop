@@ -511,18 +511,6 @@ private fun TintedCard(tint: Color, content: @Composable ColumnScope.() -> Unit)
 }
 
 
-@Composable
-private fun VerdictTile(title: String, verdict: CoreTrainingLoad.Verdict?, lane: CoreTrainingLoad.Lane, modifier: Modifier) {
-    Column(modifier.background(Forge.colors.inset, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
-           verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        Text(title, style = Forge.type.caption, color = Forge.colors.textSecondary)
-        Text(verdictLabel(verdict), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-             color = Forge.colors.text, maxLines = 1)
-        lane.percent?.let { Text(signedPercent(it), style = Forge.type.captionNumber, color = Forge.colors.textSecondary) }
-    }
-}
-
-// MARK: - Room, maturity, overload
 
 @Composable
 private fun RoomCard(o: CoreTrainingLoad.Output) {
@@ -677,10 +665,6 @@ private fun comparison(value: Double): String = stringResource(when {
 private fun sessionText(l: CoreTrainingLoad.Lane): String =
     if (l.measuredCount <= 0) "—" else stringResource(R.string.forge_tl_au, l.sevenDayTotal.roundToInt())
 
-@Composable
-private fun sessionQuota(l: CoreTrainingLoad.Lane): String? =
-    if (l.possibleCount > 0) stringResource(R.string.forge_tl_sessions_rated, l.measuredCount, l.possibleCount) else null
-
 
 @Composable
 private fun AdaptationMini(lane: TrainingLane, state: String) {
@@ -694,30 +678,6 @@ private fun AdaptationMini(lane: TrainingLane, state: String) {
     }
 }
 
-@Composable
-private fun RecoveryDot(o: CoreTrainingLoad.Output, title: String, key: String) {
-    val read = key in o.readOnLatestNight
-    val flagging = key in o.flaggingOnLatestNight
-    val color = if (!read) Forge.colors.textTertiary else if (flagging) TrainingTint.warning else TrainingTint.positive
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).background(color, CircleShape))
-        Spacer(Modifier.width(4.dp))
-        Text(title, style = Forge.type.caption, color = Forge.colors.textSecondary, maxLines = 1)
-    }
-}
-
-@Composable
-private fun HistoryMini(lane: TrainingLane, bands: List<String?>) {
-    val color = lane.color
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(lane.icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-        bands.forEach { band ->
-            val alpha = when (band) { "below" -> 0.3f; "usual" -> 0.55f; "higher" -> 0.8f; "muchHigher" -> 1f; else -> 0f }
-            Box(Modifier.weight(1f).height(14.dp).background(
-                if (band == null) Forge.colors.inset else color.copy(alpha = alpha), RoundedCornerShape(3.dp)))
-        }
-    }
-}
 
 // MARK: - Development
 
