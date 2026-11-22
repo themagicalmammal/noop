@@ -1,10 +1,5 @@
 package com.noop.ui
 
-import com.noop.analytics.WeeklyMetric
-import com.noop.analytics.WeeklyMetricSummary
-import kotlin.math.abs
-import kotlin.math.roundToInt
-
 // MARK: - Weekly Digest formatting helpers (#208/#463)
 //
 // Pure formatting helpers for the weekly digest display. Kept separate from the UI
@@ -17,23 +12,3 @@ import kotlin.math.roundToInt
  */
 internal fun effortDisplayFactor(scale: EffortScale): Double =
     if (scale == EffortScale.WHOOP) UnitFormatter.EFFORT_SCALE_FACTOR else 1.0
-
-internal fun meanText(s: WeeklyMetricSummary, effortScale: EffortScale): String {
-    if (s.thisWeek.n == 0) return "—"
-    // #463: Effort is STORED 0-100; render it on the user's chosen display scale WITH the denominator
-    // ("4.6 / 21", "21.6 / 100") so the card can't read as a different number than the Trends chart.
-    if (s.metric == WeeklyMetric.EFFORT) {
-        return "${UnitFormatter.effortDisplay(s.thisWeek.mean, effortScale)} / " +
-            UnitFormatter.effortScaleMax(effortScale)
-    }
-    val v = s.thisWeek.mean.roundToInt()
-    return if (s.metric.unit.isEmpty()) "$v" else "$v ${s.metric.unit}"
-}
-
-internal fun deltaText(s: WeeklyMetricSummary): String {
-    if (s.weekOverWeek.current.n == 0 || s.weekOverWeek.previous.n == 0) return "new"
-    val pct = s.weekOverWeek.pctChange
-    // Sub-1% (or unpercentable) moves read "<1%", matching Swift. The old fallback printed the raw
-    // points delta: a bare "0.1", and for Effort a stored 0-100 figure the scale toggle never saw.
-    return if (pct != null && abs(pct) >= 1) "${abs(pct).roundToInt()}%" else "<1%"
-}
