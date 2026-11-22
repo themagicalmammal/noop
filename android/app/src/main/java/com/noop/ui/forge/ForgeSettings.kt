@@ -382,31 +382,6 @@ fun ForgeSettings(viewModel: AppViewModel, onClose: () -> Unit, initialPage: For
     }
 }
 
-@Composable
-private fun Hub(onClose: () -> Unit, onOpen: (ForgeSettingsPage) -> Unit, onAll: () -> Unit) {
-    val context = LocalContext.current
-    // The classic pages under "All settings" write the same background keys; the hub re-reads them on return.
-    LaunchedEffect(Unit) { ForgeBackground.load(context) }
-    SettingsColumn {
-        Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space2), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.l10n_settings_screen_settings_c7f73bb5), style = Forge.type.title1,
-                 color = Forge.sceneInk.text, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.Close, stringResource(R.string.forge_cancel), tint = Forge.sceneInk.text)
-            }
-        }
-        HUB_GROUPS.forEach { (titleRes, pages) ->
-            if (titleRes != 0) SectionHeader(stringResource(titleRes))
-            ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 0.dp) {
-                pages.forEachIndexed { i, p ->
-                    HubRow(p.icon, p.tint(), stringResource(p.titleRes), stringResource(p.subtitleRes)) { onOpen(p) }
-                    if (i < pages.lastIndex) HubDivider()
-                }
-            }
-        }
-
-    }
-}
 
 /**
  * The new design's Settings, as iOS `ForgeSettingsView` opens them from the profile photo: the profile first, the one
