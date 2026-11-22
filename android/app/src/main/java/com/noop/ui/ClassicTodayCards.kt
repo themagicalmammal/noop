@@ -1121,27 +1121,6 @@ private fun sleepSourceSubtitle(card: DashboardCard, day: DailyMetric?): String?
     return uiString(R.string.today_sleep_source_last_night, source)
 }
 
-/** "d MMM · HH:mm–HH:mm" (#157); start-only when the end isn't after the start (zero/unknown span). */
-private fun workoutCaption(row: WorkoutRow): String {
-    val date = workoutDateFmt.format(Instant.ofEpochSecond(row.startTs))
-    val start = workoutTimeFmt.format(Instant.ofEpochSecond(row.startTs))
-    return if (row.endTs > row.startTs) {
-        "$date · $start - ${workoutTimeFmt.format(Instant.ofEpochSecond(row.endTs))}"
-    } else {
-        "$date · $start"
-    }
-}
-
-private fun workoutDuration(row: WorkoutRow): String {
-    val seconds = row.durationS ?: (row.endTs - row.startTs).coerceAtLeast(0L).toDouble()
-    if (seconds <= 0.0) return NO_DATA
-    val totalMinutes = (seconds / 60.0).roundToInt()
-    return if (totalMinutes >= 60) {
-        "${totalMinutes / 60}h ${totalMinutes % 60}m"
-    } else {
-        "${totalMinutes}m"
-    }
-}
 
 // The Vitality ring purple (#9b7bff) — no exact Palette token in this theme, so a fixed brand literal
 // matching the iOS liquid Today's `liquidPurple` (Color(.sRGB, red:0x9b, green:0x7b, blue:0xff)). Used by

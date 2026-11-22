@@ -136,10 +136,6 @@ private fun loadJournalList(context: Context, key: String): List<String> =
         .getString(key, "") ?: "")
         .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 
-private fun saveJournalList(context: Context, key: String, questions: List<String>) {
-    context.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
-        .edit().putString(key, questions.joinToString("\n")).apply()
-}
 
 internal fun loadCustomJournalQuestions(context: Context): List<String> =
     loadJournalList(context, JOURNAL_CUSTOM_KEY)
