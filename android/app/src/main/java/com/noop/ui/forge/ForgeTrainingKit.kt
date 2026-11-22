@@ -227,9 +227,6 @@ fun shortDate(day: String): String = runCatching {
     LocalDate.parse(day).format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
 }.getOrDefault(day)
 
-fun mediumDate(day: String): String = runCatching {
-    LocalDate.parse(day).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
-}.getOrDefault(day)
 
 // MARK: - Badges and surfaces
 
