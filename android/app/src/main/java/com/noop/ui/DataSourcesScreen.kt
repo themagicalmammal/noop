@@ -780,13 +780,14 @@ fun DataSourcesScreen(vm: AppViewModel) {
         // --- Xiaomi Mi Band (Mi Fitness on-device DB) — #35 ---
         item {
         SourceCard(
-            title = uiString(R.string.l10n_data_sources_screen_xiaomi_mi_band_edeab3bc),
+            title = "Xiaomi Smart Band (Mi Band)",
             icon = Icons.Filled.Watch,
-            tint = Palette.metricPurple,
-            subtitle = "Import a Mi Band / Smart Band 8, 9 or 10's full history (steps, heart rate, " +
-                "resting HR, sleep stages, SpO₂, stress and sleep score) straight from the Mi Fitness " +
-                "app's on-device database. Fully offline; no Xiaomi account or Bluetooth. Export the Mi " +
-                "Fitness folder (or its .db / a .zip of it) from your phone and choose it here.",
+            tint = Palette.metricAmber,
+            subtitle = "Import your Mi Band history (steps, heart rate, resting HR, sleep stages, " +
+                "SpO₂, stress and sleep score) straight from the Mi Fitness app. On your Android: " +
+                "open the Mi Fitness folder in a file manager, copy or compress it, then choose " +
+                "the file here. Fully offline; no Xiaomi account or Bluetooth needed. " +
+                "Smart Band 8/9/10.",
         ) {
             val hasXiaomi = (xiaomiDays ?: 0) > 0
             StatePill(
@@ -799,7 +800,7 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 secondary = if (xiaomiDays == null) "Counting…" else "Mi Band / Smart Band 8 · 9 · 10",
             )
             BackupButton(
-                label = uiString(R.string.l10n_data_sources_screen_import_mi_band_export_e587801c),
+                label = "Choose Mi Fitness export…",
                 icon = Icons.Filled.FileUpload,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
