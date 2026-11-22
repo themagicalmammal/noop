@@ -313,7 +313,7 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
             TrainingSectionHead(stringResource(R.string.forge_tr_recent), stringResource(R.string.forge_tr_all_link)) {
                 page = TrainingPage.Workouts
             }
-            TrainingRecentList(workouts) { recentOpen = it }
+            TrainingRecentList(workouts, viewModel, onEdit = { _, _ -> }, onOpen = { recentOpen = it })
         }
 
         // The new design's Key metrics after the recent sessions, as iOS orders them.

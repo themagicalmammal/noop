@@ -162,6 +162,10 @@ fun ForgeRoot(viewModel: AppViewModel) {
                             ForgeTab.Health -> ForgeHealthTab(padding, width, viewModel)
                             ForgeTab.Training -> ForgeTrainingScreen(padding, viewModel)
                             ForgeTab.Sleep -> ForgeSleepScreen(padding, width, viewModel)
+                            ForgeTab.Nutrition -> {
+                                val sel = LocalForgeTabSelect.current
+                                ForgeFoodPage(onBack = { sel?.invoke(ForgeTab.Today) })
+                            }
                             ForgeTab.More -> ForgeMoreScreen(padding, viewModel)
                             ForgeTab.Coach -> {
                                 val select = LocalForgeTabSelect.current
