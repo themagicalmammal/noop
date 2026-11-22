@@ -400,7 +400,7 @@ internal fun ForgeDivider(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .background(colors.divider.copy(alpha = 0.6f))
+                .background(colors.divider.copy(alpha = 0.4f))
         )
         Spacer(Modifier.width(endPadding))
     }
