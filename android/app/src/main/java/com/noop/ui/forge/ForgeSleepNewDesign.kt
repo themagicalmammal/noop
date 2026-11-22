@@ -720,7 +720,7 @@ internal fun SleepAlarms(viewModel: AppViewModel, onOpen: () -> Unit) {
         ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
             AlarmRow(Icons.Rounded.Alarm, stringResource(R.string.forge_sl_smart_alarm),
                      stringResource(R.string.forge_sl_smart_alarm_sub, wake.format(clock)), onOpen)
-            ForgeDivider(startPadding = 56.dp)
+            ForgeDivider(startPadding = 56.dp, endPadding = ForgeMetrics.space4)
             AlarmRow(Icons.Rounded.Bedtime, stringResource(R.string.forge_sl_bedtime), reminder, onOpen)
         }
     }

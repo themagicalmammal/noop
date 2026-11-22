@@ -214,7 +214,7 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, onOpen: (WorkoutRow)
     val distanceSystem = com.noop.ui.UnitPrefs.distanceSystem(androidx.compose.ui.platform.LocalContext.current)
     ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
         rows.forEachIndexed { i, row ->
-            if (i > 0) ForgeDivider(startPadding = 64.dp)
+            if (i > 0) ForgeDivider(startPadding = 64.dp, endPadding = ForgeMetrics.space4)
             val start = java.time.Instant.ofEpochSecond(row.startTs).atZone(zone)
             val minutes = ((row.durationS ?: (row.endTs - row.startTs).coerceAtLeast(0).toDouble()) / 60).toInt()
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 12.dp)
