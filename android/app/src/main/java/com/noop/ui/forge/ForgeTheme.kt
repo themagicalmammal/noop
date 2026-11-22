@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -382,14 +383,26 @@ fun ForgeTheme(dark: Boolean = forgeDark(), content: @Composable () -> Unit) {
 internal fun ForgeDivider(
     modifier: Modifier = Modifier,
     startPadding: Dp = 0.dp,
+    endPadding: Dp = 0.dp,
     topSpacing: Dp = 0.dp,
     bottomSpacing: Dp = 0.dp,
 ) {
     val colors = Forge.colors
     if (topSpacing > 0.dp) Spacer(Modifier.height(topSpacing))
-    Row(Modifier.fillMaxWidth().then(modifier)) {
-        if (startPadding > 0.dp) Spacer(Modifier.width(startPadding))
-        Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(modifier)
+            .height(ForgeMetrics.hairline)
+    ) {
+        Spacer(Modifier.width(startPadding))
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .background(colors.divider)
+        )
+        Spacer(Modifier.width(endPadding))
     }
     if (bottomSpacing > 0.dp) Spacer(Modifier.height(bottomSpacing))
 }
