@@ -23,9 +23,4 @@ internal object CoachRatings {
         prefs.edit().putString(KEY, lines.takeLast(300).joinToString("\n")).apply()
     }
 
-    /** Count of thumbs down for the given origin, for the "less often?" prompt. */
-    fun downCount(context: android.content.Context, origin: String): Int {
-        val raw = NoopPrefs.of(context).getString(KEY, "") ?: ""
-        return raw.split("\n").count { it.endsWith(":$origin:-1") }
-    }
 }
