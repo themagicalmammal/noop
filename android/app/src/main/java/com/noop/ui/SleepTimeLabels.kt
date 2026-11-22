@@ -78,13 +78,6 @@ internal fun clockLabelFor(onsetTs: Long, wakeTs: Long, is24h: Boolean): String 
 internal fun localDayString(ts: Long): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ts * 1000L))
 
-/**
- * Unix seconds → a local wall-clock time, in the reader's chosen clock (#1821). [is24h] comes from
- * `ClockPrefs.uses24Hour(context)` at the call site, keeping this pure and unit-testable - the same
- * shape [axisEdgeLabel] already used.
- */
-internal fun clockTimeLabel(ts: Long, is24h: Boolean): String =
-    SimpleDateFormat(ClockFormat.hourMinutePattern(is24h), Locale.US).format(Date(ts * 1000L))
 
 /**
  * Hypnogram-axis EDGE label (onset / wake) at minute precision, honouring the device 12/24h setting:
