@@ -26,9 +26,6 @@ object ForgeTokens {
         val systemTeal = ForgeColor(light = 0xFF30B0C7, dark = 0xFF40C8E0)
         val systemYellow = ForgeColor(light = 0xFFFFCC00, dark = 0xFFFFD60A)
     }
-    object MuscleLoadMap {
-        const val aspect: Float = 0.5f
-    }
     object NoopButtonMetrics {
         const val cornerRadius: Float = 14f
         const val hPadding: Float = 18f
