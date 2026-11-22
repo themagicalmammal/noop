@@ -662,20 +662,6 @@ private fun RoutineCard(routine: CoreTraining.Routine, onStart: () -> Unit, onEd
     }
 }
 
-@Composable
-private fun SessionRow(session: CoreTraining.Session, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(session.title, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Forge.colors.text,
-                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(R.string.forge_th_session_line, session.exerciseCount, session.workingSets),
-                 style = Forge.type.caption, color = Forge.colors.textTertiary)
-        }
-        Text(longDate(session.startTs), style = Forge.type.caption, color = Forge.colors.textTertiary)
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary,
-             modifier = Modifier.size(16.dp))
-    }
-}
 
 private fun longDate(ts: Long): String = Instant.ofEpochSecond(ts).atZone(ZoneId.systemDefault())
     .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.getDefault()))
