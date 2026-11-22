@@ -2423,13 +2423,21 @@ private fun workoutFieldColors() = OutlinedTextFieldDefaults.colors(
 // MARK: - Dividers
 
 @Composable
-private fun CardDivider() {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
+private fun CardDivider(startPadding: Dp = 16.dp, endPadding: Dp = 0.dp) {
+    Row(Modifier.fillMaxWidth().height(1.dp)) {
+        Spacer(Modifier.width(startPadding))
+        Box(Modifier.weight(1f).fillMaxHeight().background(Palette.hairline))
+        Spacer(Modifier.width(endPadding))
+    }
 }
 
 @Composable
-private fun FullDivider(alpha: Float = 1f) {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline.copy(alpha = alpha)))
+private fun FullDivider(alpha: Float = 1f, startPadding: Dp = 64.dp, endPadding: Dp = 0.dp) {
+    Row(Modifier.fillMaxWidth().height(1.dp)) {
+        Spacer(Modifier.width(startPadding))
+        Box(Modifier.weight(1f).fillMaxHeight().background(Palette.hairline.copy(alpha = alpha)))
+        Spacer(Modifier.width(endPadding))
+    }
 }
 
 // MARK: - Range model
