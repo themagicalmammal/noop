@@ -219,7 +219,9 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
             save(list)
         }
         placed.chunked(columns).forEachIndexed { rowIndex, row ->
-            Row(Modifier.fillMaxWidth().zIndex(if (carried in row) 1f else 0f), horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
+            Row(Modifier.fillMaxWidth().zIndex(if (carried in row) 1f else 0f)
+                    .padding(top = if (rowIndex > 0) ForgeMetrics.space2 else 0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
                 row.forEachIndexed { col, key ->
                     val index = rowIndex * columns + col
                     androidx.compose.runtime.key(key) {
