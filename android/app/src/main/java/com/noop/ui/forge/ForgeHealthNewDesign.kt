@@ -177,7 +177,7 @@ internal fun HealthFocusGrid(onOpen: (FocusArea) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
                 pair.forEach { area ->
                     val tint = area.tint()
-                    ForgeCard(Modifier.weight(1f).heightIn(min = 128.dp).clickable(role = Role.Button) { onOpen(area) }) {
+                    ForgeCard(Modifier.weight(1f).heightIn(min = 100.dp).clickable(role = Role.Button) { onOpen(area) }, contentPadding = 12.dp) {
                         Column(Modifier.fillMaxWidth()) {
                             FocusGradientIcon(area, 36.dp)
                             Spacer(Modifier.height(8.dp))
