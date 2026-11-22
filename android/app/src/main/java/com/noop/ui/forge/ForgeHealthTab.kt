@@ -218,9 +218,9 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
             carryOffset -= (to.topLeft - from.topLeft)
             save(list)
         }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
         placed.chunked(columns).forEachIndexed { rowIndex, row ->
-            Row(Modifier.fillMaxWidth().zIndex(if (carried in row) 1f else 0f)
-                    .padding(top = if (rowIndex > 0) ForgeMetrics.space2 else 0.dp),
+            Row(Modifier.fillMaxWidth().zIndex(if (carried in row) 1f else 0f),
                     horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
                 row.forEachIndexed { col, key ->
                     val index = rowIndex * columns + col
@@ -266,6 +266,7 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
                 Spacer(Modifier.size(6.dp))
                 Text(stringResource(R.string.forge_hv_add), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = colors.accent)
             }
+        }
         }
         tilePick?.let { replacing ->
             VitalTilePicker(replacing.ifEmpty { null }, placed, vitals, onPick = { picked ->
