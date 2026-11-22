@@ -358,7 +358,8 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
             }
             Spacer(Modifier.width(ForgeMetrics.space2))
             Text(stringResource(area.titleRes), style = Forge.type.title1, color = Forge.sceneInk.text,
-                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            FocusGradientIcon(area, 28.dp)
         }
         data class FocusTile(val key: String?, val label: String, val value: String, val unit: String, val values: List<Double>)
         val tiles = series.map { (m, v) -> FocusTile(m.key, stringResource(m.titleRes), focusValue(v.last(), m), focusUnit(m), v.takeLast(30)) } +
@@ -397,7 +398,7 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
                 }
             }
         }
-        Spacer(Modifier.height(ForgeMetrics.space6))
+        Spacer(Modifier.height(ForgeMetrics.space3))
     }
 }
 
