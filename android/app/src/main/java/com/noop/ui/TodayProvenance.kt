@@ -85,15 +85,6 @@ internal fun vo2MaxAttributionLabelRes(estimator: Vo2MaxEstimator?): Int = when 
     null -> R.string.vo2max_method_unknown
 }
 
-/** Today uses the audience-facing sensor name for Apple Health scores, matching the Swift Today lane. */
-internal fun todayProvenanceChipLabel(
-    rawSource: String,
-    deviceId: String = WhoopRepository.WHOOP_SOURCE,
-): DisplayText = if (rawSource == WhoopRepository.APPLE_HEALTH_SOURCE) {
-    DisplayText.Resource(R.string.today_source_apple_watch)
-} else {
-    provenanceDisplayLabel(rawSource, deviceId)
-}
 
 /** The sensor/import provider whose inputs produced a Today score. */
 internal data class ScoreInputProvider(val sourceId: String, val brand: String? = null)
