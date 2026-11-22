@@ -108,6 +108,7 @@ import java.io.BufferedOutputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -1272,10 +1273,10 @@ class WhoopBleClient(
          */
         private const val REALTIME_HR_STALL_MS = 300_000L
 
-        /** A CCCD write can transiently return BUSY if the stack slot hasn't freed yet; retry the same
-         *  subscribe a few times (short backoff) before giving up, rather than dropping the stream. */
-        private const val CCCD_RETRY_DELAY_MS = 60L
-        private const val MAX_CCCD_RETRIES = 8
+        // A CCCD write can transiently return BUSY if the stack slot hasn't freed yet, so the same
+        // subscribe is retried a few times before it is given up rather than dropping the stream. The
+        // budget and the escalating delay live in [CccdDrainPolicy], per characteristic and unit-tested:
+        // as two constants here they were spent by all four puffin characteristics between them.
 
         /** A command write can transiently return BUSY on a stricter stack (notably Android 13+, and
          *  worst on Android 16) when the previous write hasn't physically completed. Retry the SAME
@@ -3969,10 +3970,56 @@ class WhoopBleClient(
     // from stalling on a stale flag (which would leave a notify channel un-enabled → no live data).
     @Volatile private var cccdInFlight = false
     /** Bounded retries for a transiently-BUSY CCCD write, so a single rejected subscribe doesn't
-     *  permanently kill a stream (HR/battery/events). Reset per connection in [reset]. @Volatile: like
-     *  [cccdInFlight], it's reset on the binder thread in onDescriptorWrite but incremented/read on main
-     *  in drainCccdQueue - a stale budget could make a subscribe give up early. */
-    @Volatile private var cccdRetries = 0
+     *  permanently kill a stream (HR/battery/events). Reset per connection in [reset].
+     *
+     *  Keyed PER CHARACTERISTIC since 2026-11-22 ([CccdDrainPolicy]). One shared counter, cleared only on
+     *  a confirmed subscribe, meant a run of failures spent a single budget between all four puffin
+     *  characteristics: on the 18:45 link of the tester log the four of them burned eight attempts in
+     *  under half a second and every one was dropped. Concurrent because the entry is cleared from the
+     *  GATT binder thread in onDescriptorWrite and read on the main looper in drainCccdQueue. */
+    private val cccdRetriesByChar = ConcurrentHashMap<UUID, Int>()
+    /** Puffin notify characteristics CONFIRMED on this link, filled in onDescriptorWrite and cleared in
+     *  [reset]. The offload arrives on those channels, so this is what [CccdDrainPolicy.handshakeMayComplete]
+     *  reads before the handshake tail runs, and what keeps an empty offload on an incompletely subscribed
+     *  link out of the empty-offload streak.
+     *
+     *  A SET of characteristics and not a count of confirmations, which is what it was first written as:
+     *  the keep-alive's recovery re-queues all four, so two channels confirming a second time would have
+     *  reached four and declared the subscriptions complete while two had never worked once — the exact
+     *  wrong readout this field exists to prevent. */
+    private val confirmedNotifyChars = java.util.Collections.newSetFromMap(ConcurrentHashMap<UUID, Boolean>())
+    /** Recoveries the keep-alive has already spent on a handshake that never finished, on this link.
+     *  Bounded by [CccdDrainPolicy.recovery] so a strap that cannot subscribe is not bounced forever. */
+    private var handshakeRecoveryAttempts = 0
+    /** The characteristic whose descriptor write holds the GATT slot right now, so the timeout below can
+     *  re-queue exactly that one. Written and read on the main looper. */
+    private var cccdInFlightChar: BluetoothGattCharacteristic? = null
+    /** Which descriptor write the armed timeout belongs to. onDescriptorWrite fires on the GATT binder
+     *  thread while the timeout runs on the main looper, so the two can cross: without this the runnable
+     *  could log "accepted but never completed" about a subscribe that had just succeeded, and re-queue
+     *  it. A diagnostic may only assert what it can attribute. Both the arming and the completion move
+     *  the sequence, so a runnable that started before either one stands down. */
+    private val cccdInFlightSeq = AtomicInteger(0)
+    /** The sequence the currently armed timeout was armed for. */
+    @Volatile private var cccdTimeoutSeq = -1
+    /** #2026-11-22: takes the GATT slot back from a descriptor write that was ACCEPTED and never
+     *  completed. Without it `cccdInFlight` latched for the whole link (the 21:24 link: no failure line,
+     *  no further subscribe, no offload for 36 146 s). Cancelled in onDescriptorWrite and in [reset]. */
+    private val cccdTimeoutRunnable = Runnable {
+        val ch = cccdInFlightChar
+        val armedFor = cccdTimeoutSeq
+        if (!cccdInFlight || ch == null || armedFor != cccdInFlightSeq.get()) return@Runnable
+        log(CccdDrainPolicy.writeTimedOutLine(ch.uuid.toString()))
+        cccdInFlight = false
+        cccdInFlightChar = null
+        val attempts = cccdRetriesByChar.getOrDefault(ch.uuid, 0)
+        if (CccdDrainPolicy.mayRetry(attempts)) {
+            cccdRetriesByChar[ch.uuid] = attempts + 1
+            cccdQueue.add(ch)
+        }
+        gatt?.let { drainCccdQueue(it) }
+        drainWriteQueue()
+    }
     /** The BUSY-retry kick for [drainCccdQueue], a NAMED runnable so teardown can cancel a pending
      *  subscribe-retry that would otherwise re-enter a dead descriptor write (#314). It re-drains using
      *  the CURRENT [gatt]; if the link is already torn down ([gatt] is null) the drain is a no-op. */
@@ -8261,13 +8308,34 @@ class WhoopBleClient(
                 descriptor.characteristic?.uuid?.let { u ->
                     if (unbondedProbeSubscribing && u in WHOOP5_NOTIFY_CHARS) unbondedProbeSubscribed++
                 }
-                // A subscribe landed — replenish the shared BUSY-retry budget so a transient stall on
-                // one characteristic can't starve the others' retries (the counter is global).
-                cccdRetries = 0
+                // A subscribe landed — clear THIS characteristic's BUSY-retry budget. Per characteristic
+                // since 2026-11-22: the counter used to be global, so clearing it here replenished the
+                // budget for the others too and a run of failures across the four puffin chars spent one
+                // budget between them.
+                descriptor.characteristic?.uuid?.let { cccdRetriesByChar.remove(it) }
+                // Count the puffin channels the offload can actually arrive on. Read by
+                // [CccdDrainPolicy.handshakeMayComplete] before the handshake tail, and by the
+                // empty-offload streak, which must not blame a firmware for our own failed subscribe.
+                descriptor.characteristic?.uuid?.let {
+                    if (it in WHOOP5_NOTIFY_CHARS) confirmedNotifyChars.add(it)
+                }
             }
-            // This CCCD write is done; enable the next characteristic's notifications.
+            // This CCCD write is done. Release the slot HERE, on the binder thread, which is what
+            // `cccdInFlight` is @Volatile for, and cancel the timeout that would otherwise re-queue a
+            // characteristic that has just succeeded. Then enable the next characteristic's
+            // notifications, and start the command queue too: it waits on `cccdInFlight`, so without
+            // this a frame deferred past the subscribes would sit in the queue until the next send.
+            handler.removeCallbacks(cccdTimeoutRunnable)
             cccdInFlight = false
+            cccdInFlightChar = null
+            // Retire this write's sequence, so a timeout runnable that is already executing on the main
+            // looper finds its own write gone rather than timing out a subscribe that just landed.
+            // ATOMIC, not `+= 1` on a @Volatile var: this runs on the GATT binder thread while the arming
+            // below runs on the main looper, and a lost increment would leave the value unchanged —
+            // exactly the state the runnable reads as "my write is still the current one".
+            cccdInFlightSeq.incrementAndGet()
             drainCccdQueue(g)
+            drainWriteQueue()
         }
 
         // Android 13+ delivers the value as a parameter; older APIs read it off the characteristic.
@@ -9730,6 +9798,62 @@ class WhoopBleClient(
         val s = _state.value
         if (!s.connected || !s.bonded) return   // disconnected: stop the cadence (restarts on reconnect)
 
+        // A 5/MG that acked its CLIENT_HELLO and never finished the subscribe drain never reaches the
+        // handshake tail, so it never requests an offload — five links in the 2026-11-22 tester log, one
+        // of them for 36 146 s, and the wearer's night arrived only after he disconnected the strap by
+        // hand. Nothing caught it: the stall fuse below watches INBOUND data and live HR over 0x2A37
+        // keeps flowing on exactly such a link (#580/#1414). This is the one cadence that is already
+        // running there — `bonded` is set by the hello ack itself, and an unfinished handshake means no
+        // offload, so `backfilling` is false and the tick is not standing aside.
+        if (connectedFamily == DeviceFamily.WHOOP5 && didBond && !connectHandshakeDone && !backfilling) {
+            when (CccdDrainPolicy.recovery(handshakeRecoveryAttempts)) {
+                CccdDrainPolicy.Recovery.REDRAIN -> {
+                    handshakeRecoveryAttempts++
+                    log("WHOOP 5/MG: the connect handshake has not completed and no offload has been " +
+                            "requested (${confirmedNotifyChars.size} of ${WHOOP5_NOTIFY_CHARS.size} notify " +
+                            "channels confirmed) — re-subscribing the notify channels")
+                    // The PUFFIN chars specifically. `enableLiveNotifications` re-arms 0x2A37 and the
+                    // battery characteristic only, which on this link are the two that already worked.
+                    // Their retry budgets are cleared with them, or a characteristic that spent its
+                    // eight attempts could not be tried again.
+                    gatt?.let { g ->
+                        g.getService(WHOOP5_SERVICE)?.let { svc ->
+                            for (u in WHOOP5_NOTIFY_CHARS) svc.getCharacteristic(u)?.let { ch ->
+                                cccdRetriesByChar.remove(ch.uuid)
+                                cccdQueue.add(ch)
+                            }
+                        }
+                        drainCccdQueue(g)
+                    }
+                }
+                CccdDrainPolicy.Recovery.BOUNCE -> {
+                    handshakeRecoveryAttempts++
+                    log("WHOOP 5/MG: the connect handshake is still unfinished after a re-subscribe " +
+                            "(${confirmedNotifyChars.size} of ${WHOOP5_NOTIFY_CHARS.size} notify channels " +
+                            "confirmed) — bouncing the link to rebuild it")
+                    noteLocalTeardown("handshakeNeverCompleted")
+                    intentionalDisconnect = false   // let the auto-reconnect fire
+                    try {
+                        gatt?.disconnect()
+                    } catch (t: Throwable) {
+                        log("handshake bounce: gatt.disconnect() threw ${t.javaClass.simpleName}; tearing down")
+                        teardownAfterGattFailure()
+                    }
+                    return
+                }
+                CccdDrainPolicy.Recovery.GIVE_UP -> {
+                    // Said once, on the transition, then silence: a strap that cannot subscribe must not
+                    // be bounced every thirty seconds, and a line every tick would bury the two above.
+                    if (handshakeRecoveryAttempts == 2) {
+                        handshakeRecoveryAttempts++
+                        log("WHOOP 5/MG: the connect handshake did not complete after a re-subscribe and a " +
+                                "link bounce — leaving the link alone. Live HR may still stream; history " +
+                                "will not offload until the next connect.")
+                    }
+                }
+            }
+        }
+
         val silentMs = System.currentTimeMillis() - lastDataAtMs
         // Everything below is the LIVE-path keep-alive. During a historical offload the strap owns the
         // link and has its own 60s idle watchdog (backfillTimeoutRunnable), so we stay completely out
@@ -10789,7 +10913,12 @@ class WhoopBleClient(
             handler.post { drainWriteQueue() }
             return
         }
-        if (writeInFlight) return
+        // The shared GATT slot: a command write must not start while a descriptor write is in flight.
+        // This is the half that wedged a link in the field (see drainCccdQueue for why the other
+        // direction is deliberately NOT gated). onDescriptorWrite drives this queue again, and the
+        // descriptor write has a timeout of its own, so a frame that waits here is deferred past the
+        // subscribe, never dropped and never held for the life of the link.
+        if (writeInFlight || cccdInFlight) return
         gatt ?: return
         val ops = gattOps ?: return
         val ch = cmdCharacteristic ?: return
@@ -11270,6 +11399,21 @@ class WhoopBleClient(
             handler.post { drainCccdQueue(g) }
             return
         }
+        // Deliberately NOT gated on `writeInFlight`, while [drainWriteQueue] IS gated on `cccdInFlight`.
+        // The shared GATT slot runs one operation at a time, so the symmetric gate looks like the honest
+        // version of this, and it is the one that must not be written: `writeInFlight` has no timeout. A
+        // with-response write whose callback never arrives holds it for the rest of the link — which is
+        // precisely what an unacked CLIENT_HELLO does (#1095, where the bond watchdog bounces the link
+        // instead), and queue writes have no completion timeout either. Gating the subscribes on it would
+        // propagate that latch to the 0x2A37 stream, so a strap that connects but never acks the hello
+        // would lose the live HR the "Live HR, not fully paired" state (#1635) exists to keep.
+        //
+        // Subscribes therefore keep going out beside a pending command write, where a BUSY refusal is
+        // retried per characteristic ([CccdDrainPolicy]). The direction that is gated is the one the
+        // field log shows wedging a link: the hello-ack callback queued these four subscribes, drained,
+        // and then fired DISABLE_ALARM and TOGGLE_REALTIME_HR in the same callback — the 21:24 link of
+        // the 2026-11-22 tester log, with `ERROR_GATT_WRITE_REQUEST_BUSY(201)`, not one `Subscribed
+        // fd4b…`, and no offload for 36 146 s.
         if (cccdInFlight) return
         val ch = cccdQueue.poll()
         if (ch == null) {
@@ -11292,6 +11436,15 @@ class WhoopBleClient(
             // on connect (runConnectHandshake). connectHandshakeDone gates beginBackfill and makes this
             // once-per-connection (keep-alive resubscribes also land here). (#78 fork, hardware-proven)
             if (connectedFamily == DeviceFamily.WHOOP5 && didBond && !connectHandshakeDone) {
+                // The offload arrives on the puffin notify chars, so with NONE of them confirmed this
+                // tail would clock the strap and request history that has nowhere to land — the 18:45
+                // link of the 2026-11-22 tester log, where all four subscribes gave up and the handshake
+                // was declared done regardless. The keep-alive recovers it ([CccdDrainPolicy.recovery]);
+                // claiming "done" here is what stopped anything from trying.
+                if (!CccdDrainPolicy.handshakeMayComplete(confirmedNotifyChars.size)) {
+                    log(CccdDrainPolicy.noConfirmedChannelsLine(WHOOP5_NOTIFY_CHARS.size))
+                    return
+                }
                 connectHandshakeDone = true
                 _state.update { it.copy(historyReady = true) }
                 noteRebootReconnectIfNeeded()
@@ -11324,6 +11477,14 @@ class WhoopBleClient(
         }
         val ops = gattOps ?: return
         cccdInFlight = true
+        cccdInFlightChar = ch
+        val seq = cccdInFlightSeq.incrementAndGet()
+        // Take the slot back if the write is accepted and never answered (the 21:24 link). Armed for
+        // THIS write's sequence, so a timeout that crosses a completion on the binder thread stands down
+        // instead of blaming the next subscribe.
+        handler.removeCallbacks(cccdTimeoutRunnable)
+        cccdTimeoutSeq = seq
+        handler.postDelayed(cccdTimeoutRunnable, CccdDrainPolicy.WRITE_TIMEOUT_MS)
 
         // Tell the local stack to surface notifications, then write the CCCD so the remote starts
         // sending them. CoreBluetooth's setNotifyValue(true) does both implicitly. Both are routed
@@ -11335,8 +11496,9 @@ class WhoopBleClient(
         val cccd = ch.getDescriptor(CCCD)
         if (cccd == null) {
             log("No CCCD on ${ch.uuid}; skipping")
-            cccdInFlight = false
+            releaseCccdSlot()
             drainCccdQueue(g)
+            drainWriteQueue()
             return
         }
         val enableValue = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
@@ -11344,21 +11506,34 @@ class WhoopBleClient(
             ops.writeDescriptorCompat(cccd, enableValue)
         }
         if (!ok) {
-            cccdInFlight = false
+            releaseCccdSlot()
             if (gatt == null) return   // safeGatt tore down — don't schedule a retry against a dead link
-            if (cccdRetries < MAX_CCCD_RETRIES) {
+            val attempts = cccdRetriesByChar.getOrDefault(ch.uuid, 0)
+            if (CccdDrainPolicy.mayRetry(attempts)) {
                 // Transient BUSY (the stack slot hasn't freed): re-queue this subscribe and retry
                 // shortly. Order among the notify chars doesn't matter, so re-add at the tail. NAMED
-                // runnable so teardown can cancel a pending retry (#314).
-                cccdRetries++
-                log("writeDescriptor busy for ${ch.uuid}; retry $cccdRetries/$MAX_CCCD_RETRIES")
+                // runnable so teardown can cancel a pending retry (#314). The budget and the escalating
+                // delay are PER CHARACTERISTIC ([CccdDrainPolicy]) — shared, four of them spent eight
+                // attempts between them in under half a second and all four were dropped.
+                val next = attempts + 1
+                cccdRetriesByChar[ch.uuid] = next
+                log("writeDescriptor busy for ${ch.uuid}; retry $next/${CccdDrainPolicy.MAX_RETRIES_PER_CHARACTERISTIC}")
                 cccdQueue.add(ch)
-                handler.postDelayed(drainCccdRetryRunnable, CCCD_RETRY_DELAY_MS)
+                handler.postDelayed(drainCccdRetryRunnable, CccdDrainPolicy.retryDelayMs(next))
             } else {
-                log("writeDescriptor rejected for ${ch.uuid} (gave up after $MAX_CCCD_RETRIES retries)")
+                log("writeDescriptor rejected for ${ch.uuid} " +
+                        "(gave up after ${CccdDrainPolicy.MAX_RETRIES_PER_CHARACTERISTIC} retries)")
                 drainCccdQueue(g)
             }
+            drainWriteQueue()
         }
+    }
+
+    /** Free the shared GATT slot a descriptor write holds, and cancel its timeout. Main looper only. */
+    private fun releaseCccdSlot() {
+        handler.removeCallbacks(cccdTimeoutRunnable)
+        cccdInFlight = false
+        cccdInFlightChar = null
     }
 
     // ====================================================================================
@@ -12023,7 +12198,20 @@ class WhoopBleClient(
         val bankedThisOffload = offloadFramesThisSession > 0 ||
             backfiller.sessionRowsPersisted > 0 || _state.value.deepPacketsThisSession > 0
         var whoop5HistoryExperimental = _state.value.historySyncExperimental
-        if (reason == "timeout" && isWhoop5) {
+        // An empty offload is only evidence about the strap when every notify channel it would have
+        // arrived on was actually subscribed. Below that, the emptiness is as likely ours: the streak
+        // would latch "history sync is experimental on 5.0" and widen the stall fuse to ten minutes on
+        // the strength of our own failed descriptor write ([CccdDrainPolicy.countsTowardEmptyStreak]).
+        val subscriptionsComplete = CccdDrainPolicy.countsTowardEmptyStreak(
+            confirmedNotifyChars = confirmedNotifyChars.size,
+            totalNotifyChars = WHOOP5_NOTIFY_CHARS.size,
+        )
+        if (reason == "timeout" && isWhoop5 && !bankedThisOffload && !subscriptionsComplete) {
+            log(CccdDrainPolicy.emptyOffloadNotChargedLine(
+                confirmedNotifyChars = confirmedNotifyChars.size,
+                totalNotifyChars = WHOOP5_NOTIFY_CHARS.size,
+            ))
+        } else if (reason == "timeout" && isWhoop5) {
             val crossed = whoop5EmptyOffload.recordOffload(bankedRecords = bankedThisOffload)
             whoop5HistoryExperimental = whoop5EmptyOffload.historyEmpty
             if (crossed) {
@@ -12405,6 +12593,7 @@ class WhoopBleClient(
         // retry can't re-enter drainWriteQueue/drainCccdQueue against the dead binder.
         handler.removeCallbacks(drainWriteRetryRunnable)
         handler.removeCallbacks(drainCccdRetryRunnable)
+        handler.removeCallbacks(cccdTimeoutRunnable)
         intentionalDisconnect = true   // don't auto-rescan against a dead/off radio
         // reset() (inside handleDisconnect) clears writeInFlight + the write/cccd queues + pendingRetry
         // and cancels the keep-alive/backfill timers; handleDisconnect publishes connected=false and
@@ -12982,8 +13171,15 @@ class WhoopBleClient(
         handler.removeCallbacks(drainWriteRetryRunnable)
         handler.removeCallbacks(drainCccdRetryRunnable)
         resubscribedSinceData = false
+        handler.removeCallbacks(cccdTimeoutRunnable)
         cccdInFlight = false
-        cccdRetries = 0
+        cccdInFlightChar = null
+        cccdRetriesByChar.clear()
+        // Per LINK, all three: a confirmed channel, a spent retry budget and a recovery attempt all
+        // describe the link that just ended, and carrying any of them into the next one would make the
+        // handshake gate or the empty-offload streak reason about a connection that is gone.
+        confirmedNotifyChars.clear()
+        handshakeRecoveryAttempts = 0
         sessionStarted = false
         rawDumpedRespCmds.clear()   // #900: re-arm the per-command raw-frame dump for the next connection
         serviceDiscoveryRunnable?.let { handler.removeCallbacks(it) }
@@ -13293,6 +13489,16 @@ class WhoopBleClient(
      * the general [log] stays private. Callers must pass a serial PREFIX, never a full serial.
      */
     fun logIdentity(line: String) = log(line)
+
+    /**
+     * One line per "fetch now" pull, always on, into the same strap log: which sources were connected,
+     * which were asked, what came back, and the reason any of them declined.
+     *
+     * The iPhone writes the same lines (`ForgeConnectedRefresh`), and for the same reason: the first
+     * report of this gesture said three sources had failed, and without the reasons that cost an evening
+     * of theories. A pull is a handful of taps a day, so the line costs nothing when nothing is wrong.
+     */
+    fun logPull(line: String) = log(line)
 
     private fun log(s: String, domain: com.noop.testcentre.TestDomain? = null) {
         // A diagnostic log line must NEVER be able to crash the app. log() runs on the GATT binder

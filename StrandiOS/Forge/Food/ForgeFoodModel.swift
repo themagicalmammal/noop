@@ -90,13 +90,34 @@ final class ForgeFoodModel {
     private(set) var groupsById: [String: String] = [:]
     /// A meal eaten on several of the last days, offered again at its time of day (today only).
     private(set) var habit: FoodRepeat.Suggestion?
+    // MARK: Notes, goal state and badges (2026-11-21), all from FoodQuality / FoodGoalState / FoodBadges
+
+    /// The shown day's note, or why it has none.
+    var dayNote: Result<FoodQuality.Note, FoodQuality.MissingError>?
+    /// The 7 and 28 days ending on the shown day.
+    var weekNote: FoodQuality.Note?
+    var monthNote: FoodQuality.Note?
+    /// The last eight weeks' notes, oldest first, for the trend.
+    var weekTrend: [FoodQuality.Note] = []
+    var goalDay: FoodGoalState.Day?
+    var goalWeek: FoodGoalState.Energy?
+    var badges: FoodBadges.Summary?
+    /// Group and processing class of foods whose id does not carry them, looked up once.
+    @ObservationIgnored var factsById: [String: FoodScore.FoodFacts] = [:]
+    /// The basal rate behind the goal's floor.
+    @ObservationIgnored var basalKcal: Double?
+    /// The whole log as last loaded, for the notifications' content.
+    @ObservationIgnored var allEntries: [FoodLogEntry] = []
+
+    /// Whole meals kept as favourites, most recently used first (2026-11-21).
+    private(set) var savedMeals: [FoodSavedMeal] = []
+    /// Starred foods, for the favourites bar and the stars in the add sheet.
+    private(set) var favouriteFoods: [FoodItem] = []
+    private(set) var favouriteIds: Set<String> = []
+    /// The amount each recently eaten food was logged with last time, so one tap can repeat it.
+    private(set) var lastGrams: [String: Double] = [:]
     /// Seven days for the week strip, oldest first, each with its totals (empty for a day without a log).
     private(set) var week: [WeekDay] = []
-    /// The week's nutrition score; nil while the Lab switch is off or fewer than five days carry a log.
-    private(set) var score: FoodScore.Result?
-    /// Logged days in the score's window, for "after five logged days" while there is no score yet.
-    private(set) var scoreLoggedDays = 0
-    var scoreEnabled: Bool { UserDefaults.standard.bool(forKey: FoodScore.enabledKey) }
 
     struct WeekDay: Equatable, Identifiable {
         let day: String
@@ -286,6 +307,7 @@ final class ForgeFoodModel {
         await loadAdvice(store: store)
         burnRevision += 1
         male = profile.sex.lowercased() == "male" ? true : profile.sex.lowercased() == "female" ? false : nil
+        basalKcal = Calories.bmrKcalPerDay(profile: profile)
         references = FoodReference.values(profileSex: profile.sex, age: Int(profile.age), weightKg: profile.weightKg,
                                           heightCm: profile.heightCm, energyKcal: calories?.kcal)
         await reload(store: store)
@@ -497,7 +519,9 @@ final class ForgeFoodModel {
         dayComplete = ((try? await store.foodCompleteDays(from: day, to: day)) ?? []).contains(day)
         await resolveGroups(store: store)
         await findHabit(store: store)
+        await loadFavourites(store: store)
         await loadWeek(store: store)
+        await loadQuality(store: store)
         otherIntake = await FoodLog.otherIntake(store: store, day)
         if !references.isEmpty {
             nutrients = await FoodNutrientReport.report(store: store, to: day, references: references)
@@ -522,13 +546,6 @@ final class ForgeFoodModel {
         let entries = (try? await store.foodLogEntries(from: first, to: last)) ?? []
         let byDay = Dictionary(grouping: entries, by: \.day)
         week = days.map { WeekDay(day: $0, totals: .sum((byDay[$0] ?? []).map { NutrientAmounts(stored: $0.totals) })) }
-        scoreLoggedDays = byDay.count
-        guard scoreEnabled else { score = nil; return }
-        var facts: [String: FoodScore.FoodFacts] = [:]
-        for id in Set(entries.compactMap(\.foodId)) where !id.hasPrefix("bls:") {
-            if let item = await FoodLibrary.item(store: store, id: id) { facts[id] = .init(group: item.group, nova: item.nova) }
-        }
-        score = FoodScore.week(entries: entries, lastDay: last, facts: facts, male: male)
     }
 
     /// From the profile; nil when it names neither, which takes the lower whole-grain and alcohol limits.
@@ -692,6 +709,75 @@ final class ForgeFoodModel {
         guard let store = await repo.storeHandle() else { return }
         try? await store.setFoodFavourite(.init(foodId: item.id, name: item.name,
                                                 addedAt: Int(Date.now.timeIntervalSince1970)), on: on)
+        await loadFavourites(store: store)
+    }
+
+    // MARK: Favourite meals (2026-11-21)
+
+    private func loadFavourites(store: WhoopStore) async {
+        savedMeals = (try? await store.foodMeals()) ?? []
+        favouriteFoods = await FoodLibrary.favourites(store: store)
+        favouriteIds = Set(((try? await store.foodFavourites()) ?? []).map(\.foodId))
+        let recent = await FoodLibrary.recents(store: store, limit: 60)
+        lastGrams = Dictionary(recent.compactMap { pair in pair.lastGrams.map { (pair.item.id, $0) } },
+                               uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The name a meal is offered under when it is kept: its kind ("Breakfast"). Short on purpose: the favourites
+    /// show the foods beside it, and the wearer renames it in the same step.
+    func suggestedName(for entries: [FoodLogEntry]) -> String {
+        let kind = entries.first.map { FoodLog.MealKind(rawValue: $0.meal ?? "") ?? FoodLog.MealKind.around(
+            Date(timeIntervalSince1970: TimeInterval($0.loggedAt))) } ?? .snack
+        return FoodText.meal(kind)
+    }
+
+    func saveMeal(name: String, from entries: [FoodLogEntry], repo: Repository) async -> Bool {
+        guard let meal = FoodLog.savedMeal(name: name, from: entries) else { return false }
+        return await saveMeal(meal, repo: repo)
+    }
+
+    /// Keeps the cart as a meal. A food found online is kept as the wearer's own first, as logging does, so the
+    /// meal still works offline.
+    func saveMeal(name: String, cart lines: [FoodCartLine], repo: Repository) async -> Bool {
+        guard let store = await repo.storeHandle() else { return false }
+        var foods: [(item: FoodItem, grams: Double)] = []
+        for line in lines {
+            var item = line.item
+            if item.source == .online, let saved = await FoodLibrary.saveOwn(store: store, item, origin: .online) { item = saved }
+            foods.append((item, line.grams))
+        }
+        guard let meal = FoodLog.savedMeal(name: name, foods: foods) else { return false }
+        return await saveMeal(meal, repo: repo)
+    }
+
+    /// Stores a new or changed meal (the builder's save) and refreshes the favourites.
+    func saveMeal(_ meal: FoodSavedMeal, repo: Repository) async -> Bool {
+        guard let store = await repo.storeHandle(), (try? await store.saveFoodMeal(meal)) == true else { return false }
+        await loadFavourites(store: store)
+        return true
+    }
+
+    func deleteMeal(_ meal: FoodSavedMeal, repo: Repository) async {
+        guard let store = await repo.storeHandle() else { return }
+        try? await store.deleteFoodMeal(id: meal.id)
+        await loadFavourites(store: store)
+    }
+
+    /// Logs a kept meal again on the shown day, now on today, under the meal of that time. The meal moves to the
+    /// front of the favourites, since it is the one most likely wanted next.
+    @discardableResult
+    func logSavedMeal(_ meal: FoodSavedMeal, repo: Repository) async -> Bool {
+        guard let store = await repo.storeHandle() else { return false }
+        let at = defaultTime()
+        let entries = FoodLog.entries(of: meal, at: at, kind: FoodLog.MealKind.around(at))
+        guard await FoodLog.save(store: store, entries) else { return false }
+        await FoodHealthSync.wrote(entries, store: store)
+        var used = meal
+        used.updatedAt = Int(Date.now.timeIntervalSince1970)
+        try? await store.saveFoodMeal(used)
+        await reload(store: store)
+        savedRevision += 1
+        return true
     }
 }
 #endif

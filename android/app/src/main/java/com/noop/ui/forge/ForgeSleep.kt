@@ -44,7 +44,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +64,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.runtime.collectAsState
 import com.noop.R
 import com.noop.core.CoreRead
-import com.noop.core.CoreCache
 import androidx.compose.runtime.produceState
 import com.noop.core.CoreGoals
 import kotlinx.coroutines.Dispatchers
@@ -143,24 +141,16 @@ fun ForgeSleepScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.n
     // recent days (the tiles' fallback and every Room write) and the core's own revision (its passes and lanes).
     val recentDays by viewModel.recentDays.collectAsState()
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val live by viewModel.live.collectAsState()
-    var slLoadedRev by remember { mutableStateOf(coreRevision) }
-    val slReloadRev = remember { mutableStateOf(0L) }
-    SideEffect {
-        if (coreRevision - slLoadedRev >= 50) slReloadRev.value = coreRevision
-    }
-    LaunchedEffect(recentDays, slReloadRev.value) {
-        slLoadedRev = coreRevision
-        val rev = coreRevision
+    LaunchedEffect(recentDays, coreRevision) {
         model = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val now = Instant.now().epochSecond
-            val nights = CoreCache.nights(now - 60L * 86_400, now, rev)
+            val nights = CoreRead.nights(now - 60L * 86_400, now)
             val from = LocalDate.now().minusDays(61).toString()
-            val rest = CoreCache.series(CoreRead.Metric.Rest, from, LocalDate.now().toString(), rev)
+            val rest = CoreRead.series(CoreRead.Metric.Rest, from, LocalDate.now().toString())
             // The merged daily rows, as iOS's `repo.days`, for the typical stages and the asleep-duration trend.
-            val days = com.noop.core.CoreCache.dailyRows(LocalDate.now().minusDays(400).toString(),
-                                                        LocalDate.now().toString(), "core", rev).orEmpty()
+            val days = com.noop.core.CoreDailyRows.rows(LocalDate.now().minusDays(400).toString(),
+                                                        LocalDate.now().toString(), "core").orEmpty()
             SleepModel(nights, rest.associate { it.day to it.value }, days)
         }
     }
@@ -233,11 +223,11 @@ fun ForgeSleepScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.n
     // (`restHero` over `sleepNightTopBackground`, then `canvasSheet`).
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
         // The new design's header over the night, as iOS's `ForgeLargeHeader(title: "Sleep")`.
-        val openMore = LocalForgeOpenMore.current
-        val openBattery = LocalForgeOpenBattery.current
-        val selectTab = LocalForgeTabSelect.current
-        if (openMore != null) Box(Modifier.padding(horizontal = ForgeMetrics.screenPadding)) {
-            TabHeader(stringResource(R.string.nav_sleep), onProfile = LocalForgeOpenSettings.current ?: openMore, onSearch = rememberOpenSearch(), batteryPct = live.batteryPct, onBattery = { openBattery?.invoke() ?: selectTab?.invoke(ForgeTab.More) })
+        LocalForgeOpenMore.current?.let { openMore ->
+            Box(Modifier.padding(horizontal = ForgeMetrics.screenPadding)) {
+                TabHeader(stringResource(R.string.nav_sleep), onProfile = LocalForgeOpenSettings.current ?: openMore, onSearch = rememberOpenSearch(),
+                          coach = CoachPage("sleep", wakeDay?.toString()), viewModel = viewModel)
+            }
         }
         // The new design pages the nights in one line under the tab header, as iOS's `nightNavigator`; the shipped
         // design keeps its own titled header over the scene.
@@ -528,12 +518,9 @@ private fun clock(ts: Long, zone: ZoneId, format: DateTimeFormatter): String =
 private fun DayNaps(night: CoreRead.Night, wakeDay: java.time.LocalDate, zone: ZoneId,
                     onDelete: ((CoreRead.Nap) -> Unit)? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val trackedRev = remember { mutableStateOf(coreRevision) }
-    SideEffect { trackedRev.value = coreRevision }
     val naps by produceState(emptyList<CoreRead.Nap>(), night.endTs, wakeDay) {
         val end = wakeDay.plusDays(1).atStartOfDay(zone).toEpochSecond()
-        value = withContext(Dispatchers.IO) { CoreCache.naps(night.endTs, end, trackedRev.value) }
+        value = withContext(Dispatchers.IO) { CoreRead.open(context); CoreRead.naps(night.endTs, end) }
     }
     if (naps.isEmpty()) return
     val clockFormat = rememberClockFormatter()
@@ -564,7 +551,8 @@ private fun DayNaps(night: CoreRead.Night, wakeDay: java.time.LocalDate, zone: Z
              modifier = Modifier.padding(horizontal = ForgeMetrics.space1))
         ForgeCard(Modifier.fillMaxWidth()) {
             naps.forEachIndexed { i, nap ->
-                if (i > 0) RowDivider()
+                if (i > 0) Box(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space2)
+                                   .height(ForgeMetrics.hairline).background(Forge.colors.divider))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = Forge.colors.rest)
                     Spacer(Modifier.width(ForgeMetrics.space3))
@@ -599,7 +587,7 @@ private fun Times(night: CoreRead.Night, zone: ZoneId) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TimeColumn(Icons.Rounded.Bedtime, colors.rest, stringResource(R.string.forge_asleep),
                        clock(night.startTs, zone, clockFormat), Modifier.weight(1f))
-            Box(Modifier.width(ForgeMetrics.hairline).height(44.dp).background(colors.divider.copy(alpha = 0.6f)))
+            Box(Modifier.width(ForgeMetrics.hairline).height(44.dp).background(colors.divider))
             Spacer(Modifier.width(ForgeMetrics.space4))
             TimeColumn(Icons.Rounded.WbSunny, colors.effort, stringResource(R.string.forge_woke),
                        clock(night.endTs, zone, clockFormat), Modifier.weight(1f))

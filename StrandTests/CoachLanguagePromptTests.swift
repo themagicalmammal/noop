@@ -1,4 +1,5 @@
 import XCTest
+import StrandCore
 @testable import Strand
 
 /// Nothing in `systemPrompt` used to say what language to reply in, so the coach defaulted to English
@@ -87,6 +88,33 @@ final class CoachLanguagePromptTests: XCTestCase {
         engine.customSystemPrompt = "Réponds toujours en français."
         XCTAssertTrue(engine.systemPrompt.hasSuffix(engine.languageClause))
         XCTAssertEqual(engine.systemPrompt.components(separatedBy: engine.languageClause).count - 1, 1)
+    }
+
+    /// Every language Settings offers has to be one the coach can answer in.
+    ///
+    /// The gate that was missing. `CoachReplyLanguage` described its set as mirroring the upstream
+    /// String Catalog, so nothing failed when this fork added Polish to `AppLanguage`: Settings offered
+    /// it, the UI was translated, and the coach quietly fell through to English. A language added here
+    /// now fails this test until the coach knows it, which is the point — the app's own list is the
+    /// authority, and it is the thing that changes.
+    func testEveryLanguageTheAppOffersIsOneTheCoachCanAnswerIn() {
+        for language in AppLanguageCatalog.offered {
+            let resolved = CoachReplyLanguage.resolve(preferredLocalizations: [language.tag])
+            guard language.tag != "en" else {
+                XCTAssertEqual(resolved.identifier, "en")
+                continue
+            }
+            XCTAssertNotEqual(
+                resolved.identifier, "en",
+                "the app offers \(language.tag), and the coach would answer in English")
+            // Same language, region or script left to the resolver: the generic "zh" is answered in
+            // Simplified, which is the catalogue it resolves to as well.
+            XCTAssertEqual(resolved.identifier.prefix(2), language.tag.prefix(2),
+                           "\(language.tag) is answered in \(resolved.identifier)")
+            // And the model is told the language by the name the core gives it, so the instruction and
+            // the picker cannot name the same language two ways.
+            XCTAssertEqual(resolved.englishName, language.englishName, language.tag)
+        }
     }
 
     func testCardAnalysisUsesTheSameStrictLanguageContract() {

@@ -1,7 +1,5 @@
 package com.noop.ui.forge
 
-import com.noop.ui.ToggleCheckbox
-
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -61,17 +59,18 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.runtime.produceState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -105,7 +104,6 @@ import com.noop.analytics.WorkoutSport
 import com.noop.core.CoreRead
 import com.noop.core.CorePrefs
 import com.noop.core.CoreTraining
-import com.noop.core.CoreCache
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.noop.ui.AppViewModel
@@ -175,6 +173,13 @@ private sealed interface TrainingPage {
     data object WeekPlan : TrainingPage
 }
 
+/** Activities offered before the wearer's own recents fill the list (`WorkoutQuickStart.starterNames`). */
+private val STARTER_SPORTS = listOf("Walking", "Running", "Cycling")
+
+/** Sports that start the strength logger instead (`ActiveSessionController.strengthSportKeys`). */
+private val STRENGTH_SPORTS = setOf("strength", "strength training", "bodybuilding", "weightlifting", "powerlifting",
+                                    "calisthenics", "traditional strength training", "functional strength training")
+
 /**
  * Fork (DX23876), Android parity plan 2.3: the Training tab as iOS lays it out (`TrainingHubView`): start a workout,
  * the planned week, the routines with their muscles, the recent sessions, a year of consistency and the muscle
@@ -185,7 +190,20 @@ private sealed interface TrainingPage {
 fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
     // A recent session opened from the list, as iOS opens `ForgeRoute.workout`.
     var recentOpen by remember { mutableStateOf<com.noop.data.WorkoutRow?>(null) }
-    recentOpen?.let { row -> com.noop.ui.WorkoutDetailSheet(vm = viewModel, row = row, onDismiss = { recentOpen = null }) }
+    // A recent session edited or copied from its "•••", as on the Workouts page.
+    var recentEditing by remember { mutableStateOf<Pair<com.noop.data.WorkoutRow, Boolean>?>(null) }
+    recentOpen?.let { row ->
+        com.noop.ui.WorkoutDetailSheet(vm = viewModel, row = row, onDismiss = { recentOpen = null }, actions = {
+            ForgeWorkoutActions(viewModel, row, onEdit = { r, copy -> recentOpen = null; recentEditing = r to copy },
+                                onRemoved = { recentOpen = null })
+        })
+    }
+    recentEditing?.let { (row, copy) ->
+        com.noop.ui.ManualWorkoutDialog(editing = row, isCopy = copy, onDismiss = { recentEditing = null }, onSave = { saved, replacing ->
+            viewModel.saveManualWorkout(saved, if (copy) null else replacing)
+            recentEditing = null
+        })
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<CoreTraining.Snapshot?>(null) }
@@ -205,17 +223,9 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
     val activeWorkout by viewModel.activeWorkout.collectAsStateWithLifecycle()
     // Also after each analysis pass, so a session synced while the tab stays open reaches Recent and the year.
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val liveState by viewModel.live.collectAsStateWithLifecycle()
-    var trLoadedRev by remember { mutableStateOf(coreRevision) }
-    val trReloadRev = remember { mutableStateOf(0L) }
-    SideEffect {
-        if (coreRevision - trLoadedRev >= 50) trReloadRev.value = coreRevision
-    }
-    LaunchedEffect(revision, trReloadRev.value) {
-        trLoadedRev = coreRevision
-        val rev = coreRevision
+    LaunchedEffect(revision, coreRevision) {
         val dismissed = withContext(Dispatchers.IO) { dismissedTrainingWorkouts(context) }
-        snapshot = core(context) { CoreCache.trainingSnapshot(dismissed, 4_000, "monday", rev) }
+        snapshot = core(context) { CoreTraining.snapshot(dismissed) }
         withContext(Dispatchers.IO) { com.noop.notif.SessionRatingReminderWorker.synchronize(context) }
     }
     fun reload() { revision++ }
@@ -249,9 +259,9 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(ForgeMetrics.sectionGap),
     ) {
         val openMore = LocalForgeOpenMore.current
-        val openBattery = LocalForgeOpenBattery.current
         // The new design's header, as iOS's `ForgeLargeHeader`: the title with today's date, the profile at the end.
-        if (openMore != null) TabHeader(stringResource(R.string.forge_training), onProfile = LocalForgeOpenSettings.current ?: openMore, onSearch = rememberOpenSearch(), batteryPct = liveState.batteryPct, onBattery = { openBattery?.invoke() ?: selectTab?.invoke(ForgeTab.More) })
+        if (openMore != null) TabHeader(stringResource(R.string.forge_training), onProfile = LocalForgeOpenSettings.current ?: openMore, onSearch = rememberOpenSearch(),
+                          coach = CoachPage("training", java.time.LocalDate.now().toString()), viewModel = viewModel)
         else Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space4), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.forge_training_overline).uppercase(), style = Forge.type.overline,
@@ -261,13 +271,13 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
         }
         if (s == null) return@Column
         // The new design opens on the week's workouts, then starting, as iOS's `weekHero` over `startRow`.
-        TrainingWeekHero(s.week, viewModel)
+        if (ForgeDesign.preview) TrainingWeekHero(s.week, viewModel)
         val live = activeWorkout
         if (s.hasDraft || live != null) {
             InProgressCard(subtitle = live?.sport?.name, onResume = {
                 if (live != null) showLive = true else page = TrainingPage.Session
             })
-        } else {
+        } else if (ForgeDesign.preview) {
             // The new design starts from a row of capsules, as iOS's `startRow`: start (the shared start sheet picks
             // the activity), add one that already happened, then the interval timer, live heart rate and breathing.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -289,48 +299,156 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
                     askCoach(prompt)
                 }
             }
+        } else {
+            val today = s.week.firstOrNull { it.isToday }?.routineIds.orEmpty()
+            QuickStartCard(
+                todayTitles = s.routines.filter { it.id in today }.map { it.title },
+                onStrength = { start(today) },
+                onSport = { sport -> startCardio(sport, QuickStartPrefs.route(context, sport)) },
+                onSettings = { configuring = it },
+                onAll = { showAll = true })
         }
-        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
-            TrainingSectionHead(stringResource(R.string.forge_tr_your_week), stringResource(R.string.forge_tr_goals)) {
-                more.push(MoreRoute.Dest(MoreDest.Goals))
+        // The new design heads the week's goals as iOS's "Your week", with a link to every goal.
+        if (ForgeDesign.preview) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
+                TrainingSectionHead(stringResource(R.string.forge_tr_your_week), stringResource(R.string.forge_tr_goals)) {
+                    more.push(MoreRoute.Dest(MoreDest.Goals))
+                }
+                ForgeGoalsContextCard("training")
             }
-            ForgeGoalsContextCard("training")
-        }
+        } else ForgeGoalsContextCard("training")
 
         // The planned week (the schedule), after starting; the new design opens it from Tools, as iOS does.
+        if (!ForgeDesign.preview) Section(stringResource(R.string.forge_th_this_week), stringResource(R.string.forge_th_schedule),
+                trailing = { TintButton(stringResource(R.string.forge_th_edit)) { page = TrainingPage.Schedule } }) {
+            WeekStrip(s.week) { page = TrainingPage.Schedule }
+        }
 
         // The new design shows its routines only when there are some, with "All" opening the plan and library, as iOS.
-        if (s.routines.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
-            TrainingSectionHead(stringResource(R.string.forge_th_routines), stringResource(R.string.forge_tr_all_link)) {
-                page = TrainingPage.PlanLibrary
+        if (ForgeDesign.preview) {
+            if (s.routines.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
+                TrainingSectionHead(stringResource(R.string.forge_th_routines), stringResource(R.string.forge_tr_all_link)) {
+                    page = TrainingPage.PlanLibrary
+                }
+                TrainingRoutineRow(s.routines, onStart = { start(listOf(it.id)) }, onEdit = { page = TrainingPage.Routine(it) },
+                                   onAsk = askCoach)
             }
-            TrainingRoutineRow(s.routines, onStart = { start(listOf(it.id)) }, onEdit = { page = TrainingPage.Routine(it) },
-                               onAsk = askCoach)
+        } else Section(stringResource(R.string.forge_th_routines), stringResource(R.string.forge_th_your_training), trailing = {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                TintButton(stringResource(R.string.forge_th_add), Icons.Rounded.Add) { menu = true }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.forge_training_new_routine)) },
+                                     onClick = { menu = false; page = TrainingPage.Routine(null) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.forge_hevy_routines)) },
+                                     onClick = { menu = false; page = TrainingPage.HevyRoutines })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.forge_th_browse_starters)) },
+                                     onClick = { menu = false; page = TrainingPage.Starters })
+                }
+            }
+        }) {
+            if (s.routines.isEmpty()) {
+                ForgeCard(Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.forge_th_build_plan), style = Forge.type.headline, color = Forge.colors.text)
+                    Spacer(Modifier.height(ForgeMetrics.space2))
+                    Text(stringResource(R.string.forge_th_build_plan_detail), style = Forge.type.subhead,
+                         color = Forge.colors.textSecondary)
+                    Spacer(Modifier.height(ForgeMetrics.space2))
+                    Text(stringResource(R.string.forge_th_browse_starters), style = Forge.type.subhead,
+                         color = Forge.colors.accent,
+                         modifier = Modifier.background(Forge.colors.accent.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                             .clickable { page = TrainingPage.Starters }.padding(horizontal = 12.dp, vertical = 7.dp))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
+                    s.routines.forEach { routine ->
+                        RoutineCard(routine, onStart = { start(listOf(routine.id)) },
+                                    onEdit = { page = TrainingPage.Routine(routine) },
+                                    onDuplicate = { title ->
+                                        scope.launch { core(context) { CoreTraining.duplicateRoutine(routine.id, title) }; reload() }
+                                    },
+                                    onDelete = { deleting = routine })
+                    }
+                }
+            }
         }
+
         // The new design lists every recent activity with its Effort, as iOS's `recentActivities`.
-        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
+        if (ForgeDesign.preview) Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
             // As iOS: "All" opens the Workouts page, a session opens itself.
             TrainingSectionHead(stringResource(R.string.forge_tr_recent), stringResource(R.string.forge_tr_all_link)) {
                 page = TrainingPage.Workouts
             }
-            TrainingRecentList(workouts) { recentOpen = it }
+            TrainingRecentList(workouts, viewModel, onEdit = { row, copy -> recentEditing = row to copy }) { recentOpen = it }
+        } else Section(stringResource(R.string.forge_th_recent), stringResource(R.string.forge_th_logged_in_noop)) {
+            ForgeCard(Modifier.fillMaxWidth()) {
+                if (s.sessions.isEmpty()) {
+                    Text(stringResource(R.string.forge_th_no_recent), style = Forge.type.subhead,
+                         color = Forge.colors.textSecondary)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        s.sessions.take(5).forEach { session ->
+                            SessionRow(session) { page = TrainingPage.Detail(session) }
+                        }
+                    }
+                }
+            }
         }
 
         // The new design's Key metrics after the recent sessions, as iOS orders them.
-        TrainingKeyMetrics(s.week, viewModel, onWorkouts = { page = TrainingPage.History }, onCardio = { page = TrainingPage.Cardio })
-        TrainingAnalysisGroup(onLoad = { page = TrainingPage.Load }, onStrength = { page = TrainingPage.Strength },
-                              onCardio = { page = TrainingPage.Cardio }, onGoals = { more.push(MoreRoute.Dest(MoreDest.Goals)) })
+        if (ForgeDesign.preview) {
+            TrainingKeyMetrics(s.week, viewModel, onWorkouts = { page = TrainingPage.History }, onCardio = { page = TrainingPage.Cardio })
+            TrainingAnalysisGroup(onLoad = { page = TrainingPage.Load }, onStrength = { page = TrainingPage.Strength },
+                                  onCardio = { page = TrainingPage.Cardio }, onGoals = { more.push(MoreRoute.Dest(MoreDest.Goals)) })
+        }
 
         // iOS's Training tab has no year grid; in the new design it stays in the reports (ForgeTrainingReports).
+        if (!ForgeDesign.preview) Section(stringResource(R.string.forge_th_consistency), stringResource(R.string.forge_th_past_year)) {
+            ForgeCard(Modifier.fillMaxWidth()) {
+                ActivityHeatmap(s.activity)
+                Spacer(Modifier.height(ForgeMetrics.space2))
+                Text(stringResource(R.string.forge_th_consistency_caption), style = Forge.type.caption,
+                     color = Forge.colors.textTertiary)
+            }
+        }
 
         // iOS's Training tab has no muscle map; in the new design it opens from a row in the list below.
+        if (!ForgeDesign.preview) Section(stringResource(R.string.forge_th_muscle_analytics), stringResource(R.string.forge_th_all_sources)) {
+            ForgeCard(Modifier.fillMaxWidth()) {
+                MuscleAnalyticsSurface(s.muscles, compact = true) { _, _ -> page = TrainingPage.Muscles }
+                Spacer(Modifier.height(ForgeMetrics.space3))
+                PanelButton(stringResource(R.string.forge_th_explore_muscles), Icons.Rounded.FitnessCenter) {
+                    page = TrainingPage.Muscles
+                }
+            }
+        }
 
+        if (!ForgeDesign.preview) Section(stringResource(R.string.forge_th_understand), stringResource(R.string.forge_th_noop_analysis)) {
+            ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
+                AnalysisRow(stringResource(R.string.forge_th_strength), stringResource(R.string.forge_th_strength_detail),
+                            Icons.Rounded.FitnessCenter) { page = TrainingPage.Strength }
+                AnalysisRow(stringResource(R.string.forge_tl_cardio), stringResource(R.string.forge_th_cardio_detail),
+                            Icons.Rounded.Speed) { page = TrainingPage.Cardio }
+                AnalysisRow(stringResource(R.string.forge_history_title), stringResource(R.string.forge_history_subtitle),
+                            Icons.Rounded.History) { page = TrainingPage.History }
+                AnalysisRow(stringResource(R.string.forge_library_title), stringResource(R.string.forge_library_subtitle),
+                            Icons.Rounded.Search) { page = TrainingPage.Library }
+                AnalysisRow(stringResource(R.string.forge_lifting_title), stringResource(R.string.forge_lifting_detail),
+                            Icons.Rounded.Add) { page = TrainingPage.Import }
+                AnalysisRow(stringResource(R.string.forge_th_load_title), stringResource(R.string.forge_th_load_detail),
+                            Icons.Rounded.Speed) { page = TrainingPage.Load }
+                if (ForgeDesign.preview) AnalysisRow(stringResource(R.string.forge_th_muscle_analytics),
+                                                     stringResource(R.string.forge_th_explore_muscles),
+                                                     Icons.Rounded.FitnessCenter) { page = TrainingPage.Muscles }
+            }
+        }
         // The new design ends on iOS's Tools group (`ForgeTrainingView.tools`): the timer and breathing, which the
         // shipped design keeps under More only.
-        Section(stringResource(R.string.forge_th_tools), overline = null) {
+        if (ForgeDesign.preview) Section(stringResource(R.string.forge_th_tools), overline = null) {
             ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
                 TrainingPlanRows(onWeekPlan = { page = TrainingPage.WeekPlan },
-                                 onLibrary = { page = TrainingPage.PlanLibrary })
+                                 onLibrary = { page = TrainingPage.PlanLibrary },
+                                 onPlans = { page = TrainingPage.Plans })
                 TrainingGroupRow(Icons.Rounded.Timer, ForgeTokens.Color.systemOrange.resolve(),
                                  stringResource(R.string.forge_th_interval_timer), stringResource(R.string.forge_th_interval_timer_sub),
                                  true) { page = TrainingPage.Intervals }
@@ -416,7 +534,7 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
                     TrainingPage.Library -> ForgeExerciseLibrary(onClose = close, onAdded = {
                         scope.launch {
                             val dismissed = withContext(Dispatchers.IO) { dismissedTrainingWorkouts(context) }
-                            snapshot = core(context) { CoreCache.trainingSnapshot(dismissed, 4_000, "monday", coreRevision) }
+                            snapshot = core(context) { CoreTraining.snapshot(dismissed) }
                             page = TrainingPage.Session
                         }
                     })
@@ -442,7 +560,7 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
                 if (sport.isDistanceSport) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.forge_th_route), style = Forge.type.body, modifier = Modifier.weight(1f))
-                        ToggleCheckbox(checked = route, onCheckedChange = { route = it })
+                        Switch(checked = route, onCheckedChange = { route = it }, colors = forgeSwitchColors())
                     }
                 }
             },
@@ -490,6 +608,7 @@ internal fun Section(title: String, overline: String?, trailing: (@Composable ()
             Column(Modifier.weight(1f).padding(horizontal = ForgeMetrics.space1),
                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // The new design heads a section with its title alone, as iOS's Training tab.
+                if (overline != null && !ForgeDesign.preview) Text(overline.uppercase(), style = Forge.type.overline, color = Forge.sceneInk.secondary)
                 Text(title, style = Forge.type.title2, color = Forge.sceneInk.text)
             }
             trailing?.invoke()
@@ -523,6 +642,22 @@ private fun TintButton(label: String, icon: ImageVector? = null, onClick: () -> 
     }
 }
 
+/** One analysis destination (`analysisRow`): a cyan glyph, its title and what it covers, a chevron. */
+@Composable
+private fun AnalysisRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .padding(horizontal = ForgeMetrics.cardPadding, vertical = ForgeMetrics.space3),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(icon, contentDescription = null, tint = ForgeTokens.StrandPalette.metricCyan.resolve(),
+             modifier = Modifier.width(28.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Forge.colors.text)
+            Text(subtitle, style = Forge.type.caption, color = Forge.colors.textTertiary)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary,
+             modifier = Modifier.size(16.dp))
+    }
+}
 
 /** A secondary button on the raised panel surface (`NoopButton(kind: .secondary)`). */
 @Composable
@@ -555,6 +690,77 @@ private fun InProgressCard(subtitle: String?, onResume: () -> Unit) {
     }
 }
 
+private val ICON_SIZE = 40.dp
+
+/** The top of the tab (`TrainingQuickStartCard`): today's plan or freestyle, recent activities, all workouts. */
+@Composable
+private fun QuickStartCard(todayTitles: List<String>, onStrength: () -> Unit, onSport: (Sport) -> Unit,
+                           onSettings: (Sport) -> Unit, onAll: () -> Unit) {
+    val context = LocalContext.current
+    val activities = remember {
+        val picked = mutableListOf<Sport>()
+        fun add(name: String) {
+            if (picked.size >= 4 || name.lowercase() in STRENGTH_SPORTS) return
+            val sport = WorkoutSport.all.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return
+            if (picked.none { it.name == sport.name }) picked.add(sport)
+        }
+        RecentSportsPrefs.recent(context).forEach(::add)
+        for (name in STARTER_SPORTS) if (picked.size < 3) add(name)
+        picked.toList()
+    }
+    val effort = ForgeTokens.StrandPalette.effortColor.resolve()
+    ForgeCard(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.forge_th_start_workout), style = Forge.type.headline, color = Forge.colors.text)
+        Spacer(Modifier.height(ForgeMetrics.space2))
+        if (todayTitles.isNotEmpty()) {
+            QuickStartRow(stringResource(R.string.forge_th_start_today), todayTitles.joinToString(" · "),
+                          onStart = onStrength) { SymbolIcon(Icons.Rounded.CalendarMonth) }
+        } else {
+            QuickStartRow(stringResource(R.string.forge_th_freestyle), stringResource(R.string.forge_th_freestyle_detail),
+                          onStart = onStrength) { SymbolIcon(Icons.Rounded.FitnessCenter) }
+        }
+        QuickStartDivider()
+        activities.forEach { sport ->
+            val detail = if (!sport.isDistanceSport) null
+                         else stringResource(if (QuickStartPrefs.route(context, sport)) R.string.forge_th_route
+                                             else R.string.forge_th_no_route)
+            QuickStartRow(sport.name, detail, onStart = { onSport(sport) }, onSettings = { onSettings(sport) }) {
+                Box(Modifier.size(ICON_SIZE).background(effort.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(sportIcon(sport.name), contentDescription = null, tint = effort, modifier = Modifier.size(20.dp))
+                }
+            }
+            QuickStartDivider()
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onAll).padding(vertical = ForgeMetrics.space2),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(ICON_SIZE).background(Forge.colors.surface, CircleShape)
+                    .border(BorderStroke(ForgeMetrics.hairline, Forge.colors.divider.copy(alpha = 0.35f)), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = Forge.colors.textSecondary,
+                     modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(ForgeMetrics.space3))
+            Text(stringResource(R.string.forge_th_all_workouts), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                 color = Forge.colors.text, modifier = Modifier.weight(1f))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary)
+        }
+    }
+}
+
+@Composable
+private fun QuickStartDivider() {
+    HorizontalDivider(color = Forge.colors.divider.copy(alpha = 0.5f), thickness = ForgeMetrics.hairline,
+                      modifier = Modifier.padding(start = ICON_SIZE + ForgeMetrics.space3))
+}
+
+@Composable
+private fun SymbolIcon(icon: ImageVector) {
+    Box(Modifier.size(ICON_SIZE).background(Forge.colors.accent.copy(alpha = 0.12f), CircleShape),
+        contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = Forge.colors.accent, modifier = Modifier.size(20.dp))
+    }
+}
 
 /** One startable line: the row starts at once, the settings button opens the choices first (`QuickStartRow`). */
 @Composable
@@ -660,6 +866,24 @@ private fun RoutineCard(routine: CoreTraining.Routine, onStart: () -> Unit, onEd
         }
     }
 }
+
+@Composable
+private fun SessionRow(session: CoreTraining.Session, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(session.title, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Forge.colors.text,
+                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.forge_th_session_line, session.exerciseCount, session.workingSets),
+                 style = Forge.type.caption, color = Forge.colors.textTertiary)
+        }
+        Text(longDate(session.startTs), style = Forge.type.caption, color = Forge.colors.textTertiary)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary,
+             modifier = Modifier.size(16.dp))
+    }
+}
+
+private fun longDate(ts: Long): String = Instant.ofEpochSecond(ts).atZone(ZoneId.systemDefault())
+    .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.getDefault()))
 
 /**
  * A year of training days (`TrainingActivityHeatmap`): one column per week, one row per weekday, the squares scaled
@@ -1062,7 +1286,7 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
                 DropdownMenuItem(text = { Text(stringResource(R.string.forge_lg_add_exercise)) },
                                  leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                                  onClick = { dismiss(); picking = true })
-                ForgeDivider()
+                HorizontalDivider()
                 listOf("focus" to R.string.forge_wl_focus, "list" to R.string.forge_wl_list,
                        "compact" to R.string.forge_wl_compact).forEach { (id, label) ->
                     DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
@@ -1070,7 +1294,7 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
                         com.noop.ui.NoopPrefs.of(context).edit().putString(WORKOUT_LAYOUT, id).apply()
                     }, leadingIcon = { if (layout == id) Icon(Icons.Rounded.Check, contentDescription = null) else Spacer(Modifier.size(24.dp)) })
                 }
-                ForgeDivider()
+                HorizontalDivider()
                 DropdownMenuItem(text = { Text(stringResource(R.string.forge_lg_discard), color = ForgeTokens.Color.systemRed.resolve()) },
                                  leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = ForgeTokens.Color.systemRed.resolve()) },
                                  onClick = { dismiss(); confirmingDiscard = true })
@@ -1202,7 +1426,30 @@ internal class StrapTapHost(val claim: ((() -> Unit)?) -> Unit, val confirm: () 
 internal const val WORKOUT_LAYOUT = "training.activeWorkout.layout"
 
 
+@Composable
+private fun NumberField(value: String, decimal: Boolean = false, onChange: (String) -> Unit, onDone: () -> Unit = {}) {
+    val colors = Forge.colors
+    OutlinedTextField(
+        value = value, onValueChange = onChange, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone() }),
+        shape = RoundedCornerShape(10.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = colors.inset, unfocusedContainerColor = colors.inset,
+            focusedBorderColor = colors.accent, unfocusedBorderColor = Color.Transparent,
+            focusedTextColor = colors.text, unfocusedTextColor = colors.text),
+        modifier = Modifier.fillMaxWidth().onFocusLost(onDone),
+    )
+}
 
+/** Runs [action] when the field loses focus, so a value typed and left is saved without pressing Done. */
+private fun Modifier.onFocusLost(action: () -> Unit): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    onFocusChanged {
+        if (focused && !it.isFocused) action()
+        focused = it.isFocused
+    }
+}
 
 // MARK: - Exercise picker and routine editor
 
