@@ -75,6 +75,9 @@ object CoreFood {
         return (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(::entry) }
     }
 
+    /** The entries a core reply carries, for the kept meals' log (`CoreFoodNotes.log`). */
+    fun entriesOf(json: JSONObject): List<Entry> = entries(json)
+
     /** Builds the BLS search file on first use. */
     fun prepare(): Boolean = call("food.prepare")?.optBoolean("ok") == true
 

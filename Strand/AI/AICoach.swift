@@ -702,6 +702,9 @@ final class AICoachEngine: ObservableObject {
     /// Metric-specific follow-up questions offered as chips after a card read (11.3). Cleared on the next
     /// user turn so they don't linger past the moment they belong to.
     @Published var cardSuggestions: [String] = []
+    /// The main page the chat was last opened from through its header button (`CoachEntryPage`). It stays
+    /// until the chat is opened from another page, so every question in between carries it as context.
+    @Published private(set) var entryPage: CoachEntryPage?
 
     /// Internal so consent-gated tool extensions can resolve local proposal evidence without copying
     /// data access into another owner. Held as `CoachDataReading` so the coach does not depend on Apple's
@@ -1876,7 +1879,7 @@ final class AICoachEngine: ObservableObject {
         } else {
             context = noConsentNote
         }
-        let wire = wireMessages(context: context)
+        let wire = wireMessages(context: Self.context(context, entryPage: entryPage))
 
         // Streaming path when the provider supports it (Anthropic): the reply appears token-by-token in
         // a live-growing assistant bubble. Any tool rounds run inline. Other providers keep the plain
@@ -2326,7 +2329,7 @@ final class AICoachEngine: ObservableObject {
         } else {
             lines.append("ADAPTIVE_EXPENDITURE_COMPARISON: unavailable — insufficient complete intake and weight history.")
         }
-        lines.append("Do not infer what the user should eat or turn either expenditure estimate into a diet recommendation.")
+        lines.append("This is expenditure only. For what the user ATE, call get_food_log; never infer intake from these estimates.")
         return lines.joined(separator: "\n")
     }
 
@@ -3543,6 +3546,29 @@ final class AICoachEngine: ObservableObject {
         pendingCardContext = context
     }
 
+    /// The chat was opened from a main page's header button: remember the page for the coming questions and
+    /// offer its suggestions as chips. The same chat continues; nothing is sent.
+    func openedFromPage(_ page: CoachEntryPage) {
+        entryPage = page
+        if !sending { cardSuggestions = page.suggestions }
+    }
+
+    /// The chat was closed: the page it was opened from no longer frames the next question, which may come from
+    /// anywhere (a card's ask button, a notification, the floating button).
+    func clearEntryPage() {
+        // The page's chips go with it; a card's follow-ups (other suggestions) stay.
+        if let page = entryPage, cardSuggestions == page.suggestions { cardSuggestions = [] }
+        entryPage = nil
+    }
+
+    /// The context with the entry page's note in front, or the context alone when the chat was not opened
+    /// from a page. Pure, so the joining is testable without an engine.
+    nonisolated static func context(_ context: String, entryPage: CoachEntryPage?) -> String {
+        guard let note = entryPage?.promptNote else { return context }
+        let rest = context.trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? note : note + "\n\n" + context
+    }
+
     /// System prompt for the cheap per-card read: the persona's voice, scoped to ONE metric and told to
     /// stay short, careful, and non-diagnostic — the "small AI on a card" role. Kept lean (no tool
     /// clauses) because it runs on the cheap card model with the figures handed to it, not tool calls.
@@ -4132,8 +4158,9 @@ final class AICoachEngine: ObservableObject {
                          + "flagging recovery signals honestly.")
         }
         if goal.kind == .weight {
-            lines.append("NOTE: NOOP holds no nutrition data. Plan TRAINING around this goal and say "
-                         + "plainly that diet is outside what you can see.")
+            lines.append("NOTE: what the user eats is in their food log (get_food_log), when they log it. Plan "
+                         + "TRAINING around this goal; read the food log before speaking about their eating, and "
+                         + "say so when little is logged.")
         }
         // The structured WHY (motivation tags): coarse categories the user picked, so the coach can
         // frame advice around what they're actually after (8.4). Not the intimate free-text — that's the

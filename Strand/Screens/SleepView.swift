@@ -2263,12 +2263,13 @@ private struct SleepFreshnessNote: View {
         let current = latestWakeTs.map {
             calendar.isDate(Date(timeIntervalSince1970: TimeInterval($0)), inSameDayAs: now)
         } ?? false
-        // AppModel intentionally waits two quiet seconds after HISTORY_COMPLETE before starting the
-        // scoring pass. Treat that debounce as calculation too; otherwise the banner can flash the final
-        // "wasn't detected" verdict between sync completion and `intelligence.computing` becoming true.
-        let calculationQueued = live.lastSyncedAt.map {
-            (0..<5).contains(now.timeIntervalSince1970 - $0)
-        } ?? false
+        // The scoring pass does not start when the sync stamps `lastSyncedAt`: it waits for the chunks to
+        // stop arriving, because one chain is many sessions (see `PostBackfillPacing`). This used to
+        // treat "`lastSyncedAt` is under five seconds old" as calculation, which was tuned to the old
+        // two-second debounce and would now expire in the middle of the wait, flashing the final "wasn't
+        // detected" verdict while the night was still being offloaded. `analyzingHistory` is that state,
+        // published by the pass itself rather than guessed at from a timestamp.
+        let calculationQueued = live.analyzingHistory
         let status = resolveSleepFreshness(
             hasCurrentNight: current,
             morningReady: calendar.component(.hour, from: now) >= 6,
@@ -2407,6 +2408,18 @@ struct SleepTimeEditor: View {
     @State private var previousBed: Date
     /// True while the #940 "no recorded data there" confirm is up; Save proceeds only on consent.
     @State private var confirmingDisjoint = false
+
+    /// Whether either end now sits on a different calendar day than the night was RECORDED on, i.e.
+    /// the wearer has deliberately moved the night. False for "Add a nap", which has no coverage to
+    /// have moved away from.
+    private var movedToAnotherDay: Bool {
+        guard let coverage else { return false }
+        let calendar = Calendar.current
+        let recordedBed = Date(timeIntervalSince1970: TimeInterval(coverage.lowerBound))
+        let recordedWake = Date(timeIntervalSince1970: TimeInterval(coverage.upperBound))
+        return !calendar.isDate(bed, inSameDayAs: recordedBed)
+            || !calendar.isDate(wake, inSameDayAs: recordedWake)
+    }
 
     /// `title`/`blurb`/`bedLabel`/`wakeLabel` default to the edit-an-existing-night wording; the
     /// "Add a nap" caller (#508) overrides them. The save logic is identical either way — adding a nap
@@ -2576,6 +2589,14 @@ struct SleepTimeEditor: View {
         // date back a day so the picker visibly shows the night the user meant. Pure rule + tests:
         // SleepEditGuard.autoCorrectedBed (Android twin in com.noop.analytics).
         .onChangeCompat(of: bed) { newBed in
+            // ...unless the wearer has moved the night to another DAY themselves. The rule judges a
+            // candidate against the night's RECORDED wake, so on a moved night an ordinary nudge of
+            // the time satisfies it and the chosen date is pulled back underneath them (found by
+            // review 2026-11-21, shut on Android first: ForgeSleepEditing's twin of this gate).
+            if movedToAnotherDay {
+                previousBed = newBed
+                return
+            }
             let corrected = SleepEditGuard.autoCorrectedBed(
                 previousBed: previousBed, candidateBed: newBed,
                 originalWake: coverage.map { Date(timeIntervalSince1970: TimeInterval($0.upperBound)) },

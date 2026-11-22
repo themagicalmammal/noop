@@ -58,6 +58,21 @@ object ImportProgress {
      */
     data class Problem(val kindKey: String?, val reason: String)
 
+    /**
+     * One import at a time, claimed here because this object is already the single owner of "an import is
+     * running" and a second owner could disagree with it.
+     *
+     * The tester log of 2026-11-22 holds nine `Import Health Connect: started` lines, two of them in the
+     * SAME second (18:46:12), each reading its own ten-year window and each counting its own records to
+     * over a million. They also overwrote each other's progress, so the screen and the notification
+     * described whichever had reported last. [state] alone cannot gate it: the importer calls [begin]
+     * after its first read, so two runs started together both see null.
+     */
+    private val slotHeld = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Claims the single import slot; false when one is already running. Released by [end]. */
+    fun claim(): Boolean = slotHeld.compareAndSet(false, true)
+
     private val _state = MutableStateFlow<State?>(null)
     private val _problems = MutableStateFlow<List<Problem>>(emptyList())
 
@@ -74,9 +89,6 @@ object ImportProgress {
      * nothing from one that could not be read.
      */
     val problems: StateFlow<List<Problem>> = _problems.asStateFlow()
-
-    /** True while an import is running, for a screen that only disables its buttons. */
-    val running: Boolean get() = _state.value != null
 
     private const val CHANNEL_ID = "noop_import_progress"
     private const val NOTIF_ID = 4215
@@ -146,9 +158,23 @@ object ImportProgress {
      * says nothing more than that the progress is gone. Safe to call when none was running.
      */
     fun end(context: Context) {
+        // Released BEFORE the early return: a run that failed before it called [begin] holds the slot
+        // just the same, and leaving it held would refuse every later import for the life of the process.
+        slotHeld.set(false)
         if (_state.value == null) return
         _state.value = null
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIF_ID) }
+    }
+
+    /**
+     * A line about the run's course for the strap log only, with nothing on screen.
+     *
+     * Which month a long import has reached is what makes an exported log readable afterwards, and it is
+     * not something to put in front of the wearer: a screen says the step and the count, and a month
+     * index would be a second, finer readout of the same progress.
+     */
+    fun note(context: Context, line: String) {
+        log(context, line)
     }
 
     /** The strap log, so an import's course sits in the same exported file as everything else. */

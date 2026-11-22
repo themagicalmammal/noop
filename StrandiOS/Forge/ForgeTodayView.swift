@@ -138,7 +138,10 @@ struct ForgeTodayView: View {
                         ForgeLargeHeader(title: "Today",
                                          subtitle: Repository.logicalDay(Date()).formatted(
                                              .dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(AppLanguage.activeLocale)),
-                                         onProfile: onProfile) { addMenu }
+                                         onProfile: onProfile) {
+                            ForgeCoachButton(page: .today, day: Repository.logicalDayKey(Date()))
+                            addMenu
+                        }
                             .id("forge-today-top")
                         VStack(alignment: .leading, spacing: 14) {
                             HealthAlertBanner()
@@ -218,7 +221,8 @@ struct ForgeTodayView: View {
             }
         }
         .background(ForgeBackground(tab: .today, showsMotif: true))
-        .refreshable { await repo.refresh(); await load() }
+        .refreshable { await ForgeConnectedRefresh.shared.pull(); await repo.refresh(); await load() }
+        .overlay(alignment: .top) { ForgeRefreshStrips() }
         // `task` also starts over each time Today comes back into view, so what was just logged on another page
         // is read then. A reload waits for the page's transition and for the rest of a burst of changes.
         .task(id: reloadKey) {
