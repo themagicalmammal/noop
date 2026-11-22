@@ -514,6 +514,7 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
                 ForgeSettingsPage.Lab -> LabSection(viewModel, onOpen)
                 ForgeSettingsPage.About -> AboutSection(onOpen)
                 ForgeSettingsPage.StrapHub -> ForgeStrapHubPage(
+                    viewModel = viewModel,
                     onOpenPage = onOpenPage,
                     onOpenSub = onOpen
                 )

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.DeviceHub
 import androidx.compose.material.icons.rounded.SettingsInputAntenna
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
@@ -31,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -57,15 +59,18 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun ForgeStrapHubPage(
+    viewModel: com.noop.ui.AppViewModel,
     onOpenPage: (ForgeSettingsPage) -> Unit,
     onOpenSub: (ForgeSettingsSub) -> Unit,
 ) {
     val colors = Forge.colors
+    val live by viewModel.live.collectAsStateWithLifecycle()
+    val activeName by viewModel.activeDeviceName.collectAsStateWithLifecycle()
 
-    // Device row: shows the active strap's connection state, opens Data Sources
+    // Device row: shows the active strap's connection state + name, opens Devices
     Row(
         Modifier.fillMaxWidth()
-            .clickable(role = Role.Button, onClick = { onOpenSub(ForgeSettingsSub.DataSources) })
+            .clickable(role = Role.Button, onClick = { onOpenSub(ForgeSettingsSub.Devices) })
             .background(colors.surface, RoundedCornerShape(ForgeMetrics.groupedRadius))
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -79,16 +84,27 @@ internal fun ForgeStrapHubPage(
         )
         Column(Modifier.weight(1f)) {
             Text(
-                stringResource(R.string.forge_device_row_title),
+                activeName ?: stringResource(R.string.forge_device_row_title),
                 style = Forge.type.title2,
                 color = colors.text
             )
             Text(
-                stringResource(R.string.forge_device_connect_hint),
+                if (live.connected) {
+                    val bat = live.batteryPct?.let { " · Battery ${it.toInt()}%" } ?: ""
+                    stringResource(R.string.forge_strap_connected) + bat
+                } else {
+                    stringResource(R.string.forge_strap_disconnected)
+                },
                 style = Forge.type.caption,
                 color = colors.textSecondary
             )
         }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = colors.textSecondary,
+            modifier = Modifier.size(20.dp)
+        )
     }
 
     ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 0.dp) {
@@ -123,7 +139,7 @@ internal fun ForgeStrapHubPage(
             ForgeTokens.Color.systemIndigo.resolve(),
             stringResource(R.string.forge_devices_row_title),
             stringResource(R.string.forge_devices_row_subtitle),
-            onClick = { onOpenSub(ForgeSettingsSub.DataSources) }
+            onClick = { onOpenSub(ForgeSettingsSub.Devices) }
         )
     }
 }
