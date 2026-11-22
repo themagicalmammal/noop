@@ -564,8 +564,7 @@ private fun DayNaps(night: CoreRead.Night, wakeDay: java.time.LocalDate, zone: Z
              modifier = Modifier.padding(horizontal = ForgeMetrics.space1))
         ForgeCard(Modifier.fillMaxWidth()) {
             naps.forEachIndexed { i, nap ->
-                if (i > 0) Box(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space2)
-                                   .height(ForgeMetrics.hairline).background(Forge.colors.divider))
+                if (i > 0) RowDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = Forge.colors.rest)
                     Spacer(Modifier.width(ForgeMetrics.space3))
@@ -600,7 +599,7 @@ private fun Times(night: CoreRead.Night, zone: ZoneId) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TimeColumn(Icons.Rounded.Bedtime, colors.rest, stringResource(R.string.forge_asleep),
                        clock(night.startTs, zone, clockFormat), Modifier.weight(1f))
-            Box(Modifier.width(ForgeMetrics.hairline).height(44.dp).background(colors.divider))
+            Box(Modifier.width(ForgeMetrics.hairline).height(44.dp).background(colors.divider.copy(alpha = 0.6f)))
             Spacer(Modifier.width(ForgeMetrics.space4))
             TimeColumn(Icons.Rounded.WbSunny, colors.effort, stringResource(R.string.forge_woke),
                        clock(night.endTs, zone, clockFormat), Modifier.weight(1f))

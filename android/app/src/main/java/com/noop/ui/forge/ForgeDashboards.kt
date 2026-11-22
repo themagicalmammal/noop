@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -588,7 +587,7 @@ internal fun DashboardGlanceCard(day: CoreRead.Day?, effortFormat: (Double) -> S
 
 @Composable
 private fun VerticalHairline() =
-    Box(Modifier.width(1.dp).fillMaxHeight().padding(top = 22.dp, bottom = 4.dp).background(Forge.colors.divider))
+    Box(Modifier.width(1.dp).fillMaxHeight().padding(top = 22.dp, bottom = 4.dp).background(Forge.colors.divider.copy(alpha = 0.6f)))
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.GlanceRing(
