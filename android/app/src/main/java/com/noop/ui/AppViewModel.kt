@@ -863,14 +863,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     var todayFooterLoadedSig: Int? = null
 
-    /**
-     * #849: the last computed Today footer state, cached so a re-mount can RESTORE it without recomputing.
-     * The Android bottom-tab NavHost disposes + recreates the Today composable on a tab switch (its plain
-     * `remember` state resets), so simply skipping the reload would blank the footer. Seeding the screen's
-     * `footer` from this cache on first composition keeps it populated while the redundant heavy reload is
-     * skipped. Updated in lockstep with [todayFooterLoadedSig]. `null` = nothing cached yet this process.
-     */
-    var todayFooterCache: TodayFooterState? = null
 
     /**
      * #849: the same re-mount guard for Today's pinned "Your cards" reads (Stress / Fitness age / Vitality),
