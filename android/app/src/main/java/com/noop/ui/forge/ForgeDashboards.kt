@@ -259,7 +259,7 @@ internal class DashboardDay(
 /** The header both dashboards share: the spaced wordmark, quick actions and Settings, and the day under it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun DashboardHeader(date: LocalDate, isToday: Boolean, battery: String?, unread: Int, onBattery: () -> Unit,
+internal fun DashboardHeader(date: LocalDate, isToday: Boolean, batteryPct: Double?, unread: Int, onBattery: () -> Unit,
                              onQuickActions: () -> Unit, onUpdates: () -> Unit, onCoach: (() -> Unit)?, onArrange: () -> Unit,
                              onPickDay: () -> Unit = {}) {
     val colors = Forge.colors
@@ -271,13 +271,8 @@ internal fun DashboardHeader(date: LocalDate, isToday: Boolean, battery: String?
                  modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onArrange))
             Spacer(Modifier.weight(1f))
             // The strap's battery, "+" for the quick actions, the updates bell and (while the coach is on) the coach.
-            if (battery != null) {
-                Row(Modifier.height(36.dp).background(colors.inset, CircleShape).clickable(onClick = onBattery)
-                        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.BatteryFull, null, tint = colors.text, modifier = Modifier.size(16.dp))
-                    Text(battery, style = Forge.type.footnote, color = colors.text)
-                }
+            if (batteryPct != null) {
+                BatteryPill(batteryPct, onClick = onBattery)
                 Spacer(Modifier.width(ForgeMetrics.space2))
             }
             HeaderIcon(Icons.Rounded.Add, stringResource(R.string.forge_db_quick_actions), onQuickActions)
