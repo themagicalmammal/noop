@@ -100,7 +100,7 @@ internal fun ForgeAgeLessPage(onBack: () -> Unit, onOpenRhythm: () -> Unit = {})
             stringResource(R.string.forge_ageless_title),
             onBack,
             trailing = {
-                GradientSquircleIcon(Icons.Rounded.HourglassBottom, Forge.colors.charge, 32.dp)
+                GradientCircleIcon(Icons.Rounded.HourglassBottom, Forge.colors.charge, 32.dp)
                 IconButton(onClick = { showAbout = true }) {
                     Icon(Icons.Rounded.Info, stringResource(R.string.forge_ageless_about), tint = Forge.colors.textSecondary)
                 }

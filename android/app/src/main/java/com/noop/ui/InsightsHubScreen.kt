@@ -64,7 +64,7 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Star
-import com.noop.ui.forge.GradientSquircleIcon
+import com.noop.ui.forge.GradientCircleIcon
 
 
 // MARK: - Insights Hub (v5)
@@ -108,7 +108,7 @@ fun InsightsHubScreen(vm: AppViewModel) {
         title = uiString(R.string.l10n_insights_hub_screen_insights_b4510362),
         subtitle = "Patterns in your own data: association, not cause.",
         trailing = {
-            GradientSquircleIcon(Icons.Rounded.Lightbulb, Color(0xFFFFCC00), 32.dp)
+            GradientCircleIcon(Icons.Rounded.Lightbulb, Color(0xFFFFCC00), 32.dp)
         }
     ) {
         if (!state.loaded) {

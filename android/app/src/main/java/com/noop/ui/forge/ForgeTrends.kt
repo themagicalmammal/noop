@@ -154,7 +154,7 @@ fun ForgeTrendsScreen(padding: PaddingValues, width: ForgeWidth, viewModel: com.
             // Opened as a page (from Health) it heads itself with a back arrow, as every page does; as a tab, plainly.
             if (onBack != null) PageTitle(stringResource(R.string.nav_trends), onBack,
                 trailing = {
-                    GradientSquircleIcon(Icons.Rounded.ShowChart, Forge.colors.charge, 32.dp)
+                    GradientCircleIcon(Icons.Rounded.ShowChart, Forge.colors.charge, 32.dp)
                 })
             else Text(stringResource(R.string.nav_trends), style = Forge.type.title1, color = Forge.sceneInk.text)
             Text(stringResource(R.string.forge_trends_subtitle), style = Forge.type.subhead, color = Forge.sceneInk.secondary)

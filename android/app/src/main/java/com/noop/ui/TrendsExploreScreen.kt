@@ -57,7 +57,7 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
-import com.noop.ui.forge.GradientSquircleIcon
+import com.noop.ui.forge.GradientCircleIcon
 
 
 // MARK: - Explore (Metric Explorer)
@@ -410,7 +410,7 @@ fun TrendsExploreScreen(vm: AppViewModel) {
         title = stringResource(R.string.nav_explore),
         subtitle = stringResource(R.string.explore_subtitle),
         trailing = {
-            GradientSquircleIcon(Icons.Rounded.GridView, Color(0xFF007AFF), 32.dp)
+            GradientCircleIcon(Icons.Rounded.GridView, Color(0xFF007AFF), 32.dp)
         }
     ) {
 
