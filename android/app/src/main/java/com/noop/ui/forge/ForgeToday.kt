@@ -183,6 +183,7 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
     val more = rememberMoreNavigator()
     val selectTab = LocalForgeTabSelect.current
     val openMore = LocalForgeOpenMore.current
+    val openBattery = LocalForgeOpenBattery.current
     val openSettings = LocalForgeOpenSettings.current
     if (quickActions) {
         ForgeQuickActionSheet(viewModel, onDismiss = { quickActions = false }) { action ->
@@ -372,7 +373,7 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
                             onWorkout = { if (viewModel.activeWorkout.value != null) liveWorkout = true else startWorkout = true },
                             workoutRunning = viewModel.activeWorkout.collectAsState().value != null,
                             onCustomize = { editingWidgets = true }, viewModel = viewModel,
-                            onBattery = { openMore?.invoke() ?: selectTab(ForgeTab.More) })
+                            onBattery = { openBattery?.invoke() ?: openMore?.invoke() ?: selectTab(ForgeTab.More) })
             // A running import, above everything: it is the answer to "why is nothing here yet" and the
             // page it was started from is not the page the wearer waits on. Draws nothing when none runs,
             // and it is shown on a past day too, because the import is not about the day on screen.
@@ -477,7 +478,7 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
             val coachOn = com.noop.ui.NoopPrefs.coachEnabled(context) && com.noop.ui.CoachTodayPrefs.shown(context)
             DashboardHeader(shown, isToday = shown == today,
                             battery = live.batteryPct?.let { stringResource(R.string.forge_percent, kotlin.math.round(it).toInt()) },
-                            unread = updateStore.unreadCount, onBattery = { selectTab(ForgeTab.More) },
+                            unread = updateStore.unreadCount, onBattery = { openBattery?.invoke() ?: selectTab(ForgeTab.More) },
                             onQuickActions = { quickActions = true }, onUpdates = { updatesOpen = true },
                             onCoach = if (coachOn) ({ more.push(MoreRoute.Dest(MoreDest.Coach)) }) else null,
                             onArrange = { arranging = style }, onPickDay = { dayPicker = true })

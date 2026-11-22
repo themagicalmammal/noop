@@ -162,10 +162,11 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
         verticalArrangement = Arrangement.spacedBy(ForgeMetrics.sectionGap),
     ) {
         val openMore = LocalForgeOpenMore.current
+        val openBattery = LocalForgeOpenBattery.current
         val openSettings = LocalForgeOpenSettings.current ?: openMore
         TabHeader(stringResource(R.string.nav_health), onProfile = { openSettings?.invoke() ?: run { settingsOpen = true } },
                   onSearch = rememberOpenSearch(),
-                  batteryPct = live.batteryPct, onBattery = { selectTab?.invoke(ForgeTab.More) })
+                  batteryPct = live.batteryPct, onBattery = { openBattery?.invoke() ?: selectTab?.invoke(ForgeTab.More) })
 
         // The tab's answer: how many of last night's vitals sat in the wearer's own range, then each by name.
         Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {

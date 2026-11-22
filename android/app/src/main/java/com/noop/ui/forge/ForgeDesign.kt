@@ -121,6 +121,9 @@ val LocalForgeOpenSettings = androidx.compose.runtime.compositionLocalOf<(() -> 
 
 /** Opens the dedicated search overlay from a tab header magnifier, as iOS pushes `ForgeRoute.search`; null in the shipped design. */
 val LocalForgeOpenSearch = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+/** Opens the battery screen over the tabs, as iOS pushes `TabRoute.battery`; null in the shipped design. */
+val LocalForgeOpenBattery = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+
 
 /**
  * The More page over the tabs, with its own search, profile, strap and every page it lists.

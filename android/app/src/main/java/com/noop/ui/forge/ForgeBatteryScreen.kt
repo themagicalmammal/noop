@@ -60,7 +60,7 @@ import androidx.compose.material.icons.rounded.Sync
  * and the refresh and manage-devices actions.
  */
 @Composable
-fun ForgeBatteryScreen(viewModel: AppViewModel, onClose: () -> Unit) {
+fun ForgeBatteryScreen(viewModel: AppViewModel, onClose: () -> Unit, onOpenDevices: () -> Unit) {
     val live by viewModel.live.collectAsState()
     val colors = Forge.colors
 
@@ -154,9 +154,9 @@ fun ForgeBatteryScreen(viewModel: AppViewModel, onClose: () -> Unit) {
                     )
                     if (pct != null) {
                         Text(
-                            "${pct.toInt()} %",
+                            "${pct.toInt()}%",
                             style = androidx.compose.ui.text.TextStyle(
-                                fontSize = 40.sp,
+                                fontSize = 30.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Forge.sceneInk.text,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
@@ -249,7 +249,7 @@ fun ForgeBatteryScreen(viewModel: AppViewModel, onClose: () -> Unit) {
                     icon = androidx.compose.material.icons.Icons.Rounded.DeviceHub,
                     colors = colors,
                     modifier = Modifier.weight(1f),
-                    onClick = onClose
+                    onClick = onOpenDevices
                 )
             }
         }

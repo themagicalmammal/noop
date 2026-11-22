@@ -106,6 +106,8 @@ fun ForgeRoot(viewModel: AppViewModel) {
     var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var searchOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var settingsPageStack by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<ForgeSettingsPage?>(null) }
+    var batteryOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+
     var moreNavStack by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
 
     // Opening a destination from the search overlay: close the search and open the More page with the destination pushed.
@@ -132,6 +134,8 @@ fun ForgeRoot(viewModel: AppViewModel) {
             LocalForgeOpenMore provides ({ moreOpen = true }),
             LocalForgeOpenSettings provides ({ settingsOpen = true }),
             LocalForgeOpenSearch provides ({ searchOpen = true }),
+            LocalForgeOpenBattery provides ({ batteryOpen = true }),
+
             // The tabs lie under the More page while it is open.
             LocalForgeCovered provides (LocalForgeCovered.current || moreOpen)) {
         ForgeShell { tab, padding, width ->
@@ -207,6 +211,12 @@ fun ForgeRoot(viewModel: AppViewModel) {
                 onOpenDest = { openFromSearch(it) },
                 onOpenSettingsPage = { openSettingsPageFromSearch(it) },
             )
+        }
+        // The battery screen, opened from a tab header's battery pill, as iOS pushes `TabRoute.battery`.
+        if (batteryOpen && ForgeDesign.preview) {
+            ForgeOverlayPage(onDismiss = { batteryOpen = false }) {
+                ForgeBatteryScreen(viewModel = viewModel, onClose = { batteryOpen = false }, onOpenDevices = { batteryOpen = false; settingsOpen = true; settingsPageStack = ForgeSettingsPage.DevicesSources })
+            }
         }
         // In the new design the coach has its own place while it is on (`ForgeTab.Coach`: a button beside the bar, a
         // rail entry on wide windows), as on iOS; the floating button is for the shipped tabs and a coach that is off.

@@ -7357,13 +7357,6 @@ Plotting each series as change from its own first reading puts them on one scale
     <string name="project_report_picture_add">Add a picture</string>
     <string name="project_report_picture_detail">A screenshot of what went wrong says more than a log</string>
     <string name="project_report_picture_remove">Remove the picture</string>
-<string name="forge_battery_title">Strap Battery</string>
-    <string name="forge_battery_charge">Charge</string>
-    <string name="forge_battery_voltage">Voltage</string>
-    <string name="forge_battery_status">Status</string>
-    <string name="forge_battery_charging">Charging</string>
-    <string name="forge_battery_not_charging">Not charging</string>
-    <string name="forge_battery_firmware">Firmware</string>
     <string name="forge_tile_week_total">This week %1$s · %2$s a day</string>
     <string name="forge_tile_a_day">%1$s a day</string>
     <string name="forge_tile_of_goal_today">%1$s of %2$s today</string>
@@ -7423,5 +7416,20 @@ Plotting each series as change from its own first reading puts them on one scale
     <string name="forge_g_nutrition_sub">Small · what is left of today</string>
     <string name="forge_nut_grams">%1$d g</string>
     <string name="forge_nut_grams_of">%1$d / %2$d g</string>
+    <string name="forge_battery_strap_battery">Strap battery</string>
+    <string name="forge_battery_subtitle">A live reading from your connected device.</string>
+    <string name="forge_battery_status_not_connected">Strap not connected</string>
+    <string name="forge_battery_charging_waiting">Charging · waiting for a reading</string>
+    <string name="forge_battery_waiting_reading">Waiting for a battery reading</string>
+    <string name="forge_battery_charging">Charging</string>
+    <string name="forge_battery_on_battery">On battery</string>
+    <string name="forge_battery_history">Battery history</string>
+    <string name="forge_battery_connection">Connection</string>
+    <string name="forge_battery_connected">Connected</string>
+    <string name="forge_battery_value_not_connected">Not connected</string>
+    <string name="forge_battery_voltage">Voltage</string>
+    <string name="forge_battery_last_reading">Last reading</string>
+    <string name="forge_battery_refresh">Refresh battery</string>
+    <string name="forge_battery_manage_devices">Manage devices</string>
 </resources>
 

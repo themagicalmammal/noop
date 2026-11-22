@@ -250,8 +250,9 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(ForgeMetrics.sectionGap),
     ) {
         val openMore = LocalForgeOpenMore.current
+        val openBattery = LocalForgeOpenBattery.current
         // The new design's header, as iOS's `ForgeLargeHeader`: the title with today's date, the profile at the end.
-        if (openMore != null) TabHeader(stringResource(R.string.forge_training), onProfile = LocalForgeOpenSettings.current ?: openMore, onSearch = rememberOpenSearch(), batteryPct = liveState.batteryPct, onBattery = { selectTab?.invoke(ForgeTab.More) })
+        if (openMore != null) TabHeader(stringResource(R.string.forge_training), onProfile = LocalForgeOpenSettings.current ?: openMore, onSearch = rememberOpenSearch(), batteryPct = liveState.batteryPct, onBattery = { openBattery?.invoke() ?: selectTab?.invoke(ForgeTab.More) })
         else Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space4), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.forge_training_overline).uppercase(), style = Forge.type.overline,
