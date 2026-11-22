@@ -1019,7 +1019,7 @@ internal fun BatteryPill(pct: Double, onClick: () -> Unit) {
                     size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
                     style = Stroke(width = stroke, cap = StrokeCap.Round))
         }
-        Text(pct.roundToInt().toString(), style = Forge.type.captionNumber.copy(fontWeight = FontWeight.SemiBold),
+        Text(pct.roundToInt().toString(), style = Forge.type.captionNumber.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
              color = tone.color, maxLines = 1)
     }
 }
