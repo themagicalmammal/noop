@@ -555,7 +555,6 @@ private fun InProgressCard(subtitle: String?, onResume: () -> Unit) {
     }
 }
 
-private val ICON_SIZE = 40.dp
 
 /** One startable line: the row starts at once, the settings button opens the choices first (`QuickStartRow`). */
 @Composable
@@ -661,10 +660,6 @@ private fun RoutineCard(routine: CoreTraining.Routine, onStart: () -> Unit, onEd
         }
     }
 }
-
-
-private fun longDate(ts: Long): String = Instant.ofEpochSecond(ts).atZone(ZoneId.systemDefault())
-    .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.getDefault()))
 
 /**
  * A year of training days (`TrainingActivityHeatmap`): one column per week, one row per weekday, the squares scaled
