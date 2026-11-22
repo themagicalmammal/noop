@@ -496,17 +496,6 @@ private fun changeColor(change: Int, higherIsBetter: Boolean?): Color = when {
 
 private fun signed(change: Int) = if (change > 0) "+$change%" else "$change%"
 
-@Composable
-private fun AverageRing(labelRes: Int, stats: TrendStats, tint: Color, higherIsBetter: Boolean?, metric: OrganicMetric,
-                        format: (Double) -> String = WHOLE_NUMBER) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(labelRes).uppercase(), style = Forge.type.overline, color = tint, maxLines = 1)
-        OrganicRing(stats.average, tint, 96.dp, metric, format = format)
-        val change = stats.change
-        Text(change?.let(::signed) ?: " ", style = Forge.type.captionNumber,
-             color = change?.let { changeColor(it, higherIsBetter) } ?: Forge.colors.textTertiary, maxLines = 1)
-    }
-}
 
 @Composable
 private fun TrendCard(titleRes: Int, unit: String, stats: TrendStats, days: Int, tint: Color, higherIsBetter: Boolean,
