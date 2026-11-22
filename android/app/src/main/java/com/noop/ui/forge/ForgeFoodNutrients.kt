@@ -203,7 +203,7 @@ internal fun ForgeFoodNutrientsPage(week: CoreFood.NutrientReport, day: CoreFood
                  modifier = Modifier.padding(top = ForgeMetrics.space3))
             ForgeCard(Modifier.fillMaxWidth()) {
                 keys.mapNotNull { key -> report.rows.firstOrNull { it.nutrient == key } }.forEachIndexed { index, row ->
-                    if (index > 0) androidx.compose.material3.HorizontalDivider(color = Forge.colors.divider)
+                    if (index > 0) ForgeDivider()
                     val estimated = row.estimatedShare + row.modelShare
                     val tint = when (row.status) {
                         "attention" -> Forge.colors.effort

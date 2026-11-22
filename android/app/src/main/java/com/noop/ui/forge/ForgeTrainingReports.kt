@@ -450,7 +450,7 @@ private fun androidx.compose.foundation.layout.RowScope.CardioFigure(value: Stri
 @Composable
 private fun CardioSessionRow(session: CoreTrainingReports.CardioSession, units: UnitSystem, divider: Boolean, onOpen: () -> Unit) {
     val colors = Forge.colors
-    if (divider) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+    if (divider) ForgeDivider(startPadding = 68.dp)
     val context = LocalContext.current
     val bpmAvg: (Int) -> String = { context.getString(R.string.forge_cd_bpm_avg, it) }
     val parts = buildList {

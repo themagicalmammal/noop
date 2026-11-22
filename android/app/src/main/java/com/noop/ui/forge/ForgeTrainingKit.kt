@@ -442,8 +442,7 @@ fun ExplainerRows(items: List<ExplainerItem>, onOpen: (ExplainerItem) -> Unit) {
              modifier = Modifier.padding(horizontal = ForgeMetrics.space1))
         ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
             items.forEachIndexed { i, item ->
-                if (i > 0) androidx.compose.material3.HorizontalDivider(color = Forge.colors.border.copy(alpha = 0.5f),
-                    thickness = ForgeMetrics.hairline, modifier = Modifier.padding(start = 56.dp))
+                if (i > 0) ForgeDivider(startPadding = 56.dp)
                 Row(Modifier.fillMaxWidth().clickable { onOpen(item) }.padding(ForgeMetrics.space3),
                     verticalAlignment = Alignment.CenterVertically) {
                     StatusBadge(item.icon, TrainingTint.cyan, 32.dp)

@@ -96,7 +96,7 @@ internal fun ChargeBreakdownSheet(viewModel: AppViewModel, onHowCalculated: (() 
                 if (drivers.isEmpty()) {
                     Text(stringResource(R.string.forge_cb_none), style = Forge.type.headline, color = Forge.colors.text)
                 } else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HorizontalDivider(color = Forge.colors.divider)
+                    ForgeDivider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.forge_cb_section).uppercase(), style = Forge.type.overline,
                              color = Forge.colors.textSecondary, modifier = Modifier.weight(1f))

@@ -323,7 +323,7 @@ private fun DomainsCard(week: CoreAgeLess.Week) {
     ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
             week.domains.forEachIndexed { i, d ->
-                if (i > 0) Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+                if (i > 0) ForgeDivider()
                 val (icon, tint) = when (d.domain) {
                     "sleep" -> Icons.Rounded.Bedtime to colors.rest
                     "activity" -> Icons.AutoMirrored.Rounded.DirectionsWalk to ForgeTokens.StrandPalette.metricAmber.resolve()

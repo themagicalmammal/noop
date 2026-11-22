@@ -260,7 +260,7 @@ internal fun ForgeEffortPage(viewModel: AppViewModel, effortStored: Double?, cha
             } else ForgeCard(Modifier.fillMaxWidth()) {
                 val clock = rememberClockFormatter()
                 todays.forEachIndexed { i, row ->
-                    if (i > 0) Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+                    if (i > 0) ForgeDivider()
                     val minutes = ((row.durationS ?: (row.endTs - row.startTs).toDouble()) / 60).toInt()
                     // Each session opens itself, as iOS's rows push `ForgeRoute.workout`.
                     Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { openWorkout = row }
@@ -337,7 +337,7 @@ internal fun ForgeRestPage(viewModel: AppViewModel, rest: Double?, onBack: () ->
                      style = Forge.type.title2, color = Forge.sceneInk.text, modifier = Modifier.padding(horizontal = ForgeMetrics.space1))
                 ForgeCard(Modifier.fillMaxWidth()) {
                     factors.forEachIndexed { i, (label, metric) ->
-                        if (i > 0) Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+                        if (i > 0) ForgeDivider()
                         val latest = metric.latest; val typical = metric.typical
                         val delta = if (latest != null && typical != null) {
                             if (latest - typical >= 2) 1 else if (latest - typical <= -2) -1 else 0
@@ -456,7 +456,7 @@ internal fun ForgeChargePage(viewModel: AppViewModel, onBack: () -> Unit, onHist
             }
             ForgeCard(Modifier.fillMaxWidth()) {
                 drivers.forEachIndexed { i, d ->
-                    if (i > 0) Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+                    if (i > 0) ForgeDivider()
                     val range = ranges[d.label]
                     val decimals = if (d.label == com.noop.analytics.ChargeDriverLabel.HEART_RATE_VARIABILITY ||
                                        d.label == com.noop.analytics.ChargeDriverLabel.RESTING_HEART_RATE) 0 else 1

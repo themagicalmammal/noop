@@ -808,7 +808,7 @@ internal fun HubRow(icon: ImageVector, tint: Color, title: String, subtitle: Str
 
 @Composable
 internal fun HubDivider() {
-    HorizontalDivider(color = Forge.colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 66.dp))
+    ForgeDivider(startPadding = 66.dp)
 }
 
 /**
@@ -1695,7 +1695,7 @@ internal fun forgeToggleColors(): androidx.compose.material3.CheckboxColors = an
 
 @Composable
 internal fun RowDivider() {
-    HorizontalDivider(color = Forge.colors.divider.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = 2.dp))
+    ForgeDivider(topSpacing = 2.dp, bottomSpacing = 2.dp)
 }
 
 /** Minus, the value, plus: the iOS stepper the classic Settings mirror. */

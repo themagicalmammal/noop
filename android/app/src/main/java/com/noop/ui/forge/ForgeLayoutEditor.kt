@@ -180,7 +180,7 @@ internal fun EditorGroup(title: String?, footer: String?, content: @Composable C
 
 @Composable
 private fun RowRule() {
-    HorizontalDivider(color = Forge.colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 60.dp))
+    ForgeDivider(startPadding = 60.dp)
 }
 
 /**

@@ -208,7 +208,7 @@ private fun SuggestionCard(r: CoreActivity.Result, item: CoreActivity.Item, more
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text(r.label("housework")) },
                             onClick = { menu = false; onAnswer("housework", null) })
-                        androidx.compose.material3.HorizontalDivider()
+                        ForgeDivider()
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text(r.label("adjust")) },
                             onClick = { menu = false; onOther() })

@@ -536,7 +536,7 @@ private fun NewDesignHeader(date: LocalDate, isToday: Boolean, backfilling: Bool
                 ForgeMenuItem(stringResource(if (workoutRunning) R.string.forge_log_back_to_workout else R.string.forge_qa_start_workout),
                               Icons.AutoMirrored.Rounded.DirectionsRun) { close(); onWorkout() }
                 ForgeMenuItem(stringResource(R.string.forge_log_add_entry), Icons.Rounded.EditNote) { close(); onQuickActions() }
-                HorizontalDivider(color = Forge.colors.divider)
+                ForgeDivider()
                 ForgeMenuItem(stringResource(R.string.forge_lay_customize_today), Icons.Rounded.GridView) { close(); onCustomize() }
             }
         }

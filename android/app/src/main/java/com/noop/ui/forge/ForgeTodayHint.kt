@@ -309,7 +309,7 @@ internal fun TodayHintCard(viewModel: AppViewModel, day: String, onCharge: () ->
         }
         if (hints.size > 1) {
             if (open) hints.drop(1).forEach { h ->
-                Box(Modifier.padding(start = 52.dp, top = ForgeMetrics.space2).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+                ForgeDivider(startPadding = 52.dp, topSpacing = ForgeMetrics.space2)
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { act(h) }.padding(top = ForgeMetrics.space2),
                     verticalAlignment = Alignment.CenterVertically) {
                     HintMark(h.source)

@@ -128,7 +128,7 @@ internal fun SleepTonightCard(viewModel: AppViewModel, need: Double, onOpen: () 
             }
         }
         Spacer(Modifier.height(ForgeMetrics.space3))
-        Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+        ForgeDivider()
         Spacer(Modifier.height(ForgeMetrics.space3))
         Text(stringResource(R.string.forge_sl_need_alarm, TodayTimeline.hoursMinutes(need), wake.format(clock)),
              style = Forge.type.subhead, color = colors.textSecondary)
@@ -423,10 +423,10 @@ internal fun SleepShaped(night: CoreRead.Night, model: com.noop.ui.SleepModel?, 
                 }
             }
             if (rings.isNotEmpty() && rest.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space3).height(ForgeMetrics.hairline).background(colors.divider))
+                ForgeDivider(topSpacing = ForgeMetrics.space3, bottomSpacing = ForgeMetrics.space3)
             }
             rest.forEachIndexed { i, r ->
-                if (i > 0) Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+                if (i > 0) ForgeDivider()
                 ShapedRow(r)
             }
         }
@@ -720,7 +720,7 @@ internal fun SleepAlarms(viewModel: AppViewModel, onOpen: () -> Unit) {
         ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
             AlarmRow(Icons.Rounded.Alarm, stringResource(R.string.forge_sl_smart_alarm),
                      stringResource(R.string.forge_sl_smart_alarm_sub, wake.format(clock)), onOpen)
-            Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+            ForgeDivider(startPadding = 56.dp)
             AlarmRow(Icons.Rounded.Bedtime, stringResource(R.string.forge_sl_bedtime), reminder, onOpen)
         }
     }

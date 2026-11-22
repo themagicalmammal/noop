@@ -118,7 +118,7 @@ internal fun ForgeWorkoutsPage(viewModel: AppViewModel, onBack: () -> Unit) {
                  modifier = Modifier.padding(start = ForgeMetrics.space1, top = ForgeMetrics.space1))
             ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
                 week.forEachIndexed { i, row ->
-                    if (i > 0) Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+                    if (i > 0) ForgeDivider(startPadding = 64.dp)
                     SessionRow(viewModel, row, onOpen = { detail = row }, onEdit = { r, copy -> editing = r to copy })
                 }
             }

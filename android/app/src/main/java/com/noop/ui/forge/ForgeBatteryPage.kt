@@ -69,6 +69,5 @@ private fun BatteryRow(label: String, value: String) {
 
 @Composable
 private fun DividerRow(colors: ForgeColors) {
-    androidx.compose.material3.HorizontalDivider(
-        Modifier.padding(top = ForgeMetrics.space2), color = colors.divider)
+    ForgeDivider(topSpacing = ForgeMetrics.space2)
 }

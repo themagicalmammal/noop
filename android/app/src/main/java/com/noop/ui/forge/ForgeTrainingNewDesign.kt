@@ -214,7 +214,7 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, onOpen: (WorkoutRow)
     val distanceSystem = com.noop.ui.UnitPrefs.distanceSystem(androidx.compose.ui.platform.LocalContext.current)
     ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
         rows.forEachIndexed { i, row ->
-            if (i > 0) Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+            if (i > 0) ForgeDivider(startPadding = 64.dp)
             val start = java.time.Instant.ofEpochSecond(row.startTs).atZone(zone)
             val minutes = ((row.durationS ?: (row.endTs - row.startTs).coerceAtLeast(0).toDouble()) / 60).toInt()
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 12.dp)
@@ -249,7 +249,7 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, onOpen: (WorkoutRow)
 internal fun TrainingGroupRow(icon: ImageVector, tint: Color, title: String, subtitle: String, divider: Boolean, onClick: () -> Unit) {
     // iOS's `ForgeRow` without `compact`: a coloured glyph on a wash circle, not the dense settings tile.
     val colors = Forge.colors
-    if (divider) Box(Modifier.padding(start = 66.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+    if (divider) ForgeDivider(startPadding = 66.dp)
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = ForgeMetrics.space4, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         GradientCircleIcon(icon, tint, 26.dp)

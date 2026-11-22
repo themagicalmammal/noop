@@ -183,10 +183,10 @@ private fun ForgeStandingCard(o: CoreTrainingLoad.Output, onStrength: (() -> Uni
         Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
             ForgeLaneRow(TrainingLane.Strength, o.strength, o.strengthVerdict, strengthFigure(o.strength),
                          strengthEvidence(o.strength), strengthCaveat(o), provisionalNote(o) ?: capNote(o.strength), onStrength)
-            Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+            ForgeDivider()
             ForgeLaneRow(TrainingLane.Cardio, o.cardio, o.cardioVerdict, cardioFigure(o.cardio), cardioEvidence(o.cardio),
                          cardioCaveat(o), capNote(o.cardio), onCardio)
-            Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+            ForgeDivider()
             Row(verticalAlignment = Alignment.Top) {
                 StatusBadge(a.icon, a.color, 32.dp)
                 Spacer(Modifier.width(ForgeMetrics.space2))
@@ -265,7 +265,7 @@ private fun ForgeHistoryCard(o: CoreTrainingLoad.Output) {
         ForgeCard(Modifier.fillMaxWidth()) {
             LoadRatioChart(o.ratios.map { it.day }, o.ratios.map { it.strength }, o.ratios.map { it.cardio })
             Spacer(Modifier.height(ForgeMetrics.space3))
-            Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(Forge.colors.divider))
+            ForgeDivider()
             Spacer(Modifier.height(ForgeMetrics.space3))
             StatusHistoryStrip(o.history.map { Triple(it.day, it.strength, it.cardio) })
             Spacer(Modifier.height(ForgeMetrics.space2))
@@ -299,7 +299,7 @@ private fun ForgeDevelopment(o: CoreTrainingLoad.Output, open: (LoadDetail) -> U
 @Composable
 private fun DevelopmentRow(icon: ImageVector, tint: Color, title: String, subtitle: String, onClick: () -> Unit) {
     val colors = Forge.colors
-    Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+    ForgeDivider(startPadding = 68.dp)
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = ForgeMetrics.space4, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).background(tint, RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
@@ -839,12 +839,12 @@ private fun CardioDevelopment(o: CoreTrainingLoad.Output) {
         }
         o.exerciseVO2max?.let {
             Spacer(Modifier.height(ForgeMetrics.space3))
-            androidx.compose.material3.HorizontalDivider(color = Forge.colors.border.copy(alpha = 0.5f), thickness = ForgeMetrics.hairline)
+            ForgeDivider()
             Spacer(Modifier.height(ForgeMetrics.space3))
             ExerciseVO2maxRow(it)
         }
         Spacer(Modifier.height(ForgeMetrics.space3))
-        androidx.compose.material3.HorizontalDivider(color = Forge.colors.border.copy(alpha = 0.5f), thickness = ForgeMetrics.hairline)
+        ForgeDivider()
         Spacer(Modifier.height(ForgeMetrics.space3))
         EvidenceRow(o)
     }
@@ -936,7 +936,7 @@ private fun ShapeCard(o: CoreTrainingLoad.Output) {
     LoadSection(stringResource(R.string.forge_tl_shape), stringResource(R.string.forge_tl_spread_ramp)) { ForgeCard(Modifier.fillMaxWidth()) {
         ShapeRow(Icons.Rounded.FitnessCenter, stringResource(R.string.forge_th_strength), o.strength)
         Spacer(Modifier.height(ForgeMetrics.space3))
-        androidx.compose.material3.HorizontalDivider(color = Forge.colors.border.copy(alpha = 0.5f), thickness = ForgeMetrics.hairline)
+        ForgeDivider()
         Spacer(Modifier.height(ForgeMetrics.space3))
         ShapeRow(Icons.Rounded.Favorite, stringResource(R.string.forge_tl_cardiovascular), o.cardio)
         Spacer(Modifier.height(ForgeMetrics.space3))
@@ -1051,8 +1051,7 @@ private fun LoadDetailPage(o: CoreTrainingLoad.Output, d: LoadDetail, onClose: (
                        R.string.forge_tl_sources to R.string.forge_tl_method_sources).forEachIndexed { i, (t, d) ->
                     if (i > 0) {
                         Spacer(Modifier.height(ForgeMetrics.space3))
-                        androidx.compose.material3.HorizontalDivider(color = Forge.colors.border.copy(alpha = 0.5f),
-                                                                    thickness = ForgeMetrics.hairline)
+                        ForgeDivider()
                         Spacer(Modifier.height(ForgeMetrics.space3))
                     }
                     Text(stringResource(t), style = Forge.type.headline, color = Forge.colors.text)

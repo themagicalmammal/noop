@@ -200,7 +200,7 @@ private fun BodyDevelopmentCard(b: CoreBody.Snapshot, window: Int, onWindow: (In
                      style = Forge.type.subhead, color = colors.textSecondary)
             }
             if (b.changes.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+                ForgeDivider()
                 val scale = maxOf(b.changes.maxOf { kotlin.math.abs(it.deltaCm) }, 0.5)
                 b.changes.forEach { ChangeRow(it, scale) }
             }
@@ -321,7 +321,7 @@ private fun BodyFatCard(b: CoreBody.Snapshot) {
             }
             val bySource = b.bodyFat.groupBy { it.source }.toSortedMap()
             if (bySource.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+                ForgeDivider()
                 bySource.forEach { (source, points) ->
                     val newest = points.last()
                     Row(verticalAlignment = Alignment.CenterVertically) {

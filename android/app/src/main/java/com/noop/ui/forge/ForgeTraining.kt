@@ -638,8 +638,7 @@ private fun QuickStartCard(todayTitles: List<String>, onStrength: () -> Unit, on
 
 @Composable
 private fun QuickStartDivider() {
-    HorizontalDivider(color = Forge.colors.divider.copy(alpha = 0.5f), thickness = ForgeMetrics.hairline,
-                      modifier = Modifier.padding(start = ICON_SIZE + ForgeMetrics.space3))
+    ForgeDivider(startPadding = ICON_SIZE + ForgeMetrics.space3)
 }
 
 @Composable
@@ -1174,7 +1173,7 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
                 DropdownMenuItem(text = { Text(stringResource(R.string.forge_lg_add_exercise)) },
                                  leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                                  onClick = { dismiss(); picking = true })
-                HorizontalDivider()
+                ForgeDivider()
                 listOf("focus" to R.string.forge_wl_focus, "list" to R.string.forge_wl_list,
                        "compact" to R.string.forge_wl_compact).forEach { (id, label) ->
                     DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
@@ -1182,7 +1181,7 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
                         com.noop.ui.NoopPrefs.of(context).edit().putString(WORKOUT_LAYOUT, id).apply()
                     }, leadingIcon = { if (layout == id) Icon(Icons.Rounded.Check, contentDescription = null) else Spacer(Modifier.size(24.dp)) })
                 }
-                HorizontalDivider()
+                ForgeDivider()
                 DropdownMenuItem(text = { Text(stringResource(R.string.forge_lg_discard), color = ForgeTokens.Color.systemRed.resolve()) },
                                  leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = ForgeTokens.Color.systemRed.resolve()) },
                                  onClick = { dismiss(); confirmingDiscard = true })

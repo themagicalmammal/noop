@@ -198,7 +198,7 @@ internal fun TodayChangesForge(onOpen: () -> Unit, strapId: String = "my-whoop")
         }
         val moved = list.filter { it.verdict == ChangeSummary.Verdict.Better || it.verdict == ChangeSummary.Verdict.Worse }.take(3)
         moved.forEachIndexed { i, row ->
-            if (i > 0) Box(Modifier.padding(start = 40.dp).fillMaxWidth().height(0.5.dp).background(colors.divider))
+            if (i > 0) ForgeDivider(startPadding = 40.dp)
             val tint = row.measure.tile?.tileTint() ?: colors.rest
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GradientSquircleIcon(row.measure.tile?.icon ?: Icons.Rounded.Bedtime, tint, 22.dp)

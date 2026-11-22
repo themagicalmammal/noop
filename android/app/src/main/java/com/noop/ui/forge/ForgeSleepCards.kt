@@ -64,9 +64,9 @@ internal fun StagesVsTypicalCard(deep: Double, rem: Double, light: Double, days:
         }
         ForgeCard(Modifier.fillMaxWidth()) {
             StageRow(stringResource(R.string.forge_stage_deep), deep, typicalStageMin(days) { it.deepMin }, total, colors.sleepDeep)
-            HorizontalDivider(color = colors.divider.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = ForgeMetrics.space3))
+            ForgeDivider(topSpacing = ForgeMetrics.space3, bottomSpacing = ForgeMetrics.space3)
             StageRow(stringResource(R.string.forge_stage_rem), rem, typicalStageMin(days) { it.remMin }, total, colors.sleepRem)
-            HorizontalDivider(color = colors.divider.copy(alpha = 0.4f), modifier = Modifier.padding(vertical = ForgeMetrics.space3))
+            ForgeDivider(topSpacing = ForgeMetrics.space3, bottomSpacing = ForgeMetrics.space3)
             StageRow(stringResource(R.string.forge_stage_light), light, typicalStageMin(days) { it.lightMin }, total, colors.sleepLight)
         }
     }

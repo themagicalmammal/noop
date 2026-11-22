@@ -3,11 +3,18 @@ package com.noop.ui.forge
 import com.noop.ui.AppearancePrefs
 import com.noop.ui.AppearanceMode
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -366,4 +373,18 @@ fun ForgeTheme(dark: Boolean = forgeDark(), content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalForgeColors provides colors) {
         MaterialTheme(colorScheme = material, typography = forgeTypography, content = content)
     }
+}
+
+/** The reference divider: a hairline Box in `colors.divider`, as drawn in SleepTonightCard. */
+@Composable
+internal fun ForgeDivider(
+    modifier: Modifier = Modifier,
+    startPadding: Dp = 0.dp,
+    topSpacing: Dp = 0.dp,
+    bottomSpacing: Dp = 0.dp,
+) {
+    val colors = Forge.colors
+    if (topSpacing > 0.dp) Spacer(Modifier.height(topSpacing))
+    Box(Modifier.fillMaxWidth().then(modifier).padding(start = startPadding).height(ForgeMetrics.hairline).background(colors.divider))
+    if (bottomSpacing > 0.dp) Spacer(Modifier.height(bottomSpacing))
 }

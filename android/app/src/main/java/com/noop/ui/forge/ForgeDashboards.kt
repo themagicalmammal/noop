@@ -576,7 +576,7 @@ internal fun DashboardGlanceCard(day: CoreRead.Day?, effortFormat: (Double) -> S
                             stringResource(if ((rest ?: 0.0) >= 70) R.string.forge_db_regen_ok else R.string.forge_db_regen_catching))
                     } ?: stringResource(R.string.forge_db_no_sleep)) { onOpen(CoreRead.Metric.Rest) }
             }
-            HorizontalDivider(color = colors.divider)
+            ForgeDivider()
             val tone = when { critical -> ForgeTokens.StrandPalette.statusCritical.resolve(); warning -> ForgeTokens.StrandPalette.statusWarning.resolve()
                               else -> ForgeTokens.StrandPalette.statusPositive.resolve() }
             Row(Modifier.fillMaxWidth().clickable(onClick = onHealth), verticalAlignment = Alignment.CenterVertically,
@@ -684,7 +684,7 @@ internal fun DashboardHealthList(cards: List<DashboardCard>, d: DashboardDay, hi
         ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
             Column {
                 cards.forEachIndexed { i, card ->
-                    if (i > 0) HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 40.dp))
+                    if (i > 0) ForgeDivider(startPadding = 40.dp)
                     Row(Modifier.fillMaxWidth().clickable { onOpen(card) }.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GradientCircleIcon(card.icon, cardTint(card), 18.dp)
@@ -698,7 +698,7 @@ internal fun DashboardHealthList(cards: List<DashboardCard>, d: DashboardDay, hi
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.textTertiary, modifier = Modifier.size(12.dp))
                     }
                 }
-                HorizontalDivider(color = colors.divider)
+                ForgeDivider()
                 Row(Modifier.fillMaxWidth().clickable(onClick = onAll).padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.forge_db_show_all), style = Forge.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = colors.accent)

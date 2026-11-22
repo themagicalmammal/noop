@@ -644,7 +644,7 @@ private fun RowsCard(entries: List<TodayTimeline.Entry>, context: Context, isNew
         Column(Modifier.fillMaxWidth()) {
             entries.forEachIndexed { index, entry ->
                 if (index > 0) {
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).padding(start = 60.dp).background(Forge.colors.divider))
+                    ForgeDivider(startPadding = 60.dp)
                 }
                 Box(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {

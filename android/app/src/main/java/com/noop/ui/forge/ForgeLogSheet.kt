@@ -96,7 +96,7 @@ internal fun ForgeLogSheet(coachOn: Boolean, onDismiss: () -> Unit, coachPhotos:
                         onPick(ForgeLogChoice.CoachPhoto)
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.divider))
+                ForgeDivider()
             }
             Text(stringResource(R.string.forge_log_yourself), style = section, color = colors.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2),
