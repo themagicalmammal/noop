@@ -100,9 +100,7 @@ internal fun ForgeAgeLessPage(onBack: () -> Unit, onOpenRhythm: () -> Unit = {})
             stringResource(R.string.forge_ageless_title),
             onBack,
             trailing = {
-                CoachPicture(mainIcon = Icons.Rounded.HourglassBottom, accentAIcon = Icons.Rounded.Favorite,
-                             accentBIcon = Icons.Rounded.Star, tint = Forge.colors.charge, size = 72,
-                             modifier = Modifier.padding(end = ForgeMetrics.space2))
+                GradientSquircleIcon(Icons.Rounded.HourglassBottom, Forge.colors.charge, 48.dp)
                 IconButton(onClick = { showAbout = true }) {
                     Icon(Icons.Rounded.Info, stringResource(R.string.forge_ageless_about), tint = Forge.colors.textSecondary)
                 }

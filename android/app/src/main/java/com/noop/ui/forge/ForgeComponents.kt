@@ -573,7 +573,7 @@ fun CoachPicture(
             imageVector = mainIcon,
             contentDescription = null,
             tint = androidx.compose.ui.graphics.Color.White,
-            modifier = Modifier.size((size * 0.34).dp),
+            modifier = Modifier.size((size * 0.34).dp).align(Alignment.Center),
         )
         // Accent A only (iOS does not render accentB): a small filled motif on a surface circle,
         // offset top-right from centre (iOS: x side*0.33, y -side*0.30).

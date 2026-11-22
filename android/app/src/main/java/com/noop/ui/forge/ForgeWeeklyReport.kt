@@ -129,9 +129,7 @@ internal fun ForgeWeeklyReportPage(viewModel: AppViewModel, onBack: () -> Unit, 
     SettingsColumn {
         PageTitle(null, onBack,
             trailing = {
-                CoachPicture(mainIcon = Icons.Rounded.CalendarMonth, accentAIcon = Icons.Rounded.ShowChart,
-                             accentBIcon = Icons.Rounded.Star, tint = Forge.colors.accent, size = 72,
-                             modifier = Modifier.padding(end = ForgeMetrics.space2))
+                GradientSquircleIcon(Icons.Rounded.CalendarMonth, Forge.colors.accent, 48.dp)
             })
         val first = LocalDate.parse(thisWeek.days.first()); val last = LocalDate.parse(thisWeek.days.last())
         Column(Modifier.padding(horizontal = ForgeMetrics.space1)) {

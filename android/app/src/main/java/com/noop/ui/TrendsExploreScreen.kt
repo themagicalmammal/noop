@@ -54,10 +54,10 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import com.noop.ui.forge.CoachPicture
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import com.noop.ui.forge.GradientSquircleIcon
 
 
 // MARK: - Explore (Metric Explorer)
@@ -410,14 +410,7 @@ fun TrendsExploreScreen(vm: AppViewModel) {
         title = stringResource(R.string.nav_explore),
         subtitle = stringResource(R.string.explore_subtitle),
         trailing = {
-            CoachPicture(
-                mainIcon = Icons.Rounded.GridView,
-                accentAIcon = Icons.Rounded.Search,
-                accentBIcon = Icons.Rounded.Star,
-                tint = Color(0xFF007AFF),
-                size = 72,
-                modifier = Modifier.padding(end = 8.dp)
-            )
+            GradientSquircleIcon(Icons.Rounded.GridView, Color(0xFF007AFF), 48.dp)
         }
     ) {
 
