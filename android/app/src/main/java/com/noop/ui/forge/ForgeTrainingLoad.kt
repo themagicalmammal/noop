@@ -510,23 +510,6 @@ private fun TintedCard(tint: Color, content: @Composable ColumnScope.() -> Unit)
            verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2), content = content)
 }
 
-@Composable
-private fun StatementCard(o: CoreTrainingLoad.Output) {
-    val a = advice(o)
-    TintedCard(a.color) {
-        Text(stringResource(R.string.forge_tl_what_it_means).uppercase(), style = Forge.type.overline,
-             color = Forge.colors.textSecondary)
-        Row(verticalAlignment = Alignment.Top) {
-            StatusBadge(a.icon, a.color, 40.dp)
-            Spacer(Modifier.width(ForgeMetrics.space2))
-            Text(a.text, style = Forge.type.subhead, color = Forge.colors.text, modifier = Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
-            VerdictTile(stringResource(R.string.forge_th_strength), o.strengthVerdict, o.strength, Modifier.weight(1f))
-            VerdictTile(stringResource(R.string.forge_tl_cardio), o.cardioVerdict, o.cardio, Modifier.weight(1f))
-        }
-    }
-}
 
 @Composable
 private fun VerdictTile(title: String, verdict: CoreTrainingLoad.Verdict?, lane: CoreTrainingLoad.Lane, modifier: Modifier) {
@@ -698,46 +681,6 @@ private fun sessionText(l: CoreTrainingLoad.Lane): String =
 private fun sessionQuota(l: CoreTrainingLoad.Lane): String? =
     if (l.possibleCount > 0) stringResource(R.string.forge_tl_sessions_rated, l.measuredCount, l.possibleCount) else null
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SummaryGrid(o: CoreTrainingLoad.Output, open: (LoadDetail) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
-            SummaryTile(Icons.Rounded.ShowChart, TrainingTint.positive, stringResource(R.string.forge_tl_adaptation),
-                        modifier = Modifier.weight(1f).fillMaxHeight(), onClick = { open(LoadDetail.Adaptation) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AdaptationMini(TrainingLane.Strength, o.strengthAdaptation)
-                    AdaptationMini(TrainingLane.Cardio, o.cardioAdaptation)
-                }
-            }
-            SummaryTile(Icons.Rounded.Bedtime, recoveryTint(o), stringResource(R.string.forge_tl_recovery),
-                        detail = recoverySummary(o), modifier = Modifier.weight(1f).fillMaxHeight(), onClick = { open(LoadDetail.Recovery) }) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    RecoveryDot(o, stringResource(R.string.forge_tl_hrv), "hrv")
-                    RecoveryDot(o, stringResource(R.string.forge_tl_rhr), "rhr")
-                    RecoveryDot(o, stringResource(R.string.forge_tl_breathing), "respRate")
-                }
-            }
-        }
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
-            SummaryTile(Icons.Rounded.CalendarMonth, TrainingTint.cyan, stringResource(R.string.forge_tl_last_8_weeks),
-                        modifier = Modifier.weight(1f).fillMaxHeight(), onClick = { open(LoadDetail.History) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HistoryMini(TrainingLane.Strength, o.history.takeLast(8).map { it.strength })
-                    HistoryMini(TrainingLane.Cardio, o.history.takeLast(8).map { it.cardio })
-                }
-            }
-            val s = o.session
-            val detail = listOfNotNull(
-                s.percent?.let { signedPercent(it) + " · " + comparison(it) } ?: stringResource(R.string.forge_tl_needs_two_weeks),
-                sessionQuota(s)).joinToString("\n")
-            SummaryTile(Icons.Rounded.HowToReg, TrainingTint.cyan, stringResource(R.string.forge_tl_session_load),
-                        headline = sessionText(s), detail = detail, modifier = Modifier.weight(1f),
-                        onClick = { open(LoadDetail.Session) })
-        }
-    }
-}
 
 @Composable
 private fun AdaptationMini(lane: TrainingLane, state: String) {
