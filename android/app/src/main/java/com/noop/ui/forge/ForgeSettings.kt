@@ -736,7 +736,7 @@ private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: ()
         ForgeSettingsSub.Devices -> Hosted(stringResource(sub.titleRes), onBack) { DevicesScreen(viewModel) }
         ForgeSettingsSub.AppleHealth -> Hosted(stringResource(sub.titleRes), onBack) { AppleHealthScreen(viewModel) }
         ForgeSettingsSub.MiBand -> Hosted(stringResource(sub.titleRes), onBack) { MiBandScreen(viewModel) }
-        ForgeSettingsSub.ValuesBySource -> Hosted(stringResource(sub.titleRes), onBack) { FusedRecordRoute(viewModel) }
+        ForgeSettingsSub.ValuesBySource -> FusedRecordRoute(viewModel)
         ForgeSettingsSub.SelfHostedPush -> Hosted(stringResource(sub.titleRes), onBack) { SelfHostedPushScreen() }
         ForgeSettingsSub.Limitations -> Hosted(stringResource(sub.titleRes), onBack) { NoopLimitationsScreen() }
         ForgeSettingsSub.TestCentre -> Hosted(stringResource(sub.titleRes), onBack) { TestCentreScreen(viewModel) }
