@@ -122,6 +122,12 @@ internal fun ForgeSearchOverlay(
                     ),
                 )
 
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
                 Spacer(Modifier.height(ForgeMetrics.space2))
 
                 if (query.isBlank()) {
@@ -230,6 +236,7 @@ internal fun ForgeSearchOverlay(
                         }
                         Spacer(Modifier.height(ForgeMetrics.space2))
                     }
+                }
                 }
             }
         }
