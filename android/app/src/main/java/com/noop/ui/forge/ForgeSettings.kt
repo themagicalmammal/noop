@@ -1255,7 +1255,6 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
     }
     val enabledCount = enabledState.values.count { it }
 
-    SettingsColumn {
         // MARK: Master card
         SettingsCard(title = null, blurb = null, icon = Icons.Rounded.NotificationsActive) {
             ToggleRow(
@@ -1499,7 +1498,6 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                 strainTargetReport
             ) { on -> change { strainTargetReport = on; NoopPrefs.setStrainTargetEnabled(context, on) } }
         }
-    }
 }
 
 /** A Forge-styled delivery note: Notification Access requirement + deep link. */
