@@ -222,7 +222,7 @@ enum class ForgeSettingsPage(val titleRes: Int, val subtitleRes: Int, val icon: 
     Profile(R.string.l10n_settings_screen_profile_ff4fc027, R.string.forge_settings_profile_subtitle, Icons.Rounded.AccountCircle),
     Goals(R.string.forge_goals_more_title, R.string.forge_sg_goals_subtitle, Icons.Rounded.TrackChanges),
     Strap(R.string.l10n_settings_screen_strap_02b88eeb, R.string.forge_settings_strap_subtitle, Icons.Rounded.SettingsInputAntenna, hosted = true),
-    BatteryRecording(R.string.forge_settings_battery, R.string.forge_settings_battery_subtitle, Icons.Rounded.Battery5Bar, hosted = true),
+    BatteryRecording(R.string.forge_settings_battery, R.string.forge_settings_battery_subtitle, Icons.Rounded.Battery5Bar),
     StrapActions(R.string.forge_settings_actions, R.string.forge_settings_actions_subtitle, Icons.Rounded.TouchApp, hosted = true),
     StrapHub(R.string.l10n_settings_screen_strap_02b88eeb, R.string.forge_strap_hub_detail, Icons.Rounded.SettingsInputAntenna),
     DevicesSources(R.string.forge_set_devices_sources, R.string.forge_set_devices_sources_detail, Icons.Rounded.DeviceHub),
@@ -558,6 +558,7 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
                     viewModel = viewModel,
                     onBack = onBack
                 )
+                ForgeSettingsPage.BatteryRecording -> PowerSavingScreen(viewModel)
                 else -> Unit
             }
         }
@@ -695,7 +696,6 @@ private fun HostedPage(page: ForgeSettingsPage, viewModel: AppViewModel, onBack:
         ForgeSettingsPage.Strap -> Hosted(stringResource(page.titleRes), onBack) {
             SettingsScreen(viewModel, cards = setOf(ClassicSettingsCard.Strap))
         }
-        ForgeSettingsPage.BatteryRecording -> Hosted(stringResource(page.titleRes), onBack) { PowerSavingScreen(viewModel) }
         ForgeSettingsPage.StrapActions -> Hosted(stringResource(page.titleRes), onBack) { AutomationsScreen(viewModel) }
         ForgeSettingsPage.Coach -> {
             val vm = viewModel<CoachViewModel>()
