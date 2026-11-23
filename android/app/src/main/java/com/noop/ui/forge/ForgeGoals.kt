@@ -133,11 +133,18 @@ fun ForgeGoalsPage(onBack: () -> Unit, initialPage: String = "") {
     BackHandler(enabled = page != null) { back(); refresh() }
     PublishGoalsWidget(output)
     // The explainer the first time the overview opens (`GoalsOverviewView` reads `GoalPrefs.introSeenKey`).
-    var intro by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(Unit) {
-        intro = withContext(Dispatchers.IO) { !com.noop.core.CorePrefs.read(context).optBoolean(com.noop.core.CorePrefs.INTRO_SEEN, false) }
+    // Re-check the pref each time the overview is displayed so "Show the explainer again" works.
+    var introNeeded by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(page) {
+        if (page == null) {
+            introNeeded = withContext(Dispatchers.IO) {
+                !com.noop.core.CorePrefs.read(context).optBoolean(com.noop.core.CorePrefs.INTRO_SEEN, false)
+            }
+        } else {
+            introNeeded = null
+        }
     }
-    if (page == null && intro == true) { ForgeGoalsIntro(onDone = { intro = false }); return }
+    if (page == null && introNeeded == true) { ForgeGoalsIntro(onDone = { introNeeded = false }); return }
     when (page) {
         GoalsPage.Setup -> GoalSetupPage(onBack = ::back, onCreated = { back(); refresh() })
         is GoalsPage.Detail -> {
