@@ -456,7 +456,7 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
             val updateStore = remember { com.noop.ui.UpdateStore.from(context) }
             val coachOn = com.noop.ui.NoopPrefs.coachEnabled(context) && com.noop.ui.CoachTodayPrefs.shown(context)
             DashboardHeader(shown, isToday = shown == today,
-                            battery = live.batteryPct?.let { stringResource(R.string.forge_percent, kotlin.math.round(it).toInt()) },
+                            batteryPct = live.batteryPct,
                             unread = updateStore.unreadCount, onBattery = { selectTab(ForgeTab.More) },
                             onQuickActions = { quickActions = true }, onUpdates = { updatesOpen = true },
                             onCoach = if (coachOn) ({ more.push(MoreRoute.Dest(MoreDest.Coach)) }) else null,

@@ -872,3 +872,35 @@ internal fun ForgeDayPicker(selected: LocalDate, onPick: (LocalDate) -> Unit, on
         },
     ) { androidx.compose.material3.DatePicker(state = state) }
 }
+
+/** The strap's battery ring, as iOS's `ForgeLargeHeader`; it opens what Today's ring opens. */
+@Composable
+internal fun BatteryPill(pct: Double, onClick: () -> Unit) {
+    val colors = Forge.colors
+    val progress = (pct.coerceIn(0.0, 100.0)) / 100.0
+    Box(Modifier.size(32.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(32.dp)) {
+            val sw = 2.5f
+            val r = size.width / 2f - sw / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            // Track ring
+            drawCircle(color = colors.inset.copy(alpha = 0.25f), radius = r, center = center)
+            // Progress ring: draw a filled arc at the ring radius
+            val startAngle = -90f
+            val sweepAngle = (progress * 360f).toFloat()
+            val arcTopLeft = Offset(sw / 2f, sw / 2f)
+            val arcSize = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+            drawArc(color = colors.accent, startAngle = startAngle, sweepAngle = sweepAngle,
+                    useCenter = false, topLeft = arcTopLeft, size = arcSize)
+        }
+        Icon(Icons.Rounded.BatteryFull, null, tint = colors.text, modifier = Modifier.size(12.dp))
+    }
+}
+
+/** The classic Today page, kept for the "classic" dashboard style until it is retired. */
+@Composable
+internal fun ForgeClassicToday(padding: androidx.compose.foundation.layout.PaddingValues, viewModel: AppViewModel) {
+    val width = remember { ForgeWidth.Compact }
+    ForgePullToRefresh(viewModel) { ForgeTodayScreen(padding, width, viewModel) }
+}
+
