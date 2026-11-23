@@ -727,7 +727,7 @@ private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: ()
         ForgeSettingsSub.ScoringGuide -> ForgeScoringGuideSection(onBack)
         ForgeSettingsSub.ModelComparison -> ForgeModelComparisonSection(onBack)
         ForgeSettingsSub.WhatsNew -> ForgeWhatsNewSection(onBack)
-        ForgeSettingsSub.BackupSync -> Hosted(stringResource(sub.titleRes), onBack) { BackupSyncScreen() }
+        ForgeSettingsSub.BackupSync -> BackupSyncScreen(onBack)
         ForgeSettingsSub.DataSources -> Hosted(stringResource(sub.titleRes), onBack) { DataSourcesScreen(viewModel) }
         ForgeSettingsSub.Devices -> Hosted(stringResource(sub.titleRes), onBack) { DevicesScreen(viewModel) }
         ForgeSettingsSub.AppleHealth -> ForgeAppleHealthSection(viewModel, onBack)
