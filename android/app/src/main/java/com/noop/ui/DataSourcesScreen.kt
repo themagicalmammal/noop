@@ -1,6 +1,9 @@
 package com.noop.ui
 
 import com.noop.R
+import com.noop.ui.forge.Forge
+import com.noop.ui.forge.ForgeCard
+import com.noop.ui.forge.ForgeMetrics
 import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.Intent
@@ -1109,13 +1112,13 @@ private fun SourceCard(
     title: String,
     icon: ImageVector,
     subtitle: String,
-    tint: Color = Palette.accent,
+    tint: Color = Forge.colors.accent,
     content: @Composable () -> Unit,
 ) {
     // A frosted, domain-tinted card: a tinted source glyph chip + title, the explainer line, then
-    // the source's status pill + connect/import action(s). Replaces the old flat surface.
-    NoopCard(padding = 18.dp, tint = tint) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // the source's status pill + connect/import action(s).
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 18.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1134,9 +1137,9 @@ private fun SourceCard(
                         modifier = Modifier.size(16.dp),
                     )
                 }
-                Text(title, style = NoopType.headline, color = Palette.textPrimary)
+                Text(title, style = Forge.type.title2, color = Forge.colors.text)
             }
-            Text(subtitle, style = NoopType.subhead, color = Palette.textSecondary)
+            Text(subtitle, style = Forge.type.subhead, color = Forge.colors.textSecondary)
             content()
         }
     }
@@ -1147,15 +1150,15 @@ private fun SourceCard(
 @Composable
 private fun CountLine(primary: String, secondary: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(primary, style = NoopType.captionNumber, color = Palette.textSecondary)
-        Text("  ·  ", style = NoopType.footnote, color = Palette.textTertiary)
-        Text(secondary, style = NoopType.footnote, color = Palette.textTertiary)
+        Text(primary, style = Forge.type.caption, color = Forge.colors.textSecondary)
+        Text("  ·  ", style = Forge.type.footnote, color = Forge.colors.textTertiary)
+        Text(secondary, style = Forge.type.footnote, color = Forge.colors.textTertiary)
     }
 }
 
 @Composable
 private fun RoadmapNote(text: String) {
-    Text(text, style = NoopType.footnote, color = Palette.textTertiary)
+    Text(text, style = Forge.type.footnote, color = Forge.colors.textTertiary)
 }
 
 // MARK: - Backup action button (matches the accent fill used by CoachPrimaryButton)
