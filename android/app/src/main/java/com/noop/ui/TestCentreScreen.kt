@@ -1,6 +1,9 @@
 package com.noop.ui
 
 import com.noop.R
+import com.noop.ui.forge.Forge
+import com.noop.ui.forge.ForgeCard
+import com.noop.ui.forge.ForgeMetrics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1300,13 +1303,13 @@ private fun ToggleRowTC(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(title, style = NoopType.subhead, color = Palette.textPrimary, modifier = Modifier.weight(1f))
+            Text(title, style = Forge.type.subhead, color = Forge.colors.text, modifier = Modifier.weight(1f))
             ToggleCheckbox(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
             )
         }
-        Text(description, style = NoopType.footnote, color = Palette.textTertiary)
+        Text(description, style = Forge.type.footnote, color = Forge.colors.textTertiary)
     }
 }
 
@@ -1367,22 +1370,22 @@ private fun SettingsSectionTC(
     blurb: String,
     content: @Composable () -> Unit,
 ) {
-    NoopCard(padding = 20.dp, tint = Palette.accent) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 20.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space4)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Overline("Test Centre")
+                Overline("Test Centre", color = Forge.colors.textTertiary)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     androidx.compose.material3.Icon(
-                        icon, contentDescription = null, tint = Palette.accent,
+                        icon, contentDescription = null, tint = Forge.colors.accent,
                         modifier = Modifier.size(18.dp),
                     )
-                    Text(title, style = NoopType.title2, color = Palette.textPrimary)
+                    Text(title, style = Forge.type.title2, color = Forge.colors.text)
                 }
             }
-            Text(blurb, style = NoopType.subhead, color = Palette.textSecondary)
+            Text(blurb, style = Forge.type.subhead, color = Forge.colors.textSecondary)
             content()
         }
     }
