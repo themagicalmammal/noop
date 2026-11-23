@@ -562,7 +562,7 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
                     androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
                     when (sub) {
                         "identity" -> Hosted(stringResource(R.string.coach_identity), { sub = null }) { com.noop.ui.CoachIdentityEditor(vm) }
-                        "memory" -> Hosted(stringResource(R.string.coach_memory), { sub = null }) { com.noop.ui.CoachMemoryPage() }
+                        "memory" -> com.noop.ui.CoachMemoryPage({ sub = null })
                         "info" -> Hosted(vm.info.collectAsStateWithLifecycle().value?.infoTitle.orEmpty(), { sub = null }) {
                             com.noop.ui.CoachInfoPage(vm)
                         }
