@@ -2,11 +2,9 @@ package com.noop.ui.forge
 
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Sensors
-import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.ui.draw.clip
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Air
@@ -44,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
@@ -79,19 +77,16 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.noop.R
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import com.noop.core.CoreGoals
-import com.noop.core.CoreCache
 import com.noop.core.CoreRead
 import com.noop.ui.AppViewModel
 import com.noop.ui.TodayLayoutPrefs
 import com.noop.ui.TodaySection
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -135,26 +130,15 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
     // Read again whenever the core's data changes (a sync, an import, a new steps source) while Today stays open,
     // not only when the day changes: the rings and tiles kept the figures of the moment the page opened.
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    // A flurry of revision bumps (sync rows, analysis passes) does not restart the loader each time:
-    // track the revision at load, and only reload when it moves beyond the cache's grace period.
-    var loadedRev by remember { mutableStateOf(0L) }
-    val reloadRev = remember { mutableStateOf(0L) }
-    SideEffect {
-        if (coreRevision - loadedRev >= 50) reloadRev.value = coreRevision
-    }
-    LaunchedEffect(date, reloadRev.value) {
+    LaunchedEffect(date, coreRevision) {
         val d = LocalDate.ofEpochDay(date)
-        loadedRev = coreRevision
-        val rev = coreRevision
         model = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             val from = d.minusDays(7).toString(); val to = d.minusDays(1).toString()
-            // Load baselines in parallel: each metric's series is an independent JNI call.
-            val baselineDeferreds = baselineMetrics.map { m ->
-                async { m to CoreCache.series(m, from, to, rev).map { it.value }.takeIf { it.isNotEmpty() }?.let { it.average() } }
-            }
-            val baselines = baselineDeferreds.mapNotNull { it.await()?.let { (metric, avg) -> avg?.let { metric to it } } }.toMap()
-            TodayModel(d, CoreCache.day(d.toString(), rev), baselines)
+            val baselines = baselineMetrics.mapNotNull { m ->
+                CoreRead.series(m, from, to).map { it.value }.takeIf { it.isNotEmpty() }?.let { m to it.average() }
+            }.toMap()
+            TodayModel(d, CoreRead.day(d.toString()), baselines)
         }
     }
     val today = com.noop.ui.logicalDayNow()
@@ -182,7 +166,6 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
     val more = rememberMoreNavigator()
     val selectTab = LocalForgeTabSelect.current
     val openMore = LocalForgeOpenMore.current
-    val openBattery = LocalForgeOpenBattery.current
     val openSettings = LocalForgeOpenSettings.current
     if (quickActions) {
         ForgeQuickActionSheet(viewModel, onDismiss = { quickActions = false }) { action ->
@@ -197,7 +180,7 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
                 QuickAction.Food -> { FoodArrival.requestAdd(); more.push(MoreRoute.Dest(MoreDest.Food)) }
                 QuickAction.LiveSession -> liveSession = true
                 QuickAction.CustomizeToday ->
-                    editingWidgets = true
+                    if (ForgeDesign.preview) editingWidgets = true else customizing = TodayCustomizationDestination.Today
             }
         }
     }
@@ -372,11 +355,10 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
                             onWorkout = { if (viewModel.activeWorkout.value != null) liveWorkout = true else startWorkout = true },
                             workoutRunning = viewModel.activeWorkout.collectAsState().value != null,
                             onCustomize = { editingWidgets = true }, viewModel = viewModel,
-                            onBattery = { openBattery?.invoke() ?: openMore?.invoke() ?: selectTab(ForgeTab.More) })
-            // A running import, above everything: it is the answer to "why is nothing here yet" and the
-            // page it was started from is not the page the wearer waits on. Draws nothing when none runs,
-            // and it is shown on a past day too, because the import is not about the day on screen.
-            com.noop.ui.ImportProgressBanner()
+                            onBattery = { openMore?.invoke() ?: selectTab(ForgeTab.More) })
+            // The running-import banner moved to `ForgePullToRefresh`, which wraps all four tabs a source
+            // feeds: it used to hang on Today alone, and the page an import was started from is not the
+            // page the wearer waits on.
             // The illness early warning above the rings, as iOS's `HealthAlertBanner` on its Today; it belongs to
             // today, so a past day does not repeat it.
             val healthAlert by viewModel.healthAlert.collectAsState()
@@ -411,24 +393,22 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
             // As iOS's rings: Charge carried from the latest scored day and Rest from the latest night while today has
             // none yet (the small hours, a morning before the sync); Effort stays today's.
             val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-            val heroRev = remember { androidx.compose.runtime.mutableStateOf(coreRevision) }
-            androidx.compose.runtime.SideEffect { heroRev.value = coreRevision }
-            val carried by produceState<Pair<Double?, Double?>>(null to null, shown) {
+            val carried by produceState<Pair<Double?, Double?>>(null to null, shown, coreRevision) {
                 value = withContext(Dispatchers.IO) {
                     CoreRead.open(context)
                     val from = shown.minusDays(14).toString(); val to = shown.toString()
-                    CoreCache.series(CoreRead.Metric.Charge, from, to, heroRev.value).lastOrNull()?.value to
-                        CoreCache.series(CoreRead.Metric.Rest, from, to, heroRev.value).lastOrNull()?.value
+                    CoreRead.series(CoreRead.Metric.Charge, from, to).lastOrNull()?.value to
+                        CoreRead.series(CoreRead.Metric.Rest, from, to).lastOrNull()?.value
                 }
             }
             // Today's Effort as the classic dashboard has always shown it: the live score over today's raw
             // heart rate, floored at the stored row. The stored row only moves when the nightly pass runs,
             // so reading it raw showed a lower Effort here than on the other Today for most of the day
             // (#41). The core resolves it; a past day has no in-progress figure and keeps its stored one.
-            val liveEffort by produceState<Double?>(null, shown, model?.day?.effort) {
+            val liveEffort by produceState<Double?>(null, shown, coreRevision, model?.day?.effort) {
                 value = if (shown != today) null else withContext(Dispatchers.IO) {
                     CoreRead.open(context)
-                    com.noop.core.CoreCache.liveEffort(context, model?.day?.restingHr, model?.day?.effort, heroRev.value)
+                    com.noop.core.CoreLiveEffort.today(context, model?.day?.restingHr, model?.day?.effort)
                 }
             }
             val heroDay = (model?.day ?: CoreRead.Day(shown.toString(), null, null, null, null, null, null, null, null, null,
@@ -476,8 +456,8 @@ fun ForgeTodayScreen(padding: PaddingValues, width: ForgeWidth, viewModel: AppVi
             val updateStore = remember { com.noop.ui.UpdateStore.from(context) }
             val coachOn = com.noop.ui.NoopPrefs.coachEnabled(context) && com.noop.ui.CoachTodayPrefs.shown(context)
             DashboardHeader(shown, isToday = shown == today,
-                            batteryPct = live.batteryPct,
-                            unread = updateStore.unreadCount, onBattery = { openBattery?.invoke() ?: selectTab(ForgeTab.More) },
+                            battery = live.batteryPct?.let { stringResource(R.string.forge_percent, kotlin.math.round(it).toInt()) },
+                            unread = updateStore.unreadCount, onBattery = { selectTab(ForgeTab.More) },
                             onQuickActions = { quickActions = true }, onUpdates = { updatesOpen = true },
                             onCoach = if (coachOn) ({ more.push(MoreRoute.Dest(MoreDest.Coach)) }) else null,
                             onArrange = { arranging = style }, onPickDay = { dayPicker = true })
@@ -531,12 +511,14 @@ private fun NewDesignHeader(date: LocalDate, isToday: Boolean, backfilling: Bool
                 style = Forge.type.title2.copy(shadow = sceneShadow), color = Forge.sceneInk.text, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            // As iOS's `addMenu`: start (or return to) a workout, add an entry, customise Today behind one plus.
-            TodayHeaderButtons(onProfile, onQuickActions, viewModel = viewModel, onBattery = onBattery) { close ->
+            // As iOS's `addMenu`: start (or return to) a workout, add an entry, customise Today behind one plus. The
+            // coach sits between the strap and the plus, as iOS's `ForgeCoachButton` (owner, 2026-11-21).
+            TodayHeaderButtons(onProfile, onQuickActions, viewModel = viewModel, onBattery = onBattery,
+                               coach = { ForgeHeaderCoachButton("today", date.toString()) }) { close ->
                 ForgeMenuItem(stringResource(if (workoutRunning) R.string.forge_log_back_to_workout else R.string.forge_qa_start_workout),
                               Icons.AutoMirrored.Rounded.DirectionsRun) { close(); onWorkout() }
                 ForgeMenuItem(stringResource(R.string.forge_log_add_entry), Icons.Rounded.EditNote) { close(); onQuickActions() }
-                ForgeDivider()
+                HorizontalDivider(color = Forge.colors.divider)
                 ForgeMenuItem(stringResource(R.string.forge_lay_customize_today), Icons.Rounded.GridView) { close(); onCustomize() }
             }
         }
@@ -608,15 +590,15 @@ private fun Hero(day: CoreRead.Day?, width: ForgeWidth, onHold: (() -> Unit)? = 
     // The new design opens each score's own page, as iOS's rings push `ForgeRoute.charge`, `.effort` and `.rest`; the
     // trend stays behind each page's History. The shipped design keeps opening the trend.
     var history by remember { mutableStateOf<CoreRead.Metric?>(null) }
-    if (viewModel != null) when (open) {
+    if (ForgeDesign.preview && viewModel != null) when (open) {
         // The new design opens Charge as a page of its own, as iOS's `ForgeChargeDetailView`; the shipped design keeps
         // its breakdown sheet.
-        CoreRead.Metric.Charge -> ForgeOverlayPage(onDismiss = { open = null }) {
+        CoreRead.Metric.Charge -> if (ForgeDesign.preview) ForgeOverlayPage(onDismiss = { open = null }) {
             ForgeSceneBackdrop(ForgeBackdrop.Sky) {
                 androidx.activity.compose.BackHandler { open = null }
                 ForgeChargePage(viewModel, onBack = { open = null }, onHistory = { history = CoreRead.Metric.Charge })
             }
-        }
+        } else ChargeBreakdownHost(viewModel, onDismiss = { open = null })
         CoreRead.Metric.Effort -> ForgeOverlayPage(onDismiss = { open = null }) {
             ForgeSceneBackdrop(ForgeBackdrop.Sky) {
                 androidx.activity.compose.BackHandler { open = null }
@@ -684,7 +666,6 @@ internal fun HeartCard(viewModel: AppViewModel, date: LocalDate, live: Boolean) 
     val colors = Forge.colors
     val context = LocalContext.current
     val bpm by viewModel.bpm.collectAsState()
-    val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     val liveTrace = remember { mutableStateListOf<Int>() }
     LaunchedEffect(viewModel) {
         viewModel.bpm.collect { value ->
@@ -692,19 +673,12 @@ internal fun HeartCard(viewModel: AppViewModel, date: LocalDate, live: Boolean) 
         }
     }
     var day by remember(date) { mutableStateOf<List<CoreRead.HeartPoint>>(emptyList()) }
-    var hrLoadedRev by remember { mutableStateOf(coreRevision) }
-    val hrReloadRev = remember { mutableStateOf(0L) }
-    SideEffect {
-        if (coreRevision - hrLoadedRev >= 50) hrReloadRev.value = coreRevision
-    }
-    LaunchedEffect(date, hrReloadRev.value) {
-        hrLoadedRev = coreRevision
-        val rev = coreRevision
+    LaunchedEffect(date) {
         val zone = java.time.ZoneId.systemDefault()
         val from = date.atStartOfDay(zone).toEpochSecond()
         day = withContext(Dispatchers.IO) {
             CoreRead.open(context)
-            CoreCache.heartRate(from, from + 86_400 - 1, rev)
+            CoreRead.heartRate(from, from + 86_400 - 1)
         }
     }
     val streaming = live && bpm != null
@@ -785,13 +759,7 @@ internal fun TodayEnergy(compact: TileSize? = null) {
     var open by remember { mutableStateOf(false) }
     // "So far" grows with the day: read again after each analysis pass instead of once when Today opened.
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    var energyLoadedRev by remember { mutableStateOf(coreRevision) }
-    val energyReloadRev = remember { mutableStateOf(0L) }
-    SideEffect {
-        if (coreRevision - energyLoadedRev >= 50) energyReloadRev.value = coreRevision
-    }
-    LaunchedEffect(energyReloadRev.value) {
-        energyLoadedRev = coreRevision
+    LaunchedEffect(coreRevision) {
         summary = withContext(Dispatchers.IO) {
             CoreRead.open(context); com.noop.core.CoreEnergyDetail.today(context, dismissedTrainingWorkouts(context))
         }
@@ -856,6 +824,38 @@ internal fun TodayEnergy(compact: TileSize? = null) {
         }
         return
     }
+    ForgeCard(Modifier.fillMaxWidth().clickable { open = true }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.forge_ed_title).uppercase(), style = Forge.type.overline, color = Forge.colors.textSecondary,
+                 modifier = Modifier.weight(1f))
+            Text(stringResource(when (s.confidence) {
+                "solid" -> R.string.forge_et_measured
+                "building" -> R.string.forge_et_partly
+                else -> R.string.forge_et_estimated
+            }), style = Forge.type.footnote, color = Forge.colors.textSecondary)
+        }
+        if (s.total != null) {
+            Text(stringResource(R.string.forge_ed_kcal, kcal(s.total)), style = Forge.type.title1, color = Forge.colors.text)
+            Text(stringResource(R.string.forge_ed_so_far), style = Forge.type.caption, color = Forge.colors.textSecondary)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space2)) {
+            listOf(
+                stringResource(if (s.basal == null) R.string.forge_ed_basal_day else R.string.forge_et_resting) to kcal(s.basal ?: s.bmr24h),
+                stringResource(R.string.forge_ed_active) to kcal(s.active),
+                stringResource(R.string.forge_et_projected) to kcal(s.projected),
+            ).forEach { (label, value) ->
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = Forge.type.caption, color = Forge.colors.textSecondary)
+                    Text(value, style = Forge.type.headline, color = Forge.colors.text)
+                }
+            }
+        }
+    }
+    if (open) {
+        ForgeOverlayPage(onDismiss = { open = false }) {
+            ForgeSceneBackdrop(ForgeBackdrop.Sky) { ForgeEnergyDetailPage(onBack = { open = false }) }
+        }
+    }
 }
 
 /** Today's goals card, read from the shared core; it opens the goals page over the tabs. */
@@ -900,21 +900,13 @@ internal fun TodayGoals() {
 internal fun ForgeDayHeartRatePage(date: LocalDate, onBack: () -> Unit) {
     val context = LocalContext.current
     val colors = Forge.colors
-    val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
     var points by remember(date) { mutableStateOf<List<CoreRead.HeartPoint>?>(null) }
     val zone = java.time.ZoneId.systemDefault()
     val from = date.atStartOfDay(zone).toEpochSecond()
-    var tlLoadedRev by remember { mutableStateOf(coreRevision) }
-    val tlReloadRev = remember { mutableStateOf(0L) }
-    SideEffect {
-        if (coreRevision - tlLoadedRev >= 50) tlReloadRev.value = coreRevision
-    }
-    LaunchedEffect(date, tlReloadRev.value) {
-        tlLoadedRev = coreRevision
+    LaunchedEffect(date) {
         // Refreshed every five minutes, so a day still in progress keeps growing while the page is open.
         while (true) {
-            val rev = tlLoadedRev
-            points = withContext(Dispatchers.IO) { CoreRead.open(context); CoreCache.heartRate(from, from + 86_400 - 1, rev) }
+            points = withContext(Dispatchers.IO) { CoreRead.open(context); CoreRead.heartRate(from, from + 86_400 - 1) }
             kotlinx.coroutines.delay(300_000)
         }
     }
@@ -997,28 +989,5 @@ private fun FirstRunCard(connected: Boolean, onConnect: () -> Unit) {
             Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowForward, null, tint = colors.onAccent,
                  modifier = Modifier.size(18.dp))
         }
-    }
-}
-
-/** A circular battery pill matching TodayHeaderBattery: filled background, border, progress arc, and percentage. */
-@Composable
-internal fun BatteryPill(pct: Double, onClick: () -> Unit) {
-    val colors = Forge.colors
-    val progress = (pct.coerceIn(0.0, 100.0)) / 100.0
-    val tone = com.noop.ui.batteryTone(pct)
-    Box(Modifier.size(28.dp).background(colors.heroFill, CircleShape).border(1.dp, colors.heroBorder, CircleShape)
-            .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().padding(3.dp)) {
-            val stroke = 3.dp.toPx()
-            val startAngle = -90f
-            val sweepAngle = maxOf(5.4f, (progress * 360f).toFloat())
-            drawArc(color = tone.color, startAngle = startAngle, sweepAngle = sweepAngle,
-                    useCenter = false,
-                    topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                    style = Stroke(width = stroke, cap = StrokeCap.Round))
-        }
-        Text(pct.roundToInt().toString(), style = Forge.type.captionNumber.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
-             color = androidx.compose.ui.graphics.Color.White, maxLines = 1)
     }
 }
