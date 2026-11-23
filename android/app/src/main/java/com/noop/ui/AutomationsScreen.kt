@@ -1,6 +1,9 @@
 package com.noop.ui
 
 import com.noop.R
+import com.noop.ui.forge.Forge
+import com.noop.ui.forge.ForgeCard
+import com.noop.ui.forge.ForgeMetrics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -531,24 +534,24 @@ private fun SettingsSection(
     active: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    NoopCard(padding = 20.dp, tint = Palette.accent) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 20.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space4)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Overline("Automation")
-                    if (active) Overline("ON", color = Palette.accent)
+                    Overline("Automation", color = Forge.colors.textTertiary)
+                    if (active) Overline("ON", color = Forge.colors.accent)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         icon,
                         contentDescription = null,
-                        tint = if (active) Palette.accent else Palette.textSecondary,
+                        tint = if (active) Forge.colors.accent else Forge.colors.textSecondary,
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text(title, style = NoopType.title2, color = Palette.textPrimary)
+                    Text(title, style = Forge.type.title2, color = Forge.colors.text)
                 }
             }
-            Text(blurb, style = NoopType.subhead, color = Palette.textSecondary)
+            Text(blurb, style = Forge.type.subhead, color = Forge.colors.textSecondary)
             content()
         }
     }
@@ -606,8 +609,8 @@ private fun ToggleRow(
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, style = NoopType.body, color = Palette.textPrimary)
-            Text(help, style = NoopType.footnote, color = Palette.textTertiary)
+            Text(label, style = Forge.type.body, color = Forge.colors.text)
+            Text(help, style = Forge.type.footnote, color = Forge.colors.textTertiary)
         }
         Spacer(Modifier.width(16.dp))
         ToggleCheckbox(
@@ -624,7 +627,7 @@ private fun RowDivider() {
             .fillMaxWidth()
             .height(1.dp)
             .padding(vertical = 4.dp)
-            .background(Palette.hairline),
+            .background(Forge.colors.divider),
     )
 }
 
@@ -715,8 +718,8 @@ private fun StepperRow(
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, style = NoopType.body, color = Palette.textPrimary)
-            Text(help, style = NoopType.footnote, color = Palette.textTertiary)
+            Text(label, style = Forge.type.body, color = Forge.colors.text)
+            Text(help, style = Forge.type.footnote, color = Forge.colors.textTertiary)
         }
         Spacer(Modifier.width(12.dp))
         StepButton(Icons.Filled.Remove, "Decrease $label", enabled = value > range.first) {
@@ -724,8 +727,8 @@ private fun StepperRow(
         }
         Text(
             uiString(R.string.l10n_automations_screen_value_suffix_26985180, value, suffix),
-            style = NoopType.body,
-            color = Palette.textPrimary,
+            style = Forge.type.body,
+            color = Forge.colors.text,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 8.dp).widthIn(min = 56.dp),
         )
@@ -741,14 +744,14 @@ private fun StepButton(icon: ImageVector, contentDescription: String, enabled: B
         modifier = Modifier
             .size(34.dp)
             .clip(CircleShape)
-            .background(Palette.surfaceInset)
+            .background(Forge.colors.inset)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             icon,
             contentDescription = contentDescription,
-            tint = if (enabled) Palette.accent else Palette.textTertiary,
+            tint = if (enabled) Forge.colors.accent else Forge.colors.textTertiary,
         )
     }
 }
