@@ -1263,10 +1263,9 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                 masterEnabled
             ) { on -> change { masterEnabled = on; NotifPrefs.setBool(context, NotifPrefs.MASTER, on) } }
 
-            RowDivider()
 
             // Status row: strap state + app count + test buzz
-            Row(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space2),
+            Row(Modifier.fillMaxWidth().padding(vertical = 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
                 // Strap status pill
@@ -1304,7 +1303,6 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                 }
             }
 
-            RowDivider()
 
             // Delivery note
             ForgeDeliveryNote()
@@ -1324,9 +1322,8 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
             }
 
             if (callsEnabled) {
-                RowDivider()
                 // Pattern + test row for calls
-                Row(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space1),
+                Row(Modifier.fillMaxWidth().padding(vertical = 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
                     Spacer(Modifier.weight(1f))
@@ -1339,7 +1336,6 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                              tint = Forge.colors.accent, modifier = Modifier.size(15.dp))
                     }
                 }
-                RowDivider()
                 ToggleRow(
                     stringResource(R.string.l10n_notifications_settings_screen_phone_calls_b79420d9),
                     "Needs Phone permission; NOOP never reads numbers or call logs.",
@@ -1366,7 +1362,6 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                          style = Forge.type.caption, color = Forge.colors.missing,
                          modifier = Modifier.padding(bottom = ForgeMetrics.space2))
                 }
-                RowDivider()
                 ToggleRow(
                     stringResource(R.string.l10n_notifications_settings_screen_voip_calls_96c5a102),
                     "Detects call-style notifications from known calling apps.",
@@ -1406,7 +1401,7 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                 NotifCategory.Calendar -> Forge.colors.accent
             }
             SettingsCard(title = cat.title, blurb = null, icon = catIcon, tint = catTint) {
-                catApps.forEachIndexed { idx, app ->
+                catApps.forEach { app ->
                     ForgeAppRow(
                         app = app,
                         enabled = enabledState[app.id] ?: false,
@@ -1423,7 +1418,6 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                         },
                         onTest = { viewModel.buzz(loops = (patternState[app.id] ?: app.category.defaultPattern).loops) },
                     )
-                    if (idx < catApps.size - 1) RowDivider()
                 }
             }
         }
@@ -1437,27 +1431,23 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                 "Skip alerts when the strap is off your wrist.",
                 onlyWhenWorn
             ) { on -> change { onlyWhenWorn = on; NotifPrefs.setBool(context, NotifPrefs.WORN, on) } }
-            RowDivider()
             ToggleRow(
                 stringResource(R.string.report_notice_switch),
                 stringResource(R.string.report_notice_switch_detail),
                 reportNotices
             ) { on -> change { reportNotices = on; com.noop.notif.ReportAnswerNotifier.setOn(context, on) } }
-            RowDivider()
             ToggleRow(
                 stringResource(R.string.l10n_notifications_settings_screen_all_other_apps_51a8af2c),
                 "Also buzz for apps not listed above. Can be chatty; quiet hours and 'only when worn' still apply.",
                 allOtherApps
             ) { on -> change { allOtherApps = on; NotifPrefs.setBool(context, NotifPrefs.ALL_OTHER, on) } }
-            RowDivider()
             ToggleRow(
                 stringResource(R.string.l10n_notifications_settings_screen_quiet_hours_706b24d0),
                 "Mute wrist alerts overnight.",
                 quietHoursEnabled
             ) { on -> change { quietHoursEnabled = on; NotifPrefs.setBool(context, NotifPrefs.QUIET, on) } }
             if (quietHoursEnabled) {
-                RowDivider()
-                Row(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space2),
+                Row(Modifier.fillMaxWidth().padding(vertical = 0.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.l10n_notifications_settings_screen_from_3f66052a),
                          style = Forge.type.body, color = Forge.colors.text,
@@ -1482,7 +1472,6 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                 "After last night is processed, a notification with your Charge and Rest.",
                 morningReport
             ) { on -> change { morningReport = on; NoopPrefs.setMorningReportEnabled(context, on) } }
-            RowDivider()
             ToggleRow(
                 stringResource(R.string.l10n_notifications_settings_screen_post_workout_summary_13e488f5),
                 "When a new workout syncs in, a notification with its Effort, duration and average heart rate.",
@@ -1491,7 +1480,6 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
                 change { postWorkoutReport = on; NoopPrefs.setPostWorkoutReportEnabled(context, on) }
                 if (on) viewModel.seedWorkoutReportFrontier()
             }
-            RowDivider()
             ToggleRow(
                 stringResource(R.string.l10n_notifications_settings_screen_optimal_strain_reached_2862ec2b),
                 "Once a day, a notification when your Effort reaches the low end of today's optimal strain range.",
