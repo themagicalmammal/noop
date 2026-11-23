@@ -173,7 +173,7 @@ fun AutomationsScreen(viewModel: AppViewModel) {
             active = doubleTapAction != DoubleTapAction.NONE,
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(uiString(R.string.l10n_automations_screen_when_i_double_tap_a1f1e04d), style = NoopType.body, color = Palette.textPrimary)
+                Text(uiString(R.string.l10n_automations_screen_when_i_double_tap_a1f1e04d), style = Forge.type.body, color = Forge.colors.text)
                 Spacer(Modifier.weight(1f))
                 DoubleTapActionPicker(
                     selected = doubleTapAction,
@@ -185,11 +185,11 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                 OutlinedButton(
                     onClick = { viewModel.testDoubleTapAction() },
                     enabled = doubleTapAction != DoubleTapAction.NONE,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Palette.accent),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Forge.colors.accent),
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(uiString(R.string.l10n_automations_screen_test_action_266df314), style = NoopType.body)
+                    Text(uiString(R.string.l10n_automations_screen_test_action_266df314), style = Forge.type.body, color = Forge.colors.text)
                 }
                 Spacer(Modifier.weight(1f))
                 StatePill(
@@ -252,7 +252,7 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                     RowDivider()
                     Text(
                         uiString(R.string.l10n_automations_screen_notifications_are_off_so_this_can_b3dba7ee),
-                        style = NoopType.footnote, color = Palette.statusWarning,
+                        style = Forge.type.footnote, color = Forge.colors.effort,
                     )
                 }
                 RowDivider()
@@ -298,7 +298,7 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                 if (inactivityActiveHours) {
                     RowDivider()
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(uiString(R.string.l10n_automations_screen_from_3f66052a), style = NoopType.body, color = Palette.textPrimary)
+                        Text(uiString(R.string.l10n_automations_screen_from_3f66052a), style = Forge.type.body, color = Forge.colors.text)
                         Spacer(Modifier.weight(1f))
                         TimeChip(
                             minutes = inactivityActiveStart,
@@ -309,7 +309,7 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                             },
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("to", style = NoopType.body, color = Palette.textSecondary)
+                        Text("to", style = Forge.type.body, color = Forge.colors.textSecondary)
                         Spacer(Modifier.width(8.dp))
                         TimeChip(
                             minutes = inactivityActiveEnd,
@@ -411,7 +411,7 @@ private fun NapDetectionSection(viewModel: AppViewModel) {
                 RowDivider()
                 Text(
                     uiString(R.string.l10n_automations_screen_no_naps_to_review_detected_naps_2e82e9fc),
-                    style = NoopType.footnote, color = Palette.textTertiary,
+                    style = Forge.type.footnote, color = Forge.colors.textTertiary,
                 )
             } else {
                 pending.forEach { nap ->
@@ -434,13 +434,13 @@ private fun NapReviewRow(nap: NapCandidate, onAccept: () -> Unit, onDismiss: () 
     val ctx = LocalContext.current
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(napWindowLabel(nap, ctx), style = NoopType.body, color = Palette.textPrimary)
-            Text(napDetailLabel(nap), style = NoopType.footnote, color = Palette.textTertiary)
+            Text(napWindowLabel(nap, ctx), style = Forge.type.body, color = Forge.colors.text)
+            Text(napDetailLabel(nap), style = Forge.type.footnote, color = Forge.colors.textTertiary)
         }
         Spacer(Modifier.width(8.dp))
-        NapActionButton(Icons.Filled.Check, "Keep this nap", Palette.statusPositive, onAccept)
+        NapActionButton(Icons.Filled.Check, "Keep this nap", Forge.colors.charge, onAccept)
         Spacer(Modifier.width(8.dp))
-        NapActionButton(Icons.Filled.Close, "Skip this nap", Palette.textTertiary, onDismiss)
+        NapActionButton(Icons.Filled.Close, "Skip this nap", Forge.colors.textTertiary, onDismiss)
     }
 }
 
@@ -450,7 +450,7 @@ private fun NapActionButton(icon: ImageVector, contentDescription: String, tint:
         modifier = Modifier
             .size(34.dp)
             .clip(CircleShape)
-            .background(Palette.surfaceInset)
+            .background(Forge.colors.inset)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -492,18 +492,18 @@ internal fun AlarmDayOverridePicker(
 ) {
     val fireDays = SMART_ALARM_WEEKDAY_ORDER.filter { smartAlarmWeekdayIsSelected(it, enabledDays) }
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(uiString(R.string.l10n_automations_screen_per_day_wake_time_873c81e1), style = NoopType.caption, color = Palette.textTertiary)
+        Text(uiString(R.string.l10n_automations_screen_per_day_wake_time_873c81e1), style = Forge.type.caption, color = Forge.colors.textTertiary)
         fireDays.forEach { dow ->
             val effective = overrides[dow] ?: defaultMinutes
             val hasOverride = overrides.containsKey(dow)
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(smartAlarmWeekdayName(dow), style = NoopType.body, color = Palette.textPrimary)
+                Text(smartAlarmWeekdayName(dow), style = Forge.type.body, color = Forge.colors.text)
                 Spacer(Modifier.weight(1f))
                 if (hasOverride) {
                     Text(
                         uiString(R.string.l10n_automations_screen_reset_44c57abd),
-                        style = NoopType.caption,
-                        color = Palette.accent,
+                        style = Forge.type.caption,
+                        color = Forge.colors.accent,
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable { onSetOverride(dow, null) }
@@ -520,7 +520,7 @@ internal fun AlarmDayOverridePicker(
         }
         Text(
             uiString(R.string.l10n_automations_screen_each_day_uses_the_time_above_f9bc9ce3),
-            style = NoopType.footnote, color = Palette.textTertiary,
+            style = Forge.type.footnote, color = Forge.colors.textTertiary,
         )
     }
 }
@@ -650,20 +650,20 @@ internal fun AlarmWeekdayPicker(selected: Set<Int>, onToggle: (Int) -> Unit) {
                     modifier = Modifier
                         .size(30.dp)
                         .clip(CircleShape)
-                        .background(if (on) Palette.accent else Palette.surfaceInset)
+                        .background(if (on) Forge.colors.accent else Forge.colors.inset)
                         .clickable { onToggle(dow) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         smartAlarmWeekdayInitial(dow),
-                        style = NoopType.caption,
-                        color = if (on) Palette.surfaceBase else Palette.textSecondary,
+                        style = Forge.type.caption,
+                        color = if (on) Forge.colors.onDark else Forge.colors.textSecondary,
                         textAlign = TextAlign.Center,
                     )
                 }
             }
         }
-        Text(smartAlarmWeekdaySummary(selected), style = NoopType.caption, color = Palette.textTertiary)
+        Text(smartAlarmWeekdaySummary(selected), style = Forge.type.caption, color = Forge.colors.textTertiary)
     }
 }
 
