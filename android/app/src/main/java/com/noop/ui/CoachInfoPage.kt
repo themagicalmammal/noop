@@ -31,7 +31,7 @@ fun CoachInfoPage(vm: CoachViewModel) {
     val info by vm.info.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadInfo() }
     val i = info ?: return
-    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         i.sections.forEach { (title, paras) ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(title, style = NoopType.headline, color = Palette.textPrimary)
