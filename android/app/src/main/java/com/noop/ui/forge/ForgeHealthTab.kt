@@ -373,7 +373,8 @@ internal fun TabHeader(title: String, onProfile: () -> Unit, onSearch: (() -> Un
         )
         // The strap's ring on every tab, as iOS's `ForgeLargeHeader`; it opens what Today's ring opens.
         val openMore = LocalForgeOpenMore.current
-        if (viewModel != null && openMore != null) TodayHeaderBattery(viewModel, openMore)
+        val openBattery = LocalForgeOpenBattery.current
+        if (viewModel != null && openBattery != null) TodayHeaderBattery(viewModel, openBattery)
         // The coach left of the search, as iOS's `ForgeCoachButton` (owner, 2026-11-21).
         if (coach != null) ForgeHeaderCoachButton(coach.kind, coach.day)
         // The magnifier before the profile, as iOS's `ForgeSearchButton` in each tab's header.

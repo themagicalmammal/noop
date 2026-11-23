@@ -57,6 +57,7 @@ fun ForgeRoot(viewModel: AppViewModel) {
     // Settings and pairing open over the tabs in the same window (`ForgeOverlayHost`).
     var moreOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var batteryOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     // The coach sheet (owner, 2026-11-21): the new design's coach lives in each page's header, not in a tab.
     var coachOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val coachScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -72,6 +73,7 @@ fun ForgeRoot(viewModel: AppViewModel) {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalForgeOpenMore provides (if (ForgeDesign.preview) ({ moreOpen = true }) else null),
             LocalForgeOpenSettings provides (if (ForgeDesign.preview) ({ settingsOpen = true }) else null),
+            LocalForgeOpenBattery provides (if (ForgeDesign.preview) ({ batteryOpen = true }) else null),
             LocalForgeOpenCoach provides openCoach,
             // The tabs lie under the More page while it is open.
             LocalForgeCovered provides (LocalForgeCovered.current || (moreOpen && ForgeDesign.preview))) {
@@ -113,6 +115,12 @@ fun ForgeRoot(viewModel: AppViewModel) {
             ForgeOverlayPage(onDismiss = { settingsOpen = false }) {
                 ForgeSettings(viewModel, onClose = { settingsOpen = false },
                               onSearch = { settingsOpen = false; ForgeDesign.focusSearch = true; moreOpen = true })
+            }
+        }
+        // The battery screen opens over the tabs, as iOS pushes `TabRoute.battery`.
+        if (batteryOpen && ForgeDesign.preview) {
+            ForgeOverlayPage(onDismiss = { batteryOpen = false }) {
+                ForgeBatteryScreen(viewModel, onClose = { batteryOpen = false }, onOpenDevices = { batteryOpen = false })
             }
         }
         // In the new design the coach sits in each main page's header and opens as a sheet, as on iOS; the floating
