@@ -155,7 +155,7 @@ import com.noop.ui.NotificationsSettingsScreen
 import com.noop.ui.Palette
 import com.noop.ui.PowerSavingScreen
 import com.noop.ui.SettingsScreen
-import com.noop.ui.StepsCalibrationScreen
+
 import com.noop.ui.TemperatureUnit
 import com.noop.ui.TestCentreScreen
 import com.noop.ui.WhatsNewSheet
@@ -716,11 +716,11 @@ private fun HostedPage(page: ForgeSettingsPage, viewModel: AppViewModel, onBack:
 private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: () -> Unit, onOpen: (ForgeSettingsSub) -> Unit) {
     val context = LocalContext.current
     when (sub) {
-        ForgeSettingsSub.StepsCalibration -> Hosted(stringResource(sub.titleRes), onBack) {
+        ForgeSettingsSub.StepsCalibration -> {
             val profile = remember { ProfileStore.from(context) }
             var revision by remember { mutableIntStateOf(0) }
             key(revision) {
-                StepsCalibrationScreen(vm = viewModel, profile = profile, onProfileChanged = { revision++ }, onClose = onBack)
+                ForgeStepsCalibrationSection(viewModel, profile, { revision++ }, onBack)
             }
         }
         ForgeSettingsSub.HowNoopWorks -> ForgeHowNoopWorksSection(onBack)
