@@ -3072,6 +3072,14 @@
     <string name="forge_settings_hrv_rescoring">Scoring your recent nights again. Charge updates when that is done.</string>
     <string name="forge_settings_charge_detail">Recalibrate the Charge baseline</string>
     <string name="forge_settings_charge_note">Charge is your daily readiness score, learned from your own HRV, resting heart rate and more over time. Your history stays.</string>
+    <string name="forge_limitations_what_noop_reads">What NOOP reads</string>
+    <string name="forge_limitations_feature">Feature</string>
+    <string name="forge_limitations_4_0">4.0</string>
+    <string name="forge_limitations_5_0_mg">5.0/MG</string>
+    <string name="forge_limitations_legend">Legend</string>
+    <string name="forge_limitations_read_live">Read live off the strap</string>
+    <string name="forge_limitations_on_device">On-device estimate, or experimental / firmware-gated</string>
+    <string name="forge_limitations_not_strap">Not from the strap. SpO₂ can be filled by importing a WHOOP or Health export.</string>
     <string name="forge_settings_icon_titanium">Titanium</string>
     <string name="forge_settings_icon_blue">Blue titanium</string>
     <string name="forge_settings_auto_backup_detail">A dated backup to a folder every day</string>

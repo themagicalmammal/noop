@@ -1,5 +1,12 @@
 package com.noop.ui.forge
 
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -329,3 +336,120 @@ internal fun StepsSourcePicker(initial: String, onChange: (String) -> Unit) {
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     )
 }
+
+/**
+ * Forge-native Limitations page: the plain tri-state capability grid of what NOOP reads live
+ * off each strap generation, with a legend. Mirrors Swift's NoopLimitationsView.
+ */
+private enum class LimitState { FULL, PARTIAL, NONE }
+
+private data class LimitRow(val feature: String, val whoop4: LimitState, val whoop5: LimitState)
+
+private val FORGE_LIMIT_ROWS: List<LimitRow> = listOf(
+    LimitRow("Live heart rate", LimitState.FULL, LimitState.FULL),
+    LimitRow("HRV (rMSSD)", LimitState.FULL, LimitState.FULL),
+    LimitRow("Sleep staging", LimitState.FULL, LimitState.FULL),
+    LimitRow("Recovery & strain", LimitState.FULL, LimitState.FULL),
+    LimitRow("Respiratory rate", LimitState.PARTIAL, LimitState.PARTIAL),
+    LimitRow("Stress (on-device)", LimitState.FULL, LimitState.FULL),
+    LimitRow("Workout detection", LimitState.FULL, LimitState.FULL),
+    LimitRow("Skin temperature", LimitState.PARTIAL, LimitState.FULL),
+    LimitRow("Steps", LimitState.PARTIAL, LimitState.FULL),
+    LimitRow("Blood oxygen (SpO₂ %)", LimitState.NONE, LimitState.NONE),
+    LimitRow("ECG", LimitState.NONE, LimitState.PARTIAL),
+    LimitRow("Blood pressure", LimitState.NONE, LimitState.NONE),
+)
+
+@Composable
+internal fun ForgeLimitationsSection(onBack: () -> Unit) {
+    val colors = Forge.colors
+    SettingsColumn {
+        PageTitle(stringResource(R.string.nav_noop_limitations), onBack)
+        ForgeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
+                Text(stringResource(R.string.forge_limitations_what_noop_reads),
+                     style = Forge.type.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                     color = colors.text)
+                // Column header.
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.forge_limitations_feature),
+                         style = Forge.type.caption, color = colors.textTertiary,
+                         modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.forge_limitations_4_0),
+                         style = Forge.type.caption, color = colors.textTertiary,
+                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                         modifier = Modifier.width(48.dp))
+                    Text(stringResource(R.string.forge_limitations_5_0_mg),
+                         style = Forge.type.caption, color = colors.textTertiary,
+                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                         modifier = Modifier.width(48.dp))
+                }
+                FORGE_LIMIT_ROWS.forEachIndexed { idx, row ->
+                    if (idx > 0) ForgeDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().semantics {
+                            contentDescription = "${row.feature}: WHOOP 4.0 ${row.whoop4.spoken}, 5.0/MG ${row.whoop5.spoken}"
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(row.feature, style = Forge.type.body, color = colors.text,
+                             modifier = Modifier.weight(1f))
+                        SupportCell(row.whoop4, colors)
+                        SupportCell(row.whoop5, colors)
+                    }
+                }
+            }
+        }
+        ForgeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                Text(stringResource(R.string.forge_limitations_legend),
+                     style = Forge.type.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                     color = colors.text)
+                LegendRow(LimitState.FULL, stringResource(R.string.forge_limitations_read_live), colors)
+                LegendRow(LimitState.PARTIAL, stringResource(R.string.forge_limitations_on_device), colors)
+                LegendRow(LimitState.NONE, stringResource(R.string.forge_limitations_not_strap), colors)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendRow(state: LimitState, label: String, colors: ForgeColors) {
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
+        SupportCell(state, colors)
+        Text(label, style = Forge.type.footnote, color = colors.textSecondary,
+             modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun SupportCell(state: LimitState, colors: ForgeColors) {
+    Box(modifier = Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+        when (state) {
+            LimitState.FULL -> androidx.compose.material3.Icon(
+                Icons.Filled.Check,
+                contentDescription = "yes",
+                tint = colors.charge,
+                modifier = Modifier.size(18.dp))
+            LimitState.PARTIAL -> androidx.compose.material3.Icon(
+                Icons.Filled.Remove,
+                contentDescription = "partly",
+                tint = colors.effort,
+                modifier = Modifier.size(18.dp))
+            LimitState.NONE -> androidx.compose.material3.Icon(
+                Icons.Filled.Close,
+                contentDescription = "no",
+                tint = colors.missing,
+                modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** Spoken support label for the row's accessibility description. */
+private val LimitState.spoken: String
+    get() = when (this) {
+        LimitState.FULL -> "yes"
+        LimitState.PARTIAL -> "partly"
+        LimitState.NONE -> "no"
+    }
