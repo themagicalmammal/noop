@@ -156,7 +156,6 @@ import com.noop.ui.NoopLimitationsScreen
 import com.noop.ui.NotificationsSettingsScreen
 import com.noop.ui.Palette
 import com.noop.ui.PowerSavingScreen
-import com.noop.ui.ScoringGuideScreen
 import com.noop.ui.SettingsScreen
 import com.noop.ui.StepsCalibrationScreen
 import com.noop.ui.TemperatureUnit
@@ -727,7 +726,7 @@ private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: ()
             }
         }
         ForgeSettingsSub.HowNoopWorks -> ForgeHowNoopWorksSection(onBack)
-        ForgeSettingsSub.ScoringGuide -> Hosted(stringResource(sub.titleRes), onBack) { ScoringGuideScreen(onClose = onBack) }
+        ForgeSettingsSub.ScoringGuide -> ForgeScoringGuideSection(onBack)
         ForgeSettingsSub.ModelComparison -> ForgeModelComparisonSection(onBack)
         ForgeSettingsSub.WhatsNew -> ForgeWhatsNewSection(onBack)
         ForgeSettingsSub.BackupSync -> Hosted(stringResource(sub.titleRes), onBack) { BackupSyncScreen() }
