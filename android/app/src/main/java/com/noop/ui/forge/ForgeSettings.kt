@@ -137,7 +137,6 @@ import com.noop.analytics.DayCycleMode
 import com.noop.analytics.SkinTempDisplay
 import com.noop.ble.PuffinExperiment
 import com.noop.core.CoreShadow
-import com.noop.push.SelfHostedPushScreen
 import com.noop.ui.AppViewModel
 import com.noop.ui.AutomationsScreen
 import com.noop.ui.AppleHealthScreen
@@ -737,7 +736,7 @@ private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: ()
         ForgeSettingsSub.AppleHealth -> Hosted(stringResource(sub.titleRes), onBack) { AppleHealthScreen(viewModel) }
         ForgeSettingsSub.MiBand -> Hosted(stringResource(sub.titleRes), onBack) { MiBandScreen(viewModel) }
         ForgeSettingsSub.ValuesBySource -> FusedRecordRoute(viewModel)
-        ForgeSettingsSub.SelfHostedPush -> Hosted(stringResource(sub.titleRes), onBack) { SelfHostedPushScreen() }
+        ForgeSettingsSub.SelfHostedPush -> ForgeSelfHostedPushSection(onBack)
         ForgeSettingsSub.Limitations -> ForgeLimitationsSection(onBack)
         ForgeSettingsSub.TestCentre -> Hosted(stringResource(sub.titleRes), onBack) { TestCentreScreen(viewModel) }
         ForgeSettingsSub.Acknowledgements -> ForgeExerciseProviderAcknowledgements(onBack)
