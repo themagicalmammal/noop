@@ -1,5 +1,15 @@
 package com.noop.ui
 
+import com.noop.ui.forge.Forge
+import com.noop.ui.forge.ForgeMetrics
+import com.noop.ui.forge.ForgeCard
+import com.noop.ui.forge.SettingsColumn
+import com.noop.ui.forge.PageTitle
+import com.noop.ui.forge.SettingsCard
+import com.noop.ui.forge.SectionHeader
+import com.noop.ui.forge.RowDivider
+import com.noop.ui.forge.ForgeDivider
+
 import com.noop.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,20 +84,14 @@ fun CoachSettingsScreen(vm: CoachViewModel, onOpenIdentity: (() -> Unit)? = null
     // split: this screen can now be the first one to render them.
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadBriefSettings(context) }
 
-    val showDayCycleBackground = remember { NoopPrefs.showDayCycleBackground(context) }
-    val skyBehindCards = remember { NoopPrefs.skyBehindCards(context) }
 
-    ScreenScaffold(
-        title = stringResource(R.string.coach_settings),
-        subtitle = stringResource(R.string.coach_settings_subtitle),
-        topBackground = screenBackdropSlot(showDayCycleBackground, skyBehindCards),
-        fullBleedBackground = screenBackdropFullBleed(showDayCycleBackground, skyBehindCards),
-    ) {
+    SettingsColumn {
+        PageTitle(stringResource(R.string.coach_settings), null)
         // No unconfigured branch: the strip that reaches this screen is drawn inside CoachChat, which
         // only renders once a provider is connected, and nothing here can disconnect one (Disconnect
         // stays on the coach page). A "not connected yet" card would be unreachable, and the Swift twin
         // has no equivalent.
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap)) {
             CoachFeatureCard(vm = vm)
             CoachTodayCard(vm = vm)
             CoachModelCard(vm = vm)
@@ -133,12 +137,12 @@ private fun CoachModelCard(vm: CoachViewModel) {
     val availableModels by vm.availableModels.collectAsStateWithLifecycle()
     val refreshingModels by vm.refreshingModels.collectAsStateWithLifecycle()
 
-    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     uiString(R.string.l10n_coach_screen_provider_displayname_model_8b39f761, provider.displayName, model),
-                    style = NoopType.subhead, color = Palette.textPrimary,
+                    style = Forge.type.subhead, color = Forge.colors.text,
                     modifier = Modifier.weight(1f),
                 )
                 RefreshModelsButton(
@@ -158,12 +162,12 @@ private fun CoachModelCard(vm: CoachViewModel) {
             val labels = settings?.labels.orEmpty()
             if (labels["test"] != null) {
                 val running = test?.second?.isEmpty() == true
-                Text(labels["test"].orEmpty(), style = NoopType.subhead, color = if (running) Palette.textTertiary else Palette.accent,
+                Text(labels["test"].orEmpty(), style = Forge.type.subhead, color = if (running) Forge.colors.textTertiary else Forge.colors.accent,
                      modifier = Modifier.clip(RoundedCornerShape(50)).clickable(enabled = !running) { vm.testConnection(context) }
                          .padding(vertical = 4.dp))
                 test?.let { (ok, line) ->
-                    Text(if (running) labels["testing"].orEmpty() else line, style = NoopType.footnote,
-                         color = when { running -> Palette.textTertiary; ok -> Palette.statusPositive; else -> Palette.statusCritical })
+                    Text(if (running) labels["testing"].orEmpty() else line, style = Forge.type.footnote,
+                         color = when { running -> Forge.colors.textTertiary; ok -> Forge.colors.charge; else -> Forge.colors.effort })
                 }
             }
         }
@@ -183,14 +187,14 @@ private fun CoachModelCard(vm: CoachViewModel) {
 private fun CoachConsentCard(vm: CoachViewModel) {
     val context = LocalContext.current
     val consent by vm.consent.collectAsStateWithLifecycle()
-    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(uiString(R.string.l10n_coach_screen_let_the_coach_use_my_data_405d1188), style = NoopType.subhead, color = Palette.textPrimary)
+                Text(uiString(R.string.l10n_coach_screen_let_the_coach_use_my_data_405d1188), style = Forge.type.subhead, color = Forge.colors.text)
                 Text(
                     if (consent) uiString(R.string.coach_consent_on)
                     else uiString(R.string.coach_consent_off),
-                    style = NoopType.footnote, color = Palette.textTertiary,
+                    style = Forge.type.footnote, color = Forge.colors.textTertiary,
                 )
             }
             ToggleCheckbox(
@@ -215,11 +219,11 @@ private fun MorningSuggestionSwitch() {
         card = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.noop.core.CoreCoach.morning(scale) }
     }
     val c = card ?: return
-    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(c.labels["setting"].orEmpty(), style = NoopType.subhead, color = Palette.textPrimary)
-                Text(c.labels["note"].orEmpty(), style = NoopType.footnote, color = Palette.textTertiary)
+                Text(c.labels["setting"].orEmpty(), style = Forge.type.subhead, color = Forge.colors.text)
+                Text(c.labels["note"].orEmpty(), style = Forge.type.footnote, color = Forge.colors.textTertiary)
             }
             ToggleCheckbox(
                 checked = c.on,
@@ -248,16 +252,16 @@ private fun MorningBriefCard(vm: CoachViewModel) {
     val generating by vm.briefGenerating.collectAsStateWithLifecycle()
     val status by vm.briefStatus.collectAsStateWithLifecycle()
 
-    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(stringResource(R.string.coach_morning_brief), style = NoopType.subhead, color = Palette.textPrimary)
+                    Text(stringResource(R.string.coach_morning_brief), style = Forge.type.subhead, color = Forge.colors.text)
                     Text(
                         if (enabled)
                             stringResource(R.string.coach_morning_brief_desc)
                         else stringResource(R.string.coach_morning_brief_off),
-                        style = NoopType.footnote, color = Palette.textTertiary,
+                        style = Forge.type.footnote, color = Forge.colors.textTertiary,
                     )
                 }
                 ToggleCheckbox(
@@ -267,7 +271,7 @@ private fun MorningBriefCard(vm: CoachViewModel) {
             }
             if (enabled) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.coach_morning_brief_time), style = NoopType.subhead, color = Palette.textPrimary, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.coach_morning_brief_time), style = Forge.type.subhead, color = Forge.colors.text, modifier = Modifier.weight(1f))
                     TimeChip(
                         minutes = minutes,
                         accessibilityLabel = "Morning brief time",
@@ -276,7 +280,7 @@ private fun MorningBriefCard(vm: CoachViewModel) {
                 }
                 Text(
                     stringResource(R.string.coach_morning_brief_best_effort),
-                    style = NoopType.caption, color = Palette.textTertiary,
+                    style = Forge.type.caption, color = Forge.colors.textTertiary,
                 )
                 CoachPrimaryButton(
                     label = if (generating) stringResource(R.string.coach_generating) else stringResource(R.string.coach_generate_now),
@@ -284,7 +288,7 @@ private fun MorningBriefCard(vm: CoachViewModel) {
                     onClick = { vm.generateBriefNow(context) },
                 )
                 if (status != null) {
-                    Text(status.orEmpty(), style = NoopType.footnote, color = Palette.textTertiary)
+                    Text(status.orEmpty(), style = Forge.type.footnote, color = Forge.colors.textTertiary)
                 }
             }
         }
@@ -310,7 +314,7 @@ private fun CoachInstructions(vm: CoachViewModel) {
     // green, which the plain (non --ci) run does not check.
     val collapseLabel = uiString(R.string.l10n_coach_settings_screen_collapse_coach_instructions_0933974a)
     val editLabel = uiString(R.string.l10n_coach_settings_screen_edit_coach_instructions_63a38c3a)
-    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(if (expanded) 10.dp else 0.dp)) {
             Row(
                 modifier = Modifier
@@ -325,17 +329,17 @@ private fun CoachInstructions(vm: CoachViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(uiString(R.string.l10n_coach_screen_coach_instructions_28a07975), style = NoopType.subhead, color = Palette.textPrimary)
+                    Text(uiString(R.string.l10n_coach_screen_coach_instructions_28a07975), style = Forge.type.subhead, color = Forge.colors.text)
                     Text(
                         if (hasCustom) uiString(R.string.l10n_coach_settings_screen_customised_your_edited_instructions_frame_every_reply_bab91200)
                         else uiString(R.string.l10n_coach_settings_screen_edit_how_the_coach_thinks_and_talks_takes_5104835d),
-                        style = NoopType.footnote, color = Palette.textTertiary,
+                        style = Forge.type.footnote, color = Forge.colors.textTertiary,
                     )
                 }
                 Icon(
                     Icons.Filled.ArrowDropDown,
                     contentDescription = null,
-                    tint = Palette.textTertiary,
+                    tint = Forge.colors.textTertiary,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -348,7 +352,7 @@ private fun CoachInstructions(vm: CoachViewModel) {
                         .fillMaxWidth()
                         .heightIn(min = 140.dp, max = 260.dp)
                         .semantics { contentDescription = uiString(R.string.l10n_coach_screen_coach_instructions_editor_b8f3ad31) },
-                    textStyle = NoopType.body,
+                    textStyle = Forge.type.body,
                     singleLine = false,
                     colors = coachFieldColors(),
                     shape = RoundedCornerShape(14.dp),
@@ -360,8 +364,8 @@ private fun CoachInstructions(vm: CoachViewModel) {
                     ) {
                         Text(
                             uiString(R.string.l10n_coach_screen_reset_to_default_39c90eb7),
-                            style = NoopType.footnote,
-                            color = if (hasCustom) Palette.accent else Palette.textTertiary,
+                            style = Forge.type.footnote,
+                            color = if (hasCustom) Forge.colors.accent else Forge.colors.textTertiary,
                         )
                     }
                 }
@@ -375,7 +379,7 @@ private fun CoachInstructions(vm: CoachViewModel) {
 private fun CoachIdentityRow(vm: CoachViewModel, onOpen: () -> Unit) {
     val identity by vm.identity.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadCoachName() }
-    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onOpen),
             verticalAlignment = Alignment.CenterVertically,
@@ -383,11 +387,11 @@ private fun CoachIdentityRow(vm: CoachViewModel, onOpen: () -> Unit) {
         ) {
             CoachIdentityAvatar(identity, 40.dp)
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.coach_identity), style = NoopType.headline, color = Palette.textPrimary)
-                Text(identity?.name ?: stringResource(R.string.coach_identity_subtitle), style = NoopType.footnote,
-                     color = Palette.textSecondary)
+                Text(stringResource(R.string.coach_identity), style = Forge.type.title2, color = Forge.colors.text)
+                Text(identity?.name ?: stringResource(R.string.coach_identity_subtitle), style = Forge.type.footnote,
+                     color = Forge.colors.textSecondary)
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Palette.textTertiary)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary)
         }
     }
 }
@@ -395,13 +399,13 @@ private fun CoachIdentityRow(vm: CoachViewModel, onOpen: () -> Unit) {
 /** A row into one of the coach's own pages, in the shape of the identity row. */
 @Composable
 private fun CoachNavRow(title: String, subtitle: String, onOpen: () -> Unit) {
-    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = NoopType.headline, color = Palette.textPrimary)
-                if (subtitle.isNotEmpty()) Text(subtitle, style = NoopType.footnote, color = Palette.textSecondary)
+                Text(title, style = Forge.type.title2, color = Forge.colors.text)
+                if (subtitle.isNotEmpty()) Text(subtitle, style = Forge.type.footnote, color = Forge.colors.textSecondary)
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Palette.textTertiary)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary)
         }
     }
 }
@@ -441,12 +445,12 @@ private fun CoachRemindersCard() {
     }
     val notificationsOff = !androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(l["title"].orEmpty(), style = NoopType.subhead, color = Palette.textPrimary)
-                    Text(l[if (checkIn.enabled) "on" else "off"].orEmpty(), style = NoopType.footnote, color = Palette.textTertiary)
+                    Text(l["title"].orEmpty(), style = Forge.type.subhead, color = Forge.colors.text)
+                    Text(l[if (checkIn.enabled) "on" else "off"].orEmpty(), style = Forge.type.footnote, color = Forge.colors.textTertiary)
                 }
                 ToggleCheckbox(checked = checkIn.enabled, onCheckedChange = {
                     if (it) askPermission()
@@ -454,36 +458,36 @@ private fun CoachRemindersCard() {
                 })
             }
             if (checkIn.enabled) {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surfaceInset).padding(3.dp)) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Forge.colors.inset).padding(3.dp)) {
                     listOf(false to l["fixed"], true to l["wake"]).forEach { (wake, label) ->
                         val selected = checkIn.afterWake == wake
-                        Text(label.orEmpty(), style = NoopType.footnote,
-                             color = if (selected) Palette.textPrimary else Palette.textSecondary,
+                        Text(label.orEmpty(), style = Forge.type.footnote,
+                             color = if (selected) Forge.colors.text else Forge.colors.textSecondary,
                              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                              modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                                 .background(if (selected) Palette.surfaceOverlay else Color.Transparent)
+                                 .background(if (selected) Forge.colors.surface else Color.Transparent)
                                  .clickable { save(checkIn.copy(afterWake = wake)) }.padding(vertical = 7.dp))
                     }
                 }
                 if (checkIn.afterWake) {
-                    Text(l["wakeReadout"].orEmpty(), style = NoopType.footnote, color = Palette.textTertiary)
+                    Text(l["wakeReadout"].orEmpty(), style = Forge.type.footnote, color = Forge.colors.textTertiary)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(l["time"].orEmpty(), style = NoopType.subhead, color = Palette.textPrimary, modifier = Modifier.weight(1f))
+                        Text(l["time"].orEmpty(), style = Forge.type.subhead, color = Forge.colors.text, modifier = Modifier.weight(1f))
                         TimeChip(minutes = checkIn.timeMinutes, accessibilityLabel = l["time"].orEmpty(),
                                  onPicked = { save(checkIn.copy(timeMinutes = it)) })
                     }
                 }
-                if (notificationsOff) Text(l["denied"].orEmpty(), style = NoopType.footnote, color = Palette.statusCritical)
+                if (notificationsOff) Text(l["denied"].orEmpty(), style = Forge.type.footnote, color = Forge.colors.effort)
             }
         }
     }
-    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
+    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(l["planTitle"].orEmpty(), style = NoopType.subhead, color = Palette.textPrimary)
-                    Text((if (planOn) l["planOn"] else l["planOff"]).orEmpty(), style = NoopType.footnote, color = Palette.textTertiary)
+                    Text(l["planTitle"].orEmpty(), style = Forge.type.subhead, color = Forge.colors.text)
+                    Text((if (planOn) l["planOn"] else l["planOff"]).orEmpty(), style = Forge.type.footnote, color = Forge.colors.textTertiary)
                 }
                 ToggleCheckbox(checked = planOn, onCheckedChange = { on ->
                     if (on) askPermission()
@@ -492,7 +496,7 @@ private fun CoachRemindersCard() {
                     scope.launch(kotlinx.coroutines.Dispatchers.IO) { CoachReminders.setPlanReminders(context, on, scale) }
                 })
             }
-            if (planOn && notificationsOff) Text(l["planDenied"].orEmpty(), style = NoopType.footnote, color = Palette.statusCritical)
+            if (planOn && notificationsOff) Text(l["planDenied"].orEmpty(), style = Forge.type.footnote, color = Forge.colors.effort)
         }
     }
 }
