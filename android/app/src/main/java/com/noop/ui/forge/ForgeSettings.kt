@@ -153,7 +153,7 @@ import com.noop.ui.HrvWindow
 import com.noop.ui.NoopLimitationsScreen
 import com.noop.ui.NotificationsSettingsScreen
 import com.noop.ui.Palette
-import com.noop.ui.PowerSavingScreen
+import com.noop.ui.PowerSavingContent
 import com.noop.ui.SettingsScreen
 
 import com.noop.ui.TemperatureUnit
@@ -508,6 +508,11 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
     fun change(block: () -> Unit) { block(); revision++ }
     // Outside the revision key, so a change made while editing the profile keeps the page in edit mode.
     var profileEditing by remember { mutableStateOf(false) }
+    // Pages that carry their own scroll wrapper must not be nested inside another SettingsColumn.
+    if (page == ForgeSettingsPage.StrapActions) {
+        AutomationsScreen(viewModel, onBack)
+        return
+    }
     SettingsColumn {
         PageTitle(stringResource(page.titleRes), onBack)
         key(revision) {
@@ -554,8 +559,7 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
                     viewModel = viewModel,
                     onBack = onBack
                 )
-                ForgeSettingsPage.BatteryRecording -> PowerSavingScreen(viewModel)
-                ForgeSettingsPage.StrapActions -> AutomationsScreen(viewModel, onBack)
+                ForgeSettingsPage.BatteryRecording -> PowerSavingContent(viewModel)
                 ForgeSettingsPage.Coach -> {
                     val vm = viewModel<CoachViewModel>()
                     var sub by remember { mutableStateOf<String?>(null) }
