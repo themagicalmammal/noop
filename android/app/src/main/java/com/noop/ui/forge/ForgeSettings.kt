@@ -61,6 +61,17 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Help
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.Battery5Bar
 import androidx.compose.material.icons.rounded.Functions
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -167,6 +178,22 @@ import com.noop.ui.ProfileStore
 import com.noop.ui.UnitFormatter
 import com.noop.ui.UnitPrefs
 import com.noop.ui.UnitSystem
+import com.noop.ui.NotifPrefs
+import com.noop.ui.TimeChip
+import com.noop.ui.BuzzPattern
+import com.noop.ui.NotifCategory
+import com.noop.ui.notifCatalog
+import com.noop.ui.appsIn
+import com.noop.ui.activeCategories
+import com.noop.notif.CallAlertController
+import com.noop.notif.CallAlertSource
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.mutableStateMapOf
 import com.noop.update.UpdateCheck
 import com.noop.update.UpdateWatch
 import kotlin.math.roundToInt
@@ -196,7 +223,7 @@ enum class ForgeSettingsPage(val titleRes: Int, val subtitleRes: Int, val icon: 
     HowScores(R.string.forge_set_how_scores, R.string.forge_set_how_scores_detail, Icons.Rounded.Science),
     Training(R.string.forge_training, R.string.forge_st_subtitle, Icons.Rounded.FitnessCenter),
     TodayTrends(R.string.forge_settings_today_trends, R.string.forge_settings_today_cards, Icons.Rounded.Dashboard),
-    Notifications(R.string.forge_settings_notifications, R.string.forge_settings_notifications_subtitle, Icons.Rounded.NotificationsActive, hosted = true),
+    Notifications(R.string.forge_settings_notifications, R.string.forge_settings_notifications_subtitle, Icons.Rounded.NotificationsActive, hosted = false),
     Coach(R.string.forge_settings_coach, R.string.forge_settings_coach_subtitle, Icons.Rounded.AutoAwesome, hosted = true),
     LanguageUnits(R.string.forge_settings_language_units, R.string.forge_settings_language_units_subtitle, Icons.Rounded.Language),
     Appearance(R.string.l10n_settings_screen_appearance_41def7a0, R.string.forge_settings_appearance_subtitle, Icons.Rounded.Contrast),
@@ -505,6 +532,7 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
                 }
                 ForgeSettingsPage.LanguageUnits -> LanguageUnitsSection(context, ::change)
                 ForgeSettingsPage.Appearance -> AppearanceSection(::change)
+                ForgeSettingsPage.Notifications -> NotificationsSection(viewModel, ::change)
                 // The dashboard styles were the Today screens under the old design; with no way back to it
                 // they would only offer a Today nobody reaches. The Mac still has them, where there is no
                 // new design (iOS `todayLayoutCard`, macOS only since the same day).
@@ -665,7 +693,6 @@ private fun HostedPage(page: ForgeSettingsPage, viewModel: AppViewModel, onBack:
         }
         ForgeSettingsPage.BatteryRecording -> Hosted(stringResource(page.titleRes), onBack) { PowerSavingScreen(viewModel) }
         ForgeSettingsPage.StrapActions -> Hosted(stringResource(page.titleRes), onBack) { AutomationsScreen(viewModel) }
-        ForgeSettingsPage.Notifications -> Hosted(stringResource(page.titleRes), onBack) { NotificationsSettingsScreen(viewModel) }
         ForgeSettingsPage.Coach -> {
             val vm = viewModel<CoachViewModel>()
             var sub by remember { mutableStateOf<String?>(null) }
@@ -1178,6 +1205,408 @@ private fun AppearanceSection(change: (() -> Unit) -> Unit) {
                       onSelect = { change { ScoreRingStyle.set(context, it) } })
         }
         Text(stringResource(R.string.forge_ap_rings_note), style = Forge.type.caption, color = Forge.colors.textTertiary)
+    }
+}
+
+/**
+ * The iOS "Alerts & Reminders" settings, natively: master wrist alerts, calls, timers, per-app buzzes,
+ * behaviour and daily reports. Forge-style cards and rows, matching the Appearance section.
+ */
+@Composable
+private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -> Unit) {
+    val context = LocalContext.current
+    val live by viewModel.live.collectAsStateWithLifecycle()
+
+    // Seed state from prefs, written through on change.
+    var masterEnabled by remember { mutableStateOf(NotifPrefs.getBool(context, NotifPrefs.MASTER, false)) }
+    var onlyWhenWorn by remember { mutableStateOf(NotifPrefs.getBool(context, NotifPrefs.WORN, true)) }
+    var allOtherApps by remember { mutableStateOf(NotifPrefs.getBool(context, NotifPrefs.ALL_OTHER, false)) }
+    var quietHoursEnabled by remember { mutableStateOf(NotifPrefs.getBool(context, NotifPrefs.QUIET, false)) }
+    var reportNotices by remember { mutableStateOf(com.noop.notif.ReportAnswerNotifier.isOn(context)) }
+    var quietStartMinutes by remember { mutableStateOf(NotifPrefs.getInt(context, NotifPrefs.QUIET_START, 22 * 60)) }
+    var quietEndMinutes by remember { mutableStateOf(NotifPrefs.getInt(context, NotifPrefs.QUIET_END, 7 * 60)) }
+    var callsEnabled by remember { mutableStateOf(NotifPrefs.getBool(context, NotifPrefs.CALLS_MASTER, false)) }
+    var phoneCallsEnabled by remember { mutableStateOf(NotifPrefs.getBool(context, NotifPrefs.CALLS_PHONE, false)) }
+    var voipCallsEnabled by remember { mutableStateOf(NotifPrefs.getBool(context, NotifPrefs.CALLS_VOIP, false)) }
+    var alarmTimerEnabled by remember { mutableStateOf(NotifPrefs.getBool(context, NotifPrefs.ALARM_TIMER, false)) }
+    var callsPattern by remember { mutableStateOf(NotifPrefs.callPattern(context)) }
+    var morningReport by remember { mutableStateOf(NoopPrefs.morningReportEnabled(context)) }
+    var postWorkoutReport by remember { mutableStateOf(NoopPrefs.postWorkoutReportEnabled(context)) }
+    var strainTargetReport by remember { mutableStateOf(NoopPrefs.strainTargetEnabled(context)) }
+    var phonePermissionDenied by remember { mutableStateOf(false) }
+
+    val phonePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        phoneCallsEnabled = granted
+        phonePermissionDenied = !granted
+        NotifPrefs.setBool(context, NotifPrefs.CALLS_PHONE, granted)
+    }
+
+    val enabledState: SnapshotStateMap<String, Boolean> = remember {
+        mutableStateMapOf<String, Boolean>().apply {
+            notifCatalog.forEach { put(it.id, NotifPrefs.appEnabled(context, it.id)) }
+        }
+    }
+    val patternState: SnapshotStateMap<String, BuzzPattern> = remember {
+        mutableStateMapOf<String, BuzzPattern>().apply {
+            notifCatalog.forEach { put(it.id, NotifPrefs.appPattern(context, it)) }
+        }
+    }
+    val enabledCount = enabledState.values.count { it }
+
+    SettingsColumn {
+        // MARK: Master card
+        SettingsCard(title = null, blurb = null, icon = Icons.Rounded.NotificationsActive) {
+            ToggleRow(
+                stringResource(R.string.l10n_notifications_settings_screen_enable_wrist_alerts_462b9e0f),
+                "Tap your wrist for the apps you pick below, so you can leave your phone.",
+                masterEnabled
+            ) { on -> change { masterEnabled = on; NotifPrefs.setBool(context, NotifPrefs.MASTER, on) } }
+
+            RowDivider()
+
+            // Status row: strap state + app count + test buzz
+            Row(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space2),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                // Strap status pill
+                val strapTitle = when {
+                    live.connected -> "Strap connected"
+                    live.bonded -> "Strap idle"
+                    else -> "Strap not connected"
+                }
+                val strapColor = when {
+                    live.connected -> Forge.colors.charge
+                    live.bonded -> Forge.colors.effort
+                    else -> Forge.colors.missing
+                }
+                Row(Modifier.background(Forge.colors.inset, RoundedCornerShape(50))
+                        .padding(horizontal = ForgeMetrics.space2, vertical = ForgeMetrics.space1),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.BluetoothConnected, contentDescription = null,
+                         tint = strapColor, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(ForgeMetrics.space1))
+                    Text(strapTitle, style = Forge.type.caption, color = Forge.colors.textSecondary)
+                }
+                Text("${enabledCount} app${if (enabledCount == 1) "" else "s"} on",
+                     style = Forge.type.caption, color = Forge.colors.textTertiary)
+                Spacer(Modifier.weight(1f))
+                // Test buzz button
+                Row(Modifier.background(Forge.colors.accent.copy(alpha = 0.12f), RoundedCornerShape(50))
+                        .clickable(enabled = live.bonded) { viewModel.buzz(loops = 2) }
+                        .padding(horizontal = ForgeMetrics.space3, vertical = ForgeMetrics.space1),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null,
+                         tint = Forge.colors.accent, modifier = Modifier.size(14.dp))
+                    Text(stringResource(R.string.l10n_notifications_settings_screen_test_buzz_deeab5ae),
+                         style = Forge.type.caption, color = Forge.colors.accent)
+                }
+            }
+
+            RowDivider()
+
+            // Delivery note
+            ForgeDeliveryNote()
+        }
+
+        // MARK: Calls card
+        SettingsCard(title = stringResource(R.string.l10n_notifications_settings_screen_calls_0a19b7e2),
+                     blurb = "Tap your wrist for incoming phone calls and strict best-effort VoIP calls.",
+                     icon = Icons.Rounded.Call, tint = Forge.colors.charge) {
+            ToggleRow(
+                stringResource(R.string.l10n_notifications_settings_screen_buzz_on_incoming_calls_625804a1),
+                "Uses the same quiet hours and behaviour rules.",
+                callsEnabled, enabled = masterEnabled
+            ) { on ->
+                change { callsEnabled = on; NotifPrefs.setBool(context, NotifPrefs.CALLS_MASTER, on) }
+                if (!on) CallAlertController.stopAll()
+            }
+
+            if (callsEnabled) {
+                RowDivider()
+                // Pattern + test row for calls
+                Row(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space1),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                    Spacer(Modifier.weight(1f))
+                    ForgePatternMenu(pattern = callsPattern, enabled = masterEnabled,
+                                     onSelect = { p -> callsPattern = p; NotifPrefs.setCallPattern(context, p) })
+                    Box(Modifier.size(28.dp).background(Forge.colors.accent.copy(alpha = 0.12f),
+                         RoundedCornerShape(8.dp)).clickable(enabled = masterEnabled && live.bonded) { viewModel.buzz(loops = callsPattern.loops) },
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null,
+                             tint = Forge.colors.accent, modifier = Modifier.size(15.dp))
+                    }
+                }
+                RowDivider()
+                ToggleRow(
+                    stringResource(R.string.l10n_notifications_settings_screen_phone_calls_b79420d9),
+                    "Needs Phone permission; NOOP never reads numbers or call logs.",
+                    phoneCallsEnabled, enabled = masterEnabled
+                ) { value ->
+                    if (!value) {
+                        phoneCallsEnabled = false
+                        phonePermissionDenied = false
+                        NotifPrefs.setBool(context, NotifPrefs.CALLS_PHONE, false)
+                        CallAlertController.stopSource(CallAlertSource.PHONE)
+                        return@ToggleRow
+                    }
+                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        phoneCallsEnabled = true
+                        phonePermissionDenied = false
+                        NotifPrefs.setBool(context, NotifPrefs.CALLS_PHONE, true)
+                    } else {
+                        phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                    }
+                }
+                if (phonePermissionDenied) {
+                    Text(stringResource(R.string.l10n_notifications_settings_screen_phone_permission_was_denied_so_phone_db0ebdd8),
+                         style = Forge.type.caption, color = Forge.colors.missing,
+                         modifier = Modifier.padding(bottom = ForgeMetrics.space2))
+                }
+                RowDivider()
+                ToggleRow(
+                    stringResource(R.string.l10n_notifications_settings_screen_voip_calls_96c5a102),
+                    "Detects call-style notifications from known calling apps.",
+                    voipCallsEnabled, enabled = masterEnabled
+                ) { on ->
+                    change { voipCallsEnabled = on; NotifPrefs.setBool(context, NotifPrefs.CALLS_VOIP, on) }
+                    if (!on) CallAlertController.stopSource(CallAlertSource.VOIP)
+                }
+            }
+        }
+
+        // MARK: Timer/alarm card
+        SettingsCard(title = stringResource(R.string.notif_timer_alarm_title),
+                     blurb = "Buzz your wrist when your phone's Clock app finishes a timer or rings an alarm.",
+                     icon = Icons.Rounded.Alarm, tint = Forge.colors.effort) {
+            ToggleRow(
+                stringResource(R.string.notif_timer_alarm_title),
+                "Requires wrist alerts (above) to be on. Buzzes once when a timer/alarm notification fires.",
+                alarmTimerEnabled, enabled = masterEnabled
+            ) { on -> change { alarmTimerEnabled = on; NotifPrefs.setBool(context, NotifPrefs.ALARM_TIMER, on) } }
+        }
+
+        // MARK: Category cards
+        activeCategories.forEach { cat ->
+            val catApps = appsIn(cat)
+            if (catApps.isEmpty()) return@forEach
+            val catIcon = when (cat) {
+                NotifCategory.Email -> Icons.Rounded.Email
+                NotifCategory.Messaging -> Icons.Rounded.Chat
+                NotifCategory.Meetings -> Icons.Rounded.Videocam
+                NotifCategory.Calendar -> Icons.Rounded.CalendarMonth
+            }
+            val catTint = when (cat) {
+                NotifCategory.Email -> Forge.colors.charge
+                NotifCategory.Messaging -> Forge.colors.rest
+                NotifCategory.Meetings -> Forge.colors.effort
+                NotifCategory.Calendar -> Forge.colors.accent
+            }
+            SettingsCard(title = cat.title, blurb = null, icon = catIcon, tint = catTint) {
+                catApps.forEachIndexed { idx, app ->
+                    ForgeAppRow(
+                        app = app,
+                        enabled = enabledState[app.id] ?: false,
+                        pattern = patternState[app.id] ?: app.category.defaultPattern,
+                        interactive = masterEnabled,
+                        bonded = live.bonded,
+                        onToggle = { value ->
+                            enabledState[app.id] = value
+                            NotifPrefs.setAppEnabled(context, app.id, value)
+                        },
+                        onPattern = { pattern ->
+                            patternState[app.id] = pattern
+                            NotifPrefs.setAppPattern(context, app.id, pattern)
+                        },
+                        onTest = { viewModel.buzz(loops = (patternState[app.id] ?: app.category.defaultPattern).loops) },
+                    )
+                    if (idx < catApps.size - 1) RowDivider()
+                }
+            }
+        }
+
+        // MARK: Behaviour card
+        SettingsCard(title = stringResource(R.string.l10n_notifications_settings_screen_behaviour_171ca038),
+                     blurb = "Fine-tune when alerts reach your wrist.",
+                     icon = Icons.Rounded.Tune, tint = Forge.colors.rest) {
+            ToggleRow(
+                stringResource(R.string.l10n_notifications_settings_screen_only_buzz_when_worn_6211cee3),
+                "Skip alerts when the strap is off your wrist.",
+                onlyWhenWorn
+            ) { on -> change { onlyWhenWorn = on; NotifPrefs.setBool(context, NotifPrefs.WORN, on) } }
+            RowDivider()
+            ToggleRow(
+                stringResource(R.string.report_notice_switch),
+                stringResource(R.string.report_notice_switch_detail),
+                reportNotices
+            ) { on -> change { reportNotices = on; com.noop.notif.ReportAnswerNotifier.setOn(context, on) } }
+            RowDivider()
+            ToggleRow(
+                stringResource(R.string.l10n_notifications_settings_screen_all_other_apps_51a8af2c),
+                "Also buzz for apps not listed above. Can be chatty; quiet hours and 'only when worn' still apply.",
+                allOtherApps
+            ) { on -> change { allOtherApps = on; NotifPrefs.setBool(context, NotifPrefs.ALL_OTHER, on) } }
+            RowDivider()
+            ToggleRow(
+                stringResource(R.string.l10n_notifications_settings_screen_quiet_hours_706b24d0),
+                "Mute wrist alerts overnight.",
+                quietHoursEnabled
+            ) { on -> change { quietHoursEnabled = on; NotifPrefs.setBool(context, NotifPrefs.QUIET, on) } }
+            if (quietHoursEnabled) {
+                RowDivider()
+                Row(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space2),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.l10n_notifications_settings_screen_from_3f66052a),
+                         style = Forge.type.body, color = Forge.colors.text,
+                         modifier = Modifier.weight(1f))
+                    TimeChip(minutes = quietStartMinutes, accessibilityLabel = "Quiet hours start",
+                             onPicked = { quietStartMinutes = it; NotifPrefs.setInt(context, NotifPrefs.QUIET_START, it) })
+                    Spacer(Modifier.width(ForgeMetrics.space1))
+                    Text("to", style = Forge.type.body, color = Forge.colors.textSecondary)
+                    Spacer(Modifier.width(ForgeMetrics.space1))
+                    TimeChip(minutes = quietEndMinutes, accessibilityLabel = "Quiet hours end",
+                             onPicked = { quietEndMinutes = it; NotifPrefs.setInt(context, NotifPrefs.QUIET_END, it) })
+                }
+            }
+        }
+
+        // MARK: Daily reports card
+        SettingsCard(title = stringResource(R.string.l10n_notifications_settings_screen_daily_reports_c1a22a74),
+                     blurb = "Optional phone notifications, off by default. Arrive after your strap syncs and NOOP scores the data.",
+                     icon = Icons.Rounded.NotificationsActive, tint = Forge.colors.effort) {
+            ToggleRow(
+                stringResource(R.string.l10n_notifications_settings_screen_morning_recap_45ec05c5),
+                "After last night is processed, a notification with your Charge and Rest.",
+                morningReport
+            ) { on -> change { morningReport = on; NoopPrefs.setMorningReportEnabled(context, on) } }
+            RowDivider()
+            ToggleRow(
+                stringResource(R.string.l10n_notifications_settings_screen_post_workout_summary_13e488f5),
+                "When a new workout syncs in, a notification with its Effort, duration and average heart rate.",
+                postWorkoutReport
+            ) { on ->
+                change { postWorkoutReport = on; NoopPrefs.setPostWorkoutReportEnabled(context, on) }
+                if (on) viewModel.seedWorkoutReportFrontier()
+            }
+            RowDivider()
+            ToggleRow(
+                stringResource(R.string.l10n_notifications_settings_screen_optimal_strain_reached_2862ec2b),
+                "Once a day, a notification when your Effort reaches the low end of today's optimal strain range.",
+                strainTargetReport
+            ) { on -> change { strainTargetReport = on; NoopPrefs.setStrainTargetEnabled(context, on) } }
+        }
+    }
+}
+
+/** A Forge-styled delivery note: Notification Access requirement + deep link. */
+@Composable
+private fun ForgeDeliveryNote() {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth()
+            .background(Forge.colors.inset, RoundedCornerShape(ForgeMetrics.groupedRadius))
+            .border(1.dp, Forge.colors.accent.copy(alpha = 0.22f), RoundedCornerShape(ForgeMetrics.groupedRadius))
+            .padding(ForgeMetrics.space3),
+        verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+            Icon(Icons.Rounded.Info, contentDescription = null, tint = Forge.colors.accent,
+                 modifier = Modifier.size(16.dp))
+            Text(stringResource(R.string.l10n_notifications_settings_screen_wrist_delivery_needs_notification_access_so_2a14e784),
+                 style = Forge.type.caption, color = Forge.colors.textSecondary)
+        }
+        Row(Modifier.clickable {
+            runCatching {
+                context.startActivity(
+                    Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }.padding(horizontal = 2.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(Icons.Rounded.OpenInNew, contentDescription = null,
+                 tint = Forge.colors.accent, modifier = Modifier.size(14.dp))
+            Text(stringResource(R.string.l10n_notifications_settings_screen_open_notification_access_658fd30f),
+                 style = Forge.type.caption, color = Forge.colors.accent)
+        }
+    }
+}
+
+/** A Forge-styled app row: app name, status, pattern selector, test button, toggle. */
+@Composable
+private fun ForgeAppRow(
+    app: com.noop.ui.NotifApp,
+    enabled: Boolean,
+    pattern: BuzzPattern,
+    interactive: Boolean,
+    bonded: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onPattern: (BuzzPattern) -> Unit,
+    onTest: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().heightIn(min = ForgeMetrics.minHitTarget)
+            .padding(horizontal = ForgeMetrics.space1, vertical = ForgeMetrics.space1),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+        // App glyph in a rounded inset tile
+        Box(Modifier.size(32.dp).background(Forge.colors.inset, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center) {
+            Icon(app.glyph, contentDescription = null, tint = Forge.colors.textSecondary,
+                 modifier = Modifier.size(18.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(app.name, style = Forge.type.body, color = Forge.colors.text)
+            Text(if (enabled) "Buzzes your wrist" else "Off",
+                 style = Forge.type.caption,
+                 color = if (enabled) Forge.colors.accent else Forge.colors.textTertiary)
+        }
+        if (enabled) {
+            ForgePatternMenu(pattern = pattern, enabled = interactive,
+                              onSelect = onPattern)
+            // Test button
+            Box(Modifier.size(28.dp).background(Forge.colors.accent.copy(alpha = 0.12f),
+                 RoundedCornerShape(8.dp)).clickable(enabled = interactive && bonded) { onTest() },
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null,
+                     tint = Forge.colors.accent, modifier = Modifier.size(15.dp))
+            }
+        }
+        ToggleCheckbox(checked = enabled, onCheckedChange = { onToggle(it) },
+                       enabled = interactive, interactive = true)
+    }
+}
+
+/** A Forge-styled pattern menu: dropdown with buzz patterns. */
+@Composable
+private fun ForgePatternMenu(
+    pattern: BuzzPattern,
+    enabled: Boolean,
+    onSelect: (BuzzPattern) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.background(Forge.colors.inset, RoundedCornerShape(50))
+                .clickable(enabled = enabled) { expanded = true }
+                .padding(horizontal = ForgeMetrics.space2, vertical = ForgeMetrics.space1),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(Icons.Rounded.GraphicEq, contentDescription = null,
+                 tint = Forge.colors.textSecondary, modifier = Modifier.size(12.dp))
+            Text(pattern.label, style = Forge.type.caption, color = Forge.colors.textSecondary)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+                     modifier = Modifier.background(Forge.colors.surface)) {
+            BuzzPattern.entries.forEach { p ->
+                DropdownMenuItem(
+                    text = { Text(p.label, style = Forge.type.body,
+                                 color = if (p == pattern) Forge.colors.accent else Forge.colors.text) },
+                    onClick = { onSelect(p); expanded = false },
+                )
+            }
+        }
     }
 }
 
