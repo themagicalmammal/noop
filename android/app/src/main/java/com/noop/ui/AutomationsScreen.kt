@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -568,18 +569,18 @@ private fun DoubleTapActionPicker(
     Box {
         Row(
             modifier = Modifier
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(ForgeMetrics.groupedRadius))
                 .clickable { expanded = true }
-                .background(Palette.surfaceInset)
+                .background(Forge.colors.inset)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(selected.label, style = NoopType.body, color = Palette.textPrimary)
+            Text(selected.label, style = Forge.type.body, color = Forge.colors.text)
             Spacer(Modifier.width(4.dp))
             Icon(
                 Icons.Filled.ArrowDropDown,
                 contentDescription = uiString(R.string.l10n_automations_screen_choose_double_tap_action_6ac9a313),
-                tint = Palette.textSecondary,
+                tint = Forge.colors.textSecondary,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -589,8 +590,8 @@ private fun DoubleTapActionPicker(
                     text = {
                         Text(
                             action.label,
-                            style = NoopType.body,
-                            color = if (action == selected) Palette.accent else Palette.textPrimary,
+                            style = Forge.type.body,
+                            color = if (action == selected) Forge.colors.accent else Forge.colors.text,
                         )
                     },
                     onClick = { onSelect(action); expanded = false },
