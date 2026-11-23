@@ -727,7 +727,7 @@ private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: ()
         ForgeSettingsSub.WhatsNew -> ForgeWhatsNewSection(onBack)
         ForgeSettingsSub.BackupSync -> BackupSyncScreen(onBack)
         ForgeSettingsSub.DataSources -> DataSourcesScreen(viewModel, onBack)
-        ForgeSettingsSub.Devices -> Hosted(stringResource(sub.titleRes), onBack) { DevicesScreen(viewModel) }
+        ForgeSettingsSub.Devices -> DevicesScreen(viewModel, onBack = onBack)
         ForgeSettingsSub.AppleHealth -> ForgeAppleHealthSection(viewModel, onBack)
         ForgeSettingsSub.MiBand -> ForgeMiBandSection(viewModel, onBack)
         ForgeSettingsSub.ValuesBySource -> FusedRecordRoute(viewModel)
