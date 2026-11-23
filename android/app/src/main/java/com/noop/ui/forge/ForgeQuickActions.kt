@@ -156,11 +156,9 @@ internal fun TodayHeaderBattery(viewModel: AppViewModel, onBattery: () -> Unit) 
                         style = Stroke(width = stroke, cap = StrokeCap.Round))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (charging) Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tint, modifier = Modifier.size(10.dp))
-                // The number alone, without the per-cent sign: at this size the sign costs a third of the
-                // room and says nothing the ring has not already said.
-                Text(pct.roundToInt().toString(), style = Forge.type.captionNumber.copy(fontWeight = FontWeight.SemiBold),
-                     color = tint, maxLines = 1)
+                if (charging) Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tint, modifier = Modifier.size(9.dp))
+                // Horizontal battery glyph: the ring says how much, the icon says what it is.
+                Icon(Icons.Rounded.BatteryFull, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
             }
         } else {
             Icon(if (charging) Icons.Rounded.Bolt else if (row == StrapRow.Disconnected) Icons.Rounded.Battery0Bar else Icons.Rounded.MoreHoriz,
