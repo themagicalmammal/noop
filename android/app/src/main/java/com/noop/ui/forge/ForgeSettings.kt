@@ -175,6 +175,12 @@ import com.noop.ui.ClockPrefs
 import com.noop.ui.EffortScale
 import com.noop.ui.NoopPrefs
 import com.noop.ui.ProfileStore
+import com.noop.ui.BiofeedbackPrefs
+import com.noop.ui.RhythmConsent
+import com.noop.ui.LiveSessionPrefs
+import com.noop.ui.cycleOptInApplies
+import com.noop.ingest.RawSensorExport
+import com.noop.ui.TrendsReportExportSection
 import com.noop.ui.UnitFormatter
 import com.noop.ui.UnitPrefs
 import com.noop.ui.UnitSystem
@@ -299,8 +305,6 @@ enum class ForgeSettingsSub(val titleRes: Int, val cards: Set<ClassicSettingsCar
     ModelComparison(R.string.l10n_settings_screen_whoop_4_0_vs_5_0_2babb05a, closes = true),
     Limitations(R.string.nav_noop_limitations),
     TestCentre(R.string.nav_test_centre),
-    HealthWellness(R.string.l10n_settings_screen_health_wellness_93475778, cards = setOf(ClassicSettingsCard.HealthWellness)),
-    Advanced(R.string.l10n_settings_screen_advanced_4d064726, cards = setOf(ClassicSettingsCard.Advanced)),
     WhatsNew(R.string.l10n_settings_screen_what_s_new_4d8dc5fe, closes = true),
     Acknowledgements(R.string.forge_provider_acknowledgements),
     ExerciseMedia(R.string.forge_st_manage_media),
@@ -770,7 +774,7 @@ private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: ()
                 cards = ClassicSettingsCard.entries.toSet() - ClassicSettingsCard.Backup,
             )
         }
-        ForgeSettingsSub.Charge, ForgeSettingsSub.HealthWellness, ForgeSettingsSub.Advanced ->
+        ForgeSettingsSub.Charge ->
             Hosted(stringResource(sub.titleRes), onBack) {
                 SettingsScreen(viewModel, onOpenSelfHostedPush = { onOpen(ForgeSettingsSub.SelfHostedPush) },
                                cards = sub.cards)
@@ -1050,13 +1054,13 @@ private fun BirthdayPicker(currentMillis: Long, onPick: (Long) -> Unit, onDismis
 private fun LanguageUnitsSection(context: Context, change: (() -> Unit) -> Unit) {
     val language = AppLanguagePrefs.selected(context)
     var picking by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
     SettingsCard(title = stringResource(R.string.settings_language), blurb = null) {
         SettingRow(stringResource(R.string.settings_language)) {
             Text(if (language == AppLanguage.SYSTEM) stringResource(R.string.settings_language_system) else language.autonym,
                  style = Forge.type.body, color = Forge.colors.accent,
                  modifier = Modifier.clickable(role = Role.Button) { picking = true }.padding(vertical = 8.dp))
         }
-        RowDivider()
         SettingRow(stringResource(R.string.l10n_settings_screen_clock_04f6b3ea)) {
             Segmented(listOf(ClockFormatPreference.SYSTEM, ClockFormatPreference.TWELVE_HOUR,
                              ClockFormatPreference.TWENTY_FOUR_HOUR), ClockPrefs.preference(context),
@@ -1079,13 +1083,11 @@ private fun LanguageUnitsSection(context: Context, change: (() -> Unit) -> Unit)
                       },
                       onSelect = { change { NoopPrefs.setUnitSystem(context, it) } })
         }
-        RowDivider()
         SettingRow(stringResource(R.string.units_exercise_distance_pace)) {
             Segmented(listOf(UnitSystem.METRIC, UnitSystem.IMPERIAL), UnitPrefs.distanceSystem(context),
                       label = { stringResource(if (it == UnitSystem.METRIC) R.string.units_kilometres else R.string.units_miles) },
                       onSelect = { change { NoopPrefs.setDistanceUnitSystem(context, it) } })
         }
-        RowDivider()
         // Unset follows the body measurements, which is what the first choice says.
         val temperatureRaw = NoopPrefs.of(context).getString(NoopPrefs.KEY_TEMPERATURE_UNIT, null)
             ?.takeIf { raw -> TemperatureUnit.entries.any { it.raw == raw } } ?: ""
@@ -1100,7 +1102,6 @@ private fun LanguageUnitsSection(context: Context, change: (() -> Unit) -> Unit)
                       },
                       onSelect = { change { NoopPrefs.setTemperatureUnit(context, TemperatureUnit.fromRaw(it)) } })
         }
-        RowDivider()
         SettingRow(stringResource(R.string.l10n_settings_screen_skin_temperature_fc103030)) {
             Segmented(listOf(SkinTempDisplay.Kind.ABSOLUTE, SkinTempDisplay.Kind.DEVIATION), UnitPrefs.skinTempPreferred(context),
                       label = {
@@ -1109,7 +1110,6 @@ private fun LanguageUnitsSection(context: Context, change: (() -> Unit) -> Unit)
                       },
                       onSelect = { change { NoopPrefs.setSkinTempDisplay(context, it) } })
         }
-        RowDivider()
         SettingRow(stringResource(R.string.l10n_settings_screen_effort_scale_81afa9ef)) {
             Segmented(listOf(EffortScale.HUNDRED, EffortScale.WHOOP), UnitPrefs.effortScale(context),
                       label = { if (it == EffortScale.HUNDRED) "0–100" else "0–21" },
@@ -1141,6 +1141,7 @@ private fun LanguageUnitsSection(context: Context, change: (() -> Unit) -> Unit)
             dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.forge_cancel)) } },
         )
     }
+}
 }
 
 @Composable
@@ -1586,13 +1587,14 @@ private fun ForgePatternMenu(
 @Composable
 private fun TodayCardsSection(change: (() -> Unit) -> Unit) {
     val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
     SettingsCard(title = stringResource(R.string.forge_settings_today_cards), blurb = null) {
         ToggleRow(stringResource(R.string.forge_settings_water), stringResource(R.string.forge_settings_water_detail),
                   NoopPrefs.hydrationTracking(context)) { on -> change { NoopPrefs.setHydrationTracking(context, on) } }
-        RowDivider()
         ToggleRow(stringResource(R.string.forge_settings_journal_card), stringResource(R.string.forge_settings_journal_card_detail),
                   NoopPrefs.journalReminderEnabled(context)) { on -> change { NoopPrefs.setJournalReminderEnabled(context, on) } }
     }
+}
 }
 
 /** The iOS Appearance "Background" card: time-of-day sky, sky behind cards and card transparency. */
@@ -1632,6 +1634,7 @@ private fun CalculationsSection(viewModel: AppViewModel, change: (() -> Unit) ->
     val experiment = remember { PuffinExperiment.from(context) }
     // Day start rescores at once through the view model, as the classic row does.
     val dayCycle = NoopPrefs.dayCycleMode(context)
+    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
     SettingsCard(title = stringResource(R.string.settings_day_cycle_title), blurb = stringResource(R.string.settings_day_cycle_description)) {
         SettingRow(stringResource(R.string.settings_day_cycle_starts)) {
             Segmented(listOf(DayCycleMode.SLEEP_ONSET, DayCycleMode.MIDNIGHT), dayCycle,
@@ -1682,12 +1685,10 @@ private fun CalculationsSection(viewModel: AppViewModel, change: (() -> Unit) ->
                       stringResource(R.string.l10n_settings_screen_a_transparent_cardiorespiratory_recipe_that_recovers_eebe00c2),
                       experiment.experimentalSleepV2) { on -> change { viewModel.setSleepStagerMethod(if (on) "v2" else "v1") } }
         }
-        RowDivider()
         ToggleRow(stringResource(R.string.l10n_settings_screen_motion_aware_wake_refinement_67a91e47),
                   stringResource(R.string.l10n_settings_screen_reviews_each_scored_wake_block_for_537924ea),
                   experiment.motionAwareWake) { on -> change { experiment.motionAwareWake = on } }
         // iOS's Lab switch beside the wake check: hourly stress against the wearer's usual days (display only).
-        RowDivider()
         val stressContext = androidx.compose.ui.platform.LocalContext.current
         var stressBaseline by remember { mutableStateOf(com.noop.ui.NoopPrefs.stressPersonalBaseline(stressContext)) }
         ToggleRow(stringResource(R.string.forge_lab_stress_baseline), stringResource(R.string.forge_lab_stress_baseline_note),
@@ -1698,6 +1699,7 @@ private fun CalculationsSection(viewModel: AppViewModel, change: (() -> Unit) ->
             onOpen(ForgeSettingsSub.Charge)
         }
     }
+}
 }
 
 @Composable
@@ -1722,15 +1724,13 @@ private fun DataBackupSection(viewModel: AppViewModel, onOpen: (ForgeSettingsSub
             )
         }
     }
+    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
     SettingsCard(title = stringResource(R.string.forge_backup_section), blurb = null) {
         LinkRow(stringResource(R.string.forge_backup_export), stringResource(R.string.forge_backup_export_detail), onClick = backup.export)
-        RowDivider()
         LinkRow(stringResource(R.string.forge_backup_import), stringResource(R.string.forge_backup_import_detail), onClick = backup.import)
-        RowDivider()
         LinkRow(stringResource(R.string.l10n_settings_screen_export_csv_6bce63a3), null) {
             csvExport.launch("noop-export-${java.time.LocalDate.now()}.zip")
         }
-        RowDivider()
         LinkRow(stringResource(R.string.l10n_settings_screen_automatic_backups_8a772f3c),
                 stringResource(R.string.forge_settings_auto_backup_detail)) { onOpen(ForgeSettingsSub.BackupSync) }
     }
@@ -1738,12 +1738,12 @@ private fun DataBackupSection(viewModel: AppViewModel, onOpen: (ForgeSettingsSub
         LinkRow(stringResource(R.string.nav_data_sources), stringResource(R.string.forge_settings_data_sources_detail)) {
             onOpen(ForgeSettingsSub.DataSources)
         }
-        RowDivider()
         LinkRow(stringResource(R.string.nav_self_hosted_push), stringResource(R.string.push_settings_row_detail)) {
             onOpen(ForgeSettingsSub.SelfHostedPush)
         }
     }
     StepsSourceCard()
+}
 }
 
 /**
@@ -1780,39 +1780,38 @@ private fun StepsSourceCard() {
 private fun HelpSection(viewModel: AppViewModel, onOpen: (ForgeSettingsSub) -> Unit) {
     val context = LocalContext.current
     val sharing by viewModel.strapLogSharing.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
     SettingsCard(title = stringResource(R.string.forge_settings_guides), blurb = null) {
         LinkRow(stringResource(R.string.l10n_settings_screen_how_noop_works_3396b27a),
                 stringResource(R.string.l10n_settings_screen_sleep_sorting_scores_recording_and_where_832378b5)) {
             onOpen(ForgeSettingsSub.HowNoopWorks)
         }
-        RowDivider()
         LinkRow(stringResource(R.string.l10n_settings_screen_how_your_scores_work_21a0e2be),
                 stringResource(R.string.l10n_settings_screen_charge_effort_and_rest_and_how_d2c423a4)) {
             onOpen(ForgeSettingsSub.ScoringGuide)
         }
-        RowDivider()
         LinkRow(stringResource(R.string.l10n_settings_screen_whoop_4_0_vs_5_0_2babb05a),
                 stringResource(R.string.l10n_settings_screen_what_each_strap_can_read_and_51e7d3fc)) {
             onOpen(ForgeSettingsSub.ModelComparison)
         }
-        RowDivider()
         LinkRow(stringResource(R.string.nav_noop_limitations), null) { onOpen(ForgeSettingsSub.Limitations) }
     }
     SettingsCard(title = stringResource(R.string.forge_settings_diagnostics), blurb = null) {
         LinkRow(stringResource(R.string.nav_test_centre), stringResource(R.string.forge_settings_test_centre_detail)) {
             onOpen(ForgeSettingsSub.TestCentre)
         }
-        RowDivider()
         LinkRow(stringResource(R.string.forge_strap_log_share), stringResource(R.string.forge_strap_log_detail),
                 busy = sharing) {
             viewModel.shareStrapLog(context)
         }
     }
 }
+}
 
 @Composable
 private fun LabSection(viewModel: AppViewModel, onOpen: (ForgeSettingsSub) -> Unit) {
     val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
     SettingsCard(title = stringResource(R.string.forge_experimental_section), blurb = null) {
         // The redesign's switch stood here until 2026-11-20. It is gone, not hidden: the design ships to
         // everyone and the screens under it are not maintained any more, so a way back only produces
@@ -1823,19 +1822,16 @@ private fun LabSection(viewModel: AppViewModel, onOpen: (ForgeSettingsSub) -> Un
             ageless = it
             com.noop.core.CoreFeatures.setHealthspan(context, it)
         }
-        RowDivider()
         var rhythm by remember { mutableStateOf(com.noop.core.CoreFeatures.rhythmAge(context)) }
         ToggleRow(stringResource(R.string.forge_lab_rhythm), stringResource(R.string.forge_lab_rhythm_detail), rhythm) {
             rhythm = it
             com.noop.core.CoreFeatures.setRhythmAge(context, it)
         }
-        RowDivider()
         var exerciseVO2max by remember { mutableStateOf(com.noop.core.CoreFeatures.exerciseVO2max(context)) }
         ToggleRow(stringResource(R.string.forge_lab_xvo2), stringResource(R.string.forge_lab_xvo2_detail), exerciseVO2max) {
             exerciseVO2max = it
             com.noop.core.CoreFeatures.setExerciseVO2max(context, it)
         }
-        RowDivider()
         // #2438: rated strength sessions add to Effort, as iOS's Lab switch; the flip rescores the whole history.
         var strengthEffort by remember { mutableStateOf(com.noop.core.CoreFeatures.effortStrengthBonus(context)) }
         ToggleRow(stringResource(R.string.forge_lab_strength_effort),
@@ -1843,7 +1839,6 @@ private fun LabSection(viewModel: AppViewModel, onOpen: (ForgeSettingsSub) -> Un
             strengthEffort = it
             viewModel.setEffortStrengthBonus(it)
         }
-        RowDivider()
         // Parity plan 1.3: the check that the classic screens' rows and the core's agree. Since Android has no
         // Room store the classic rows come from the core as well (CORE-ONLY-PLAN), so the switch is gone.
         val scope = rememberCoroutineScope()
@@ -1872,13 +1867,133 @@ private fun LabSection(viewModel: AppViewModel, onOpen: (ForgeSettingsSub) -> Un
         }) { Text(stringResource(R.string.forge_lab_compare)) }
         comparison?.let { Text(it, style = Forge.type.caption, color = Forge.colors.textSecondary) }
     }
-    SettingsCard(title = null, blurb = null) {
-        LinkRow(stringResource(R.string.l10n_settings_screen_health_wellness_93475778),
-                stringResource(R.string.forge_settings_wellness_detail)) { onOpen(ForgeSettingsSub.HealthWellness) }
-        RowDivider()
-        LinkRow(stringResource(R.string.l10n_settings_screen_advanced_4d064726),
-                stringResource(R.string.forge_settings_advanced_detail)) { onOpen(ForgeSettingsSub.Advanced) }
+    SettingsCard(title = stringResource(R.string.l10n_settings_screen_health_wellness_93475778),
+                 blurb = stringResource(R.string.forge_settings_wellness_detail)) {
+        var illnessWatch by remember { mutableStateOf(NoopPrefs.illnessWatch(context)) }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_illness_heads_up_97e10035),
+                  stringResource(R.string.forge_lab_illness_detail), illnessWatch) {
+            illnessWatch = it
+            viewModel.setIllnessWatchEnabled(it)
+        }
+        val profile = remember { ProfileStore.from(context) }
+        var cycleHidden by remember { mutableStateOf(NoopPrefs.cycleAwarenessHidden(context)) }
+        var cycleTracking by remember { mutableStateOf(NoopPrefs.cycleTracking(context)) }
+        if (cycleTracking || cycleOptInApplies(profile.sex)) {
+            ToggleRow(stringResource(R.string.l10n_settings_screen_show_cycle_awareness_59709019),
+                      stringResource(R.string.forge_lab_cycle_show_detail), !cycleHidden) {
+                cycleHidden = !it
+                viewModel.setCycleAwarenessHidden(!it)
+                if (!it) cycleTracking = false
+            }
+            if (!cycleHidden) {
+                ToggleRow(stringResource(R.string.l10n_settings_screen_cycle_awareness_ffb94783),
+                          stringResource(R.string.forge_lab_cycle_detail), cycleTracking) {
+                    cycleTracking = it
+                    viewModel.setCycleTrackingEnabled(it)
+                }
+            }
+        }
+        var hydrationTracking by remember { mutableStateOf(NoopPrefs.hydrationTracking(context)) }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_hydration_tracking_579a2b32),
+                  stringResource(R.string.forge_lab_hydration_detail), hydrationTracking) {
+            hydrationTracking = it
+            NoopPrefs.setHydrationTracking(context, it)
+        }
+        var autoDetectWorkouts by remember { mutableStateOf(NoopPrefs.autoDetectWorkouts(context)) }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_auto_detect_workouts_bed4cf2a),
+                  stringResource(R.string.forge_lab_autodetect_detail), autoDetectWorkouts) {
+            autoDetectWorkouts = it
+            NoopPrefs.setAutoDetectWorkouts(context, it)
+        }
+        var workoutKeepScreenOn by remember {
+            mutableStateOf(NoopPrefs.of(context).getBoolean("workoutKeepScreenOn", false))
+        }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_keep_screen_on_during_a_workout_42d27284),
+                  stringResource(R.string.forge_lab_workout_screen_detail), workoutKeepScreenOn) {
+            workoutKeepScreenOn = it
+            NoopPrefs.of(context).edit().putBoolean("workoutKeepScreenOn", it).apply()
+        }
+        var liveSessionsBeta by remember { mutableStateOf(LiveSessionPrefs.enabled(context)) }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_live_sessions_beta_2ca3a97f),
+                  stringResource(R.string.forge_lab_live_sessions_detail), liveSessionsBeta) {
+            liveSessionsBeta = it
+            LiveSessionPrefs.setEnabled(context, it)
+        }
+        var stressCheckIn by remember { mutableStateOf(BiofeedbackPrefs.checkInEnabled(context)) }
+        var stressAutoNudge by remember { mutableStateOf(BiofeedbackPrefs.autoNudge(context)) }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_stress_check_ins_haptic_bf2746ba),
+                  stringResource(R.string.forge_lab_stress_detail), stressCheckIn) {
+            stressCheckIn = it
+            BiofeedbackPrefs.setCheckInEnabled(context, it)
+            if (!it) {
+                stressAutoNudge = false
+                BiofeedbackPrefs.setAutoNudge(context, false)
+            }
+        }
+        if (stressCheckIn) {
+            ToggleRow(stringResource(R.string.l10n_settings_screen_offer_a_breath_automatically_6c709dee),
+                      stringResource(R.string.forge_lab_stress_nudge_detail), stressAutoNudge) {
+                stressAutoNudge = it
+                BiofeedbackPrefs.setAutoNudge(context, it)
+            }
+        }
+        var rhythmEnabled by remember { mutableStateOf(RhythmConsent.isEnabled(context)) }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_rhythm_experimental_12d357da),
+                  stringResource(R.string.forge_lab_rhythm_exp_detail), rhythmEnabled) {
+            rhythmEnabled = it
+            NoopPrefs.of(context).edit().putBoolean(RhythmConsent.KEY_ENABLED, it).apply()
+        }
+        var coachSignals by remember { mutableStateOf(NoopPrefs.coachSignals(context)) }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_share_on_device_signals_with_the_b3fd747e),
+                  stringResource(R.string.forge_lab_coach_signals_detail), coachSignals) {
+            coachSignals = it
+            NoopPrefs.setCoachSignals(context, it)
+        }
     }
+    SettingsCard(title = stringResource(R.string.l10n_settings_screen_advanced_4d064726),
+                 blurb = stringResource(R.string.forge_settings_advanced_detail)) {
+        val advScope = rememberCoroutineScope()
+        LinkRow(stringResource(R.string.nav_self_hosted_push),
+                stringResource(R.string.push_settings_row_detail)) { onOpen(ForgeSettingsSub.SelfHostedPush) }
+        var sleepStagerMethod by remember { mutableStateOf(PuffinExperiment.from(context).sleepStagerMethod) }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_sleep_staging_v2_a4176770),
+                  stringResource(R.string.forge_lab_sleep_staging_detail), sleepStagerMethod != "v1") {
+            val method = if (it) "v2" else "v1"
+            sleepStagerMethod = method
+            viewModel.setSleepStagerMethod(method)
+        }
+        var motionAwareWake by remember { mutableStateOf(PuffinExperiment.from(context).motionAwareWake) }
+        ToggleRow(stringResource(R.string.l10n_settings_screen_motion_aware_wake_refinement_67a91e47),
+                  stringResource(R.string.forge_lab_motion_wake_detail), motionAwareWake) {
+            motionAwareWake = it
+            PuffinExperiment.from(context).motionAwareWake = it
+        }
+        var spo2CandidateDisplay by remember { mutableStateOf(NoopPrefs.spo2CandidateDisplay(context)) }
+        ToggleRow("Blood Oxygen: strap estimate",
+                  stringResource(R.string.forge_lab_spo2_detail), spo2CandidateDisplay) {
+            spo2CandidateDisplay = it
+            viewModel.setSpo2CandidateDisplay(it)
+        }
+        var stressPersonalBaseline by remember { mutableStateOf(NoopPrefs.stressPersonalBaseline(context)) }
+        ToggleRow("Stress: personal daytime baseline",
+                  stringResource(R.string.forge_lab_stress_baseline_detail), stressPersonalBaseline) {
+            stressPersonalBaseline = it
+            NoopPrefs.setStressPersonalBaseline(context, it)
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space2),
+            horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+            TextButton(onClick = {
+                advScope.launch {
+                    RawSensorExport.export(context, viewModel.repo, viewModel.activeStrapId)
+                }
+            }) { Text(stringResource(R.string.l10n_settings_screen_export_raw_sensor_data_csv_a171b81e), color = Forge.colors.accent) }
+            TextButton(onClick = {
+                viewModel.ble.buzzTimeNow(is24h = com.noop.ui.ClockPrefs.uses24Hour(context))
+            }) { Text(stringResource(R.string.l10n_settings_screen_buzz_the_time_on_your_strap_06fc879d), color = Forge.colors.accent) }
+        }
+        TrendsReportExportSection(viewModel)
+    }
+}
 }
 
 @Composable
@@ -1888,9 +2003,9 @@ private fun AboutSection(onOpen: (ForgeSettingsSub) -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<UpdateCheck.Result?>(null) }
     var automatic by remember { mutableStateOf(UpdateWatch.isEnabled(context)) }
+    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
     SettingsCard(title = null, blurb = null) {
         SettingRow(stringResource(R.string.forge_version, BuildIdentity.uiVersion)) {}
-        RowDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.l10n_settings_screen_check_automatically_7cd229d2), style = Forge.type.body,
@@ -1901,7 +2016,6 @@ private fun AboutSection(onOpen: (ForgeSettingsSub) -> Unit) {
             ToggleCheckbox(checked = automatic, onCheckedChange = { automatic = it; UpdateWatch.setEnabled(context, it) },
 )
         }
-        RowDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(enabled = !checking, onClick = {
                 checking = true; result = null
@@ -1926,7 +2040,6 @@ private fun AboutSection(onOpen: (ForgeSettingsSub) -> Unit) {
                 Text(stringResource(R.string.forge_settings_update_open), color = Forge.colors.accent)
             }
         }
-        RowDivider()
         TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL))) }) {
             Text(stringResource(R.string.forge_settings_source), color = Forge.colors.accent)
         }
@@ -1934,19 +2047,12 @@ private fun AboutSection(onOpen: (ForgeSettingsSub) -> Unit) {
     SettingsCard(title = null, blurb = null) {
         LinkRow(stringResource(R.string.forge_provider_acknowledgements),
                 stringResource(R.string.forge_provider_acknowledgements_detail)) { onOpen(ForgeSettingsSub.Acknowledgements) }
-        RowDivider()
         LinkRow(stringResource(R.string.l10n_settings_screen_what_s_new_4d8dc5fe),
                 stringResource(R.string.l10n_settings_screen_recent_changes_and_what_to_expect_3ceb660b)) {
             onOpen(ForgeSettingsSub.WhatsNew)
         }
     }
-    SettingsCard(title = null, blurb = null) {
-        // The classic screens stay one switch away for what the Forge screens do not cover; their Settings switch back.
-        LinkRow(stringResource(R.string.forge_classic_screens), stringResource(R.string.forge_classic_screens_detail)) {
-            ForgeUi.setEnabled(context, false)
-            ForgeUi.restart(context)
-        }
-    }
+}
 }
 
 /** A labelled row: the label on the left, its control on the right. */

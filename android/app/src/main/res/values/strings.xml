@@ -7539,5 +7539,20 @@ Plotting each series as change from its own first reading puts them on one scale
     <string name="import_depth_one_year">1 year</string>
     <string name="import_depth_ten_years">10 years</string>
     <string name="import_depth_three_years">3 years</string>
-</resources>
+    <string name="forge_lab_illness_detail">Watches your resting heart rate, HRV and skin temperature for the pattern that often shows up before you feel unwell, and surfaces a gentle heads-up. An observation about your own numbers, not a diagnosis.</string>
+    <string name="forge_lab_cycle_show_detail">Shows the cycle-awareness card on Today and in Health. Turn off to hide it entirely — a private choice, never based on your age.</string>
+    <string name="forge_lab_cycle_detail">Reads a coarse menstrual-cycle phase from your nightly skin-temperature shift, on this device only. Awareness only: not contraception, not a fertility predictor.</string>
+    <string name="forge_lab_hydration_detail">Adds a simple fluid log with a daily goal that adjusts to your effort. On this phone only. Nothing is synced.</string>
+    <string name="forge_lab_autodetect_detail">After a sync, NOOP looks over your recent heart rate for a sustained, raised stretch that looks like exercise and offers to save it. It only ever suggests.</string>
+    <string name="forge_lab_workout_screen_detail">Holds the screen awake while you\'re recording a workout, so your live heart rate stays visible. Only applies during a recording.</string>
+    <string name="forge_lab_live_sessions_detail">Silence-first strap coaching during workouts.</string>
+    <string name="forge_lab_stress_detail">Lets NOOP notice a fresh HRV dip while you\'re still and offer a minute to breathe. \"Stress\" here is an autonomic proxy from your own baseline, never a diagnosis.</string>
+    <string name="forge_lab_stress_nudge_detail">When a dip is detected, surface the check-in card on its own (rate-limited, quiet-hours aware). Off keeps it manual.</string>
+    <string name="forge_lab_rhythm_exp_detail">An experimental picture of your beat-to-beat timing: a Poincaré scatter and plain regularity stats from quiet resting windows. Not an ECG.</string>
+    <string name="forge_lab_coach_signals_detail">When the opt-in Coach is set up with your own key, also include a short summary of your strongest on-device patterns in its context. Summary only; no raw data leaves your phone.</string>
+    <string name="forge_lab_sleep_staging_detail">A transparent cardiorespiratory recipe that recovers sleep stages from your raw sensor data. V2 is the default engine; V1 is the fallback.</string>
+    <string name="forge_lab_motion_wake_detail">Reviews each scored wake block for motion evidence before finalising it. Off by default; self-gates on observed gravity and step density.</string>
+    <string name="forge_lab_spo2_detail">Surfaces your strap\'s nightly SpO₂ estimate in the Blood Oxygen tile when no calibrated percentage is available. An UNVERIFIED strap-computed value, shown as an \'estimate\'.</string>
+    <string name="forge_lab_stress_baseline_detail">Scores today hour-by-hour stress timeline against your own cross-day baseline instead of the day own calm hours. HR-only; never fed into recovery or illness scoring. Off by default.</string>
 
+</resources>
