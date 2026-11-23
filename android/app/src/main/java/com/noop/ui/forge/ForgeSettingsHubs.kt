@@ -606,3 +606,85 @@ private val ForgeSupport.spoken: String
         ForgeSupport.NO -> "no"
         ForgeSupport.PARTIAL -> "partly"
     }
+
+/**
+ * Forge-native How NOOP Works page: the plain-English primer explaining sleep sorting,
+ * scores, recording, and provenance. Mirrors Swift's HowNoopWorks primer.
+ */
+@Composable
+internal fun ForgeHowNoopWorksSection(onBack: () -> Unit) {
+    val colors = Forge.colors
+    SettingsColumn {
+        PageTitle(stringResource(R.string.l10n_how_noop_works_screen_how_noop_works_3396b27a), onBack)
+        // Intro card.
+        ForgeCard(Modifier.fillMaxWidth(), fill = colors.heroFill) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                Text(stringResource(R.string.l10n_how_noop_works_screen_the_one_rule_2d7a1b5c),
+                     style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold),
+                     color = colors.text)
+                Text(stringResource(R.string.l10n_how_noop_works_screen_noop_never_shows_you_a_number_d1db9958),
+                     style = Forge.type.subhead, color = colors.textSecondary)
+            }
+        }
+        // Primer sections.
+        ForgeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                Text(stringResource(R.string.l10n_how_noop_works_screen_how_your_sleep_is_sorted_6a8e82e0),
+                     style = Forge.type.headline, color = colors.text)
+                Text("NOOP picks your main sleep as your longest real block, and (once it has " +
+                    "learned your usual hours) the one nearest your normal sleep time. Everything " +
+                    "else that day is a nap. You can always edit bed and wake times.",
+                     style = Forge.type.subhead, color = colors.textSecondary)
+            }
+        }
+        ForgeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                Text(stringResource(R.string.l10n_how_noop_works_screen_how_your_scores_work_21a0e2be),
+                     style = Forge.type.headline, color = colors.text)
+                Text("Charge, Effort and Rest are scored on your own device from your strap data. " +
+                    "Charge needs about four nights of sleep to learn your baseline (that's \"Calibrating\", " +
+                    "counted as nights of 4 on the ring), and keeps sharpening over your first couple of weeks. " +
+                    "On a WHOOP 5 or MG the strap banks little history, so that count can sit at 0 of 4 until you " +
+                    "have worn it across a few nights. That's the strap's sync limit, not a fault. " +
+                    "Before there's a number, NOOP shows what it can without faking one.",
+                     style = Forge.type.subhead, color = colors.textSecondary)
+            }
+        }
+        ForgeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                Text(stringResource(R.string.l10n_how_noop_works_screen_how_your_scores_are_computed_1b2d6c30),
+                     style = Forge.type.headline, color = colors.text)
+                Text("Charge weighs five signals against your own baseline: your overnight HRV matters most, " +
+                    "then your resting heart rate, how well you slept, your breathing rate, and how far your skin " +
+                    "temperature drifted from normal. Higher HRV and lower resting heart rate lift Charge; a big " +
+                    "skin-temperature drift in either direction lowers it. Each signal is measured as how far " +
+                    "tonight sits from your personal baseline, never an absolute target. If a signal is missing, " +
+                    "it's dropped and the rest are reweighted, so the number always reflects only what was " +
+                    "actually measured. The \"What shaped it\" breakdown under the Charge ring shows each signal's " +
+                    "point contribution.",
+                     style = Forge.type.subhead, color = colors.textSecondary)
+            }
+        }
+        ForgeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                Text(stringResource(R.string.l10n_how_noop_works_screen_what_recording_means_b896c422),
+                     style = Forge.type.headline, color = colors.text)
+                Text("When your strap is connected NOOP is saving data live. \"Last synced\" tells " +
+                    "you how fresh it is. If it says \"Not recording\", reconnect.",
+                     style = Forge.type.subhead, color = colors.textSecondary)
+            }
+        }
+        ForgeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                Text(stringResource(R.string.l10n_how_noop_works_screen_where_your_numbers_come_from_e169963a),
+                     style = Forge.type.headline, color = colors.text)
+                Text("A badge shows whether a number was scored on-device by NOOP, or imported " +
+                    "from Whoop or Apple Health.",
+                     style = Forge.type.subhead, color = colors.textSecondary)
+            }
+        }
+        // Footer note.
+        Text(stringResource(R.string.l10n_how_noop_works_screen_noop_never_makes_up_a_number_da29aca5),
+             style = Forge.type.footnote, color = colors.textTertiary)
+    }
+}

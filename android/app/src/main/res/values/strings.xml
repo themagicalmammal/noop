@@ -645,6 +645,7 @@
     <string name="l10n_how_noop_works_screen_got_it_5b8027fa">Got it</string>
     <string name="l10n_how_noop_works_screen_how_noop_works_3396b27a">How NOOP works</string>
     <string name="l10n_how_noop_works_screen_noop_never_makes_up_a_number_da29aca5">NOOP never makes up a number. When it can\'t compute one honestly it tells you what\'s missing and what to do, rather than showing a fake value.</string>
+    <string name="l10n_how_noop_works_screen_the_one_rule_2d7a1b5c">The one rule</string>
     <string name="l10n_how_noop_works_screen_noop_never_shows_you_a_number_d1db9958">NOOP never shows you a number it had to make up. If a score isn\'t ready, it tells you why and what to do next. Everything here runs on your device, from your strap.</string>
     <string name="l10n_how_noop_works_screen_section_title_section_body_efb1a999">%1$s. %2$s</string>
     <string name="l10n_how_noop_works_screen_sleep_scores_recording_where_your_numbers_1b3e981f">Sleep · scores · recording · where your numbers come from</string>
