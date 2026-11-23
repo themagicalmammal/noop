@@ -28,9 +28,7 @@ import androidx.compose.material.icons.rounded.ListAlt
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -90,7 +88,7 @@ internal fun forgeSportTint(sport: String): Color {
 internal fun ForgeCapsuleChip(title: String, icon: ImageVector? = null, prominent: Boolean = false, onClick: () -> Unit) {
     val colors = Forge.colors
     val ink = if (prominent) colors.accent else colors.text
-    Row(Modifier.heightIn(min = 36.dp).background(colors.inset, RoundedCornerShape(50))
+    Row(Modifier.heightIn(min = 36.dp).background(colors.inset, CircleShape)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
@@ -107,7 +105,7 @@ internal fun TrainingSectionHead(title: String, link: String?, onLink: () -> Uni
     Row(Modifier.fillMaxWidth().padding(horizontal = ForgeMetrics.space1).padding(top = ForgeMetrics.space3),
         verticalAlignment = Alignment.Bottom) {
         Text(title, style = Forge.type.title2, color = Forge.sceneInk.text, modifier = Modifier.weight(1f))
-        if (link != null) Text(link, style = Forge.type.subhead, color = Forge.colors.trainingAccent,
+        if (link != null) Text(link, style = Forge.type.subhead, color = Forge.colors.effort,
                                modifier = Modifier.clickable(role = Role.Button, onClick = onLink).padding(vertical = 4.dp))
     }
 }
@@ -121,12 +119,14 @@ internal fun TrainingPlannedToday(routine: CoreTraining.Routine, onStart: () -> 
             Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = colors.effort, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.forge_tr_planned_today), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                 color = colors.trainingAccent)
+                 color = colors.effort)
         }
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth().background(colors.inset.copy(alpha = 0.6f), RoundedCornerShape(10.dp)).padding(12.dp),
+        Row(Modifier.fillMaxWidth().background(colors.inset.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            GradientCircleIcon(Icons.Rounded.FitnessCenter, colors.effort, 30.dp)
+            Box(Modifier.size(38.dp).background(colors.effort.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = colors.effort, modifier = Modifier.size(18.dp))
+            }
             Spacer(Modifier.width(ForgeMetrics.space3))
             Column(Modifier.weight(1f)) {
                 Text(routine.title, style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold), color = colors.text,
@@ -134,7 +134,7 @@ internal fun TrainingPlannedToday(routine: CoreTraining.Routine, onStart: () -> 
                 Text(pluralStringResource(R.plurals.forge_nx_exercises, routine.exerciseIds.size, routine.exerciseIds.size),
                      style = Forge.type.caption, color = colors.textSecondary)
             }
-            Row(Modifier.heightIn(min = 40.dp).background(colors.trainingAccent, CircleShape)
+            Row(Modifier.heightIn(min = 40.dp).background(colors.effort, CircleShape)
                     .clickable(role = Role.Button, onClick = onStart).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
@@ -165,14 +165,11 @@ internal fun TrainingRoutineRow(routines: List<CoreTraining.Routine>, onStart: (
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         routines.forEach { routine ->
             val label = stringResource(R.string.forge_tr_start_named, routine.title)
-            Column(Modifier.width(150.dp).height(158.dp).background(colors.surface, RoundedCornerShape(10.dp))
+            Column(Modifier.width(150.dp).height(140.dp).background(colors.surface, RoundedCornerShape(12.dp))
                        .combinedClickable(role = Role.Button, onClick = { onStart(routine) }, onLongClick = { onEdit(routine) })
                        .semantics { contentDescription = label }.padding(14.dp)) {
-                if (routine.muscles.values.any { it > 0 }) {
-                    MiniMusclePreview(values = routine.muscles, height = 72.dp)
-                } else {
-                    CoachPicture(mainIcon = Icons.Rounded.FitnessCenter, accentAIcon = Icons.Rounded.LocalFireDepartment,
-                                 accentBIcon = Icons.Rounded.Star, tint = ForgeTokens.StrandPalette.trainingData.resolve(), size = 56)
+                Box(Modifier.size(40.dp).background(colors.effort.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = colors.effort, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 Text(routine.title, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = colors.text,
@@ -184,10 +181,11 @@ internal fun TrainingRoutineRow(routines: List<CoreTraining.Routine>, onStart: (
         // While the coach is on, the row ends on a card that builds a new routine with it, as on iOS.
         if (onAsk != null) {
             val prompt = stringResource(R.string.forge_tr_coach_create_prompt)
-            Column(Modifier.width(150.dp).height(158.dp).background(colors.surface, RoundedCornerShape(10.dp))
+            Column(Modifier.width(150.dp).height(140.dp).background(colors.surface, RoundedCornerShape(12.dp))
                        .clickable(role = Role.Button) { onAsk(prompt) }.padding(14.dp)) {
-                CoachPicture(mainIcon = Icons.Rounded.AutoAwesome, accentAIcon = Icons.Rounded.LocalFireDepartment,
-                             accentBIcon = Icons.Rounded.Star, tint = ForgeTokens.StrandPalette.trainingData.resolve(), size = 56)
+                Box(Modifier.size(40.dp).background(colors.effort.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.effort, modifier = Modifier.size(20.dp))
+                }
                 Spacer(Modifier.weight(1f))
                 Text(stringResource(R.string.forge_tr_coach_create), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
                      color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -218,7 +216,7 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, viewModel: com.noop.
     val distanceSystem = com.noop.ui.UnitPrefs.distanceSystem(androidx.compose.ui.platform.LocalContext.current)
     ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
         rows.forEachIndexed { i, row ->
-            if (i > 0) ForgeDivider(startPadding = 14.dp, endPadding = 14.dp)
+            if (i > 0) Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
             val start = java.time.Instant.ofEpochSecond(row.startTs).atZone(zone)
             val minutes = ((row.durationS ?: (row.endTs - row.startTs).coerceAtLeast(0).toDouble()) / 60).toInt()
             var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -227,7 +225,9 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, viewModel: com.noop.
                     .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
                     .semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.CenterVertically) {
                 val tint = forgeSportTint(row.sport)
-                GradientCircleIcon(com.noop.ui.sportIcon(row.sport), tint, 30.dp)
+                Box(Modifier.size(38.dp).background(tint.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(com.noop.ui.sportIcon(row.sport), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                }
                 Spacer(Modifier.width(ForgeMetrics.space3))
                 Column(Modifier.weight(1f)) {
                     Text(com.noop.ui.WorkoutEditing.displaySport(row.sport), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
@@ -259,16 +259,17 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, viewModel: com.noop.
 /** One row of a grouped list: a coloured icon tile, title and subtitle, the chevron, as iOS's `ForgeRow`. */
 @Composable
 internal fun TrainingGroupRow(icon: ImageVector, tint: Color, title: String, subtitle: String, divider: Boolean, onClick: () -> Unit) {
-    // iOS's `ForgeRow` without `compact`: a coloured glyph on a wash circle, not the dense settings tile.
     val colors = Forge.colors
-    if (divider) ForgeDivider(startPadding = ForgeMetrics.space4, endPadding = ForgeMetrics.space4)
+    if (divider) Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = ForgeMetrics.space4, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        GradientCircleIcon(icon, tint, 26.dp)
+        Box(Modifier.size(28.dp).background(tint, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        }
         Spacer(Modifier.width(ForgeMetrics.space3))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold), color = colors.text)
-            Text(subtitle, style = Forge.type.footnote, color = colors.textSecondary, maxLines = 2)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Forge.type.body, color = colors.text)
+            Text(subtitle, style = Forge.type.caption, color = colors.textSecondary, maxLines = 2)
         }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.textTertiary, modifier = Modifier.size(18.dp))
     }
@@ -289,10 +290,12 @@ internal fun TrainingAnalysisGroup(onLoad: () -> Unit, onStrength: () -> Unit, o
     }
 }
 
-/** The planning rows iOS's Tools group opens with: this week, and the plan and library. */
+/** The planning rows iOS's Tools group opens with: the plans, this week, and the plan and library. */
 @Composable
-internal fun TrainingPlanRows(onWeekPlan: () -> Unit, onLibrary: () -> Unit) {
-    val tint = Forge.colors.trainingAccent
+internal fun TrainingPlanRows(onWeekPlan: () -> Unit, onLibrary: () -> Unit, onPlans: () -> Unit) {
+    val tint = Forge.colors.effort
+    TrainingGroupRow(Icons.Rounded.ListAlt, tint, stringResource(R.string.forge_plan_plans),
+                     stringResource(R.string.forge_plan_rows_sub), false, onPlans)
     TrainingGroupRow(Icons.Rounded.EventNote, tint, stringResource(R.string.forge_tr_week_plan),
                      stringResource(R.string.forge_tr_week_plan_sub), false, onWeekPlan)
     TrainingGroupRow(Icons.Rounded.CalendarMonth, tint, stringResource(R.string.forge_tr_plan_library),
