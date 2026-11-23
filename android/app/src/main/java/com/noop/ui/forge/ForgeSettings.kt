@@ -774,11 +774,7 @@ private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: ()
                 cards = ClassicSettingsCard.entries.toSet() - ClassicSettingsCard.Backup,
             )
         }
-        ForgeSettingsSub.Charge ->
-            Hosted(stringResource(sub.titleRes), onBack) {
-                SettingsScreen(viewModel, onOpenSelfHostedPush = { onOpen(ForgeSettingsSub.SelfHostedPush) },
-                               cards = sub.cards)
-            }
+        ForgeSettingsSub.Charge -> ForgeChargeSettingsSection(onBack)
     }
 }
 
