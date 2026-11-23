@@ -733,7 +733,7 @@ private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: ()
         ForgeSettingsSub.ValuesBySource -> FusedRecordRoute(viewModel)
         ForgeSettingsSub.SelfHostedPush -> ForgeSelfHostedPushSection(onBack)
         ForgeSettingsSub.Limitations -> ForgeLimitationsSection(onBack)
-        ForgeSettingsSub.TestCentre -> Hosted(stringResource(sub.titleRes), onBack) { TestCentreScreen(viewModel) }
+        ForgeSettingsSub.TestCentre -> TestCentreScreen(viewModel, onBack)
         ForgeSettingsSub.Acknowledgements -> ForgeExerciseProviderAcknowledgements(onBack)
         ForgeSettingsSub.ExerciseMedia -> ForgeExerciseMediaSettings(onBack)
         ForgeSettingsSub.ProjectRoadmap -> SettingsColumn {

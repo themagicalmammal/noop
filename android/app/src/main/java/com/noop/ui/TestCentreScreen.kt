@@ -74,6 +74,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
+import com.noop.ui.forge.SettingsColumn
+import com.noop.ui.forge.PageTitle
 
 /**
  * Settings -> Test Centre (spec section 7), the Android twin of TestCentreView. Four sections: domain
@@ -83,7 +85,7 @@ import kotlin.math.roundToInt
  * scheduled-export / experimental controls on the same bindings the Settings cards use. No em-dash.
  */
 @Composable
-fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = {}) {
+fun TestCentreScreen(vm: AppViewModel, onBack: (() -> Unit)? = null, onOpenGroundTruthCollector: () -> Unit = {}) {
     val context = LocalContext.current
     val testCentre = remember { TestCentre.from(context) }
     // CAPTURE-D: a UI scope to emit the data-volume line off the toggle-on path (a store read, so it can't
@@ -153,10 +155,10 @@ fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = 
         if (testCentre.active(TestDomain.DISPLAY)) DisplayPerformanceMonitor.emitDataVolume()
     }
 
-    ScreenScaffold(
-        title = uiString(R.string.l10n_test_centre_screen_test_centre_37b36828),
-        subtitle = "Turn on a test for the thing that's wrong, wear the strap, then tap Report. Everything stays on this phone.",
-    ) {
+    SettingsColumn {
+        PageTitle(uiString(R.string.l10n_test_centre_screen_test_centre_37b36828), onBack)
+        Text("Turn on a test for the thing that's wrong, wear the strap, then tap Report. Everything stays on this phone.",
+             style = Forge.type.subhead, color = Forge.colors.textSecondary)
         // --- Section 1: Domain test modes ---
         SettingsSectionTC(
             icon = Icons.Filled.BugReport,
