@@ -4,6 +4,8 @@ import com.noop.R
 import com.noop.ui.forge.Forge
 import com.noop.ui.forge.ForgeCard
 import com.noop.ui.forge.ForgeMetrics
+import com.noop.ui.forge.PageTitle
+import com.noop.ui.forge.SettingsColumn
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,7 +68,7 @@ import com.noop.analytics.ClockFormat
  * and the illness watch are real + persisted (ViewModel-backed).
  */
 @Composable
-fun AutomationsScreen(viewModel: AppViewModel) {
+fun AutomationsScreen(viewModel: AppViewModel, onBack: (() -> Unit)? = null) {
     val live by viewModel.live.collectAsStateWithLifecycle()
 
     // Double-tap action (parity since 4.2.8) — real + persisted via the ViewModel (NoopPrefs). The
@@ -120,13 +122,13 @@ fun AutomationsScreen(viewModel: AppViewModel) {
     // becomes one `item { }` in the same order. No standalone Spacers (the eager `spacedBy(20.dp)` is
     // reproduced by the LazyColumn), so spacing is byte-identical; only on-screen sections compose + get
     // accessibility-walked on scroll.
-    LazyScreenScaffold(
-        title = uiString(R.string.l10n_automations_screen_automations_82542d6d),
-        subtitle = "Make the strap do things: tap to act, walk away to lock, train by feel.",
-    ) {
+    SettingsColumn {
+        PageTitle(uiString(R.string.l10n_automations_screen_automations_82542d6d), onBack)
+        Text("Make the strap do things: tap to act, walk away to lock, train by feel.",
+             style = Forge.type.subhead, color = Forge.colors.textSecondary)
+
         // #haptics (#1115): per-event in-session haptic toggles, default ON (opt-out) — turn off any cue you
         // find noisy; the feature keeps working, just without that wrist buzz.
-        item {
         SettingsSection(
             icon = Icons.Filled.Vibration,
             title = uiString(R.string.haptics_section_title),
@@ -161,11 +163,9 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                 onChange = { workoutHaptic = it; HapticPrefs.setEnabled(ctx, HapticPrefs.WORKOUT, it) },
             )
         }
-        }
         // Double-tap (parity since 4.2.8): a real, persisted action picker bound to the ViewModel, with a
         // Test action button. Mirrors AutomationsView.swift's Picker (Apple-applicable subset only; no
         // lockScreen / runShortcut on Android).
-        item {
         SettingsSection(
             icon = Icons.Filled.TouchApp,
             title = uiString(R.string.l10n_automations_screen_double_tap_8d2f1646),
@@ -179,7 +179,6 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                     selected = doubleTapAction,
                     onSelect = { viewModel.setDoubleTapAction(it) },
                 )
-            }
             RowDivider()
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
@@ -201,7 +200,6 @@ fun AutomationsScreen(viewModel: AppViewModel) {
         }
 
         // Haptic coaching.
-        item {
         SettingsSection(
             icon = Icons.Filled.Bolt,
             title = uiString(R.string.l10n_automations_screen_haptic_coaching_e2fab286),
@@ -222,7 +220,6 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                     checked = zoneCoachRecovery,
                     onChange = { viewModel.setZoneCoachRecovery(it) },
                 )
-            }
         }
         }
 
@@ -231,7 +228,6 @@ fun AutomationsScreen(viewModel: AppViewModel) {
         // every wake/alarm control lives in one place. Automations is just inputs-to-actions now.
 
         // Inactivity reminder (#419) — real + persisted via InactivityPrefs; opt-in, default OFF.
-        item {
         SettingsSection(
             icon = Icons.Filled.Timer,
             title = uiString(R.string.l10n_automations_screen_inactivity_reminder_ca49b1ba),
@@ -254,7 +250,6 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                         uiString(R.string.l10n_automations_screen_notifications_are_off_so_this_can_b3dba7ee),
                         style = Forge.type.footnote, color = Forge.colors.effort,
                     )
-                }
                 RowDivider()
                 StepperRow(
                     label = uiString(R.string.l10n_automations_screen_sitting_for_e464c472),
@@ -328,10 +323,9 @@ fun AutomationsScreen(viewModel: AppViewModel) {
         // On-device short-nap detection (PR #569 reimpl) — opt-in, default OFF. Detected on the offload
         // hook; a confident nap is offered as a review card you accept (it becomes a nap session) or
         // dismiss. NEVER auto-written.
-        item { NapDetectionSection(viewModel) }
+        NapDetectionSection(viewModel)
 
         // Illness early-warning (real + persisted; opt-OUT — the watch has always run on Android).
-        item {
         SettingsSection(
             icon = Icons.Filled.MonitorHeart,
             title = uiString(R.string.l10n_automations_screen_illness_early_warning_453ab477),
@@ -345,10 +339,8 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                 onChange = { viewModel.setIllnessWatchEnabled(it) },
             )
         }
-        }
 
         // Battery alerts (real + persisted; opt-OUT, default ON — #368, thanks @ujix).
-        item {
         SettingsSection(
             icon = Icons.Filled.BatteryStd,
             title = uiString(R.string.l10n_automations_screen_battery_alerts_f3679d60),
@@ -368,9 +360,9 @@ fun AutomationsScreen(viewModel: AppViewModel) {
                     checked = predictiveBatteryAlerts,
                     onChange = { viewModel.setPredictiveBatteryAlertsEnabled(it) },
                 )
-            }
         }
         }
+    
     }
 }
 
