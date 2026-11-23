@@ -230,7 +230,7 @@ enum class ForgeSettingsPage(val titleRes: Int, val subtitleRes: Int, val icon: 
     Training(R.string.forge_training, R.string.forge_st_subtitle, Icons.Rounded.FitnessCenter),
     TodayTrends(R.string.forge_settings_today_trends, R.string.forge_settings_today_cards, Icons.Rounded.Dashboard),
     Notifications(R.string.forge_settings_notifications, R.string.forge_settings_notifications_subtitle, Icons.Rounded.NotificationsActive, hosted = false),
-    Coach(R.string.forge_settings_coach, R.string.forge_settings_coach_subtitle, Icons.Rounded.AutoAwesome, hosted = true),
+    Coach(R.string.forge_settings_coach, R.string.forge_settings_coach_subtitle, Icons.Rounded.AutoAwesome),
     LanguageUnits(R.string.forge_settings_language_units, R.string.forge_settings_language_units_subtitle, Icons.Rounded.Language),
     Appearance(R.string.l10n_settings_screen_appearance_41def7a0, R.string.forge_settings_appearance_subtitle, Icons.Rounded.Contrast),
     Calculations(R.string.forge_settings_calculations, R.string.forge_settings_calculations_subtitle, Icons.Rounded.Functions),
@@ -559,6 +559,20 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
                     onBack = onBack
                 )
                 ForgeSettingsPage.BatteryRecording -> PowerSavingScreen(viewModel)
+                ForgeSettingsPage.Coach -> {
+                    val vm = viewModel<CoachViewModel>()
+                    var sub by remember { mutableStateOf<String?>(null) }
+                    androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
+                    when (sub) {
+                        "identity" -> Hosted(stringResource(R.string.coach_identity), { sub = null }) { com.noop.ui.CoachIdentityEditor(vm) }
+                        "memory" -> Hosted(stringResource(R.string.coach_memory), { sub = null }) { com.noop.ui.CoachMemoryPage() }
+                        "info" -> Hosted(vm.info.collectAsStateWithLifecycle().value?.infoTitle.orEmpty(), { sub = null }) {
+                            com.noop.ui.CoachInfoPage(vm)
+                        }
+                        else -> CoachSettingsScreen(vm, onOpenIdentity = { sub = "identity" }, onOpenMemory = { sub = "memory" },
+                                                    onOpenInfo = { sub = "info" })
+                    }
+                }
                 else -> Unit
             }
         }
@@ -697,22 +711,7 @@ private fun HostedPage(page: ForgeSettingsPage, viewModel: AppViewModel, onBack:
             SettingsScreen(viewModel, cards = setOf(ClassicSettingsCard.Strap))
         }
         ForgeSettingsPage.StrapActions -> Hosted(stringResource(page.titleRes), onBack) { AutomationsScreen(viewModel) }
-        ForgeSettingsPage.Coach -> {
-            val vm = viewModel<CoachViewModel>()
-            var sub by remember { mutableStateOf<String?>(null) }
-            androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
-            when (sub) {
-                "identity" -> Hosted(stringResource(R.string.coach_identity), { sub = null }) { com.noop.ui.CoachIdentityEditor(vm) }
-                "memory" -> Hosted(stringResource(R.string.coach_memory), { sub = null }) { com.noop.ui.CoachMemoryPage() }
-                "info" -> Hosted(vm.info.collectAsStateWithLifecycle().value?.infoTitle.orEmpty(), { sub = null }) {
-                    com.noop.ui.CoachInfoPage(vm)
-                }
-                else -> Hosted(stringResource(page.titleRes), onBack) {
-                    CoachSettingsScreen(vm, onOpenIdentity = { sub = "identity" }, onOpenMemory = { sub = "memory" },
-                                        onOpenInfo = { sub = "info" })
-                }
-            }
-        }
+
         else -> Unit
     }
 }
