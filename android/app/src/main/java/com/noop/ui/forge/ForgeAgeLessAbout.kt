@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -49,103 +45,99 @@ internal fun ForgeAgeLessAboutSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val colors = Forge.colors
 
-    SettingsColumn {
-        Column(
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        // Header illustration
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.Start,
-        ) {
-            // Header illustration
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color(0xFF8ED8C8),
-                                Color(0xFF6BA3A0),
-                            )
+                .height(180.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF8ED8C8),
+                            Color(0xFF6BA3A0),
                         )
                     )
-            )
-            Column(
-                modifier = Modifier.padding(ForgeMetrics.space4),
-                horizontalAlignment = Alignment.Start,
-            ) {
-                Text("AgeLess", style = Forge.type.title1, color = colors.text)
-                Text(
-                    "How young does your everyday life keep you?",
-                    style = Forge.type.headline,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(top = ForgeMetrics.space2),
                 )
-            }
-
+        )
+        Column(
+            modifier = Modifier.padding(ForgeMetrics.space4),
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Text("AgeLess", style = Forge.type.title1, color = colors.text)
             Text(
-                "AgeLess shows how old your body seems, measured by sleep, movement and fitness. " +
-                    "Sleep well, move a lot, stay fit, and the number gets younger.",
-                style = Forge.type.body,
+                "How young does your everyday life keep you?",
+                style = Forge.type.headline,
                 color = colors.textSecondary,
-                modifier = Modifier.padding(horizontal = ForgeMetrics.space4),
-            )
-
-            aboutSection(
-                title = "Getting younger is possible",
-                text = "Small steps count. AgeLess shows you which one helps you most.",
-            )
-            aboutSection(
-                title = "Your pace",
-                text = "Aging speed shows where your last month is taking you.",
-            )
-
-            aboutSection(
-                title = "Built on science",
-                text = "Each of the nine measures is linked to a long, healthy life in large studies with " +
-                    "tens of thousands of people. Tap a study to read it.",
-            )
-
-            AGELESS_STUDIES.forEach { study ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://doi.org/${study.doi}"))
-                            )
-                        }
-                        .padding(ForgeMetrics.space3),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Text(
-                        study.component,
-                        style = Forge.type.subhead.copy(fontWeight = FontWeight.Medium),
-                        color = colors.text,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        study.citation,
-                        style = Forge.type.caption,
-                        color = colors.textSecondary,
-                    )
-                }
-            }
-
-            aboutSection(
-                title = "The method",
-                text = "Nine measures of sleep, activity and fitness over the last six months, each compared " +
-                    "with a recommendation for good long-term health. Large studies link every measure to " +
-                    "all-cause mortality; the difference in risk is turned into years.",
-            )
-
-            Text(
-                "Beta. Not a medical value.",
-                style = Forge.type.caption,
-                color = colors.textTertiary,
-                modifier = Modifier.padding(horizontal = ForgeMetrics.space4),
+                modifier = Modifier.padding(top = ForgeMetrics.space2),
             )
         }
+
+        Text(
+            "AgeLess shows how old your body seems, measured by sleep, movement and fitness. " +
+                "Sleep well, move a lot, stay fit, and the number gets younger.",
+            style = Forge.type.body,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(horizontal = ForgeMetrics.space4),
+        )
+
+        aboutSection(
+            title = "Getting younger is possible",
+            text = "Small steps count. AgeLess shows you which one helps you most.",
+        )
+        aboutSection(
+            title = "Your pace",
+            text = "Aging speed shows where your last month is taking you.",
+        )
+
+        aboutSection(
+            title = "Built on science",
+            text = "Each of the nine measures is linked to a long, healthy life in large studies with " +
+                "tens of thousands of people. Tap a study to read it.",
+        )
+
+        AGELESS_STUDIES.forEach { study ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://doi.org/${study.doi}"))
+                        )
+                    }
+                    .padding(ForgeMetrics.space3),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    study.component,
+                    style = Forge.type.subhead.copy(fontWeight = FontWeight.Medium),
+                    color = colors.text,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    study.citation,
+                    style = Forge.type.caption,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+
+        aboutSection(
+            title = "The method",
+            text = "Nine measures of sleep, activity and fitness over the last six months, each compared " +
+                "with a recommendation for good long-term health. Large studies link every measure to " +
+                "all-cause mortality; the difference in risk is turned into years.",
+        )
+
+        Text(
+            "Beta. Not a medical value.",
+            style = Forge.type.caption,
+            color = colors.textTertiary,
+            modifier = Modifier.padding(horizontal = ForgeMetrics.space4),
+        )
     }
 }
 
