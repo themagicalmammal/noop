@@ -141,7 +141,6 @@ import com.noop.ui.AppViewModel
 import com.noop.ui.AutomationsScreen
 import com.noop.ui.AppleHealthScreen
 import com.noop.ui.DevicesScreen
-import com.noop.ui.MiBandScreen
 import com.noop.ui.FusedRecordRoute
 import com.noop.ui.CardAppearance
 import com.noop.ui.BackupSyncScreen
@@ -733,7 +732,7 @@ private fun SubScreen(sub: ForgeSettingsSub, viewModel: AppViewModel, onBack: ()
         ForgeSettingsSub.DataSources -> Hosted(stringResource(sub.titleRes), onBack) { DataSourcesScreen(viewModel) }
         ForgeSettingsSub.Devices -> Hosted(stringResource(sub.titleRes), onBack) { DevicesScreen(viewModel) }
         ForgeSettingsSub.AppleHealth -> Hosted(stringResource(sub.titleRes), onBack) { AppleHealthScreen(viewModel) }
-        ForgeSettingsSub.MiBand -> Hosted(stringResource(sub.titleRes), onBack) { MiBandScreen(viewModel) }
+        ForgeSettingsSub.MiBand -> ForgeMiBandSection(viewModel, onBack)
         ForgeSettingsSub.ValuesBySource -> FusedRecordRoute(viewModel)
         ForgeSettingsSub.SelfHostedPush -> ForgeSelfHostedPushSection(onBack)
         ForgeSettingsSub.Limitations -> ForgeLimitationsSection(onBack)
