@@ -1,6 +1,10 @@
 package com.noop.ui.forge
 
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
@@ -153,6 +157,101 @@ internal fun ForgeStrapHubPage(
             stringResource(R.string.forge_devices_row_subtitle),
             onClick = { onOpenSub(ForgeSettingsSub.Devices) }
         )
+    }
+}
+
+/**
+ * Forge-native What's New page: the in-app changelog. Mirrors Swift's WhatsNewSheet.
+ * Uses LazyColumn for performance (the changelog has 200+ releases).
+ */
+@Composable
+internal fun ForgeWhatsNewSection(onBack: () -> Unit) {
+    val colors = Forge.colors
+    SettingsColumn {
+        PageTitle(stringResource(R.string.l10n_whats_new_sheet_noop_appchangelog_current_version_05dae27c, com.noop.ui.AppChangelog.CURRENT_VERSION), onBack)
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(ForgeMetrics.gap),
+        ) {
+            // Expectations card.
+            item {
+                ForgeCard(Modifier.fillMaxWidth(), fill = colors.heroFill) {
+                    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
+                        Text("What to expect",
+                             style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold),
+                             color = colors.text)
+                        com.noop.ui.AppChangelog.expectations.forEach { e ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space3),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Icon(
+                                    e.icon,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.padding(top = 2.dp).size(22.dp),
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1),
+                                ) {
+                                    Text(e.title, style = Forge.type.headline, color = colors.text)
+                                    Text(e.body, style = Forge.type.subhead, color = colors.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Release cards.
+            itemsIndexed(com.noop.ui.AppChangelog.releases) { index, release ->
+                ForgeReleaseCard(release, isLatest = index == 0)
+                if (index < com.noop.ui.AppChangelog.releases.lastIndex) ForgeDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForgeReleaseCard(release: com.noop.ui.AppChangelog.Release, isLatest: Boolean = false) {
+    val colors = Forge.colors
+    ForgeCard(Modifier.fillMaxWidth(), fill = if (isLatest) colors.heroFill else null) {
+        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2),
+            ) {
+                Text(
+                    "v${release.version}",
+                    style = Forge.type.captionNumber,
+                    color = colors.accent,
+                )
+                Text(
+                    release.title,
+                    style = Forge.type.headline,
+                    color = colors.text,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(release.date, style = Forge.type.caption, color = colors.textTertiary)
+            }
+            release.items.forEach { item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 7.dp)
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = 0.3f)),
+                    )
+                    Text(item, style = Forge.type.subhead, color = colors.textSecondary)
+                }
+            }
+        }
     }
 }
 
