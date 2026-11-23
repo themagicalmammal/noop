@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,6 +57,7 @@ internal fun GoalsSettingsSection(viewModel: com.noop.ui.AppViewModel) {
     }
     fun save(key: String, value: Any) = CorePrefs.write(context, key, value)
 
+    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
     Text(stringResource(R.string.forge_sg_goals_subtitle), style = Forge.type.subhead, color = Forge.sceneInk.secondary)
     SettingsCard(stringResource(R.string.forge_sg_how_many), null) {
         SettingRow(stringResource(R.string.forge_sg_long_term_limit, longTerm)) {
@@ -100,6 +102,7 @@ internal fun GoalsSettingsSection(viewModel: com.noop.ui.AppViewModel) {
             // The goals page shows the explainer again the next time it opens.
             save(CorePrefs.INTRO_SEEN, false)
         }
+    }
     }
 }
 

@@ -352,7 +352,6 @@ internal fun GoalNotificationsCard() {
                     permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
-            if (i < kinds.lastIndex) RowDivider()
         }
         Text(stringResource(R.string.forge_gn_footer), style = Forge.type.caption, color = Forge.colors.textTertiary)
     }
