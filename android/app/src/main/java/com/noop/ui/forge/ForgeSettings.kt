@@ -2049,12 +2049,12 @@ internal fun Stepper(value: String, enabled: Boolean = true, onMinus: () -> Unit
 private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean,
                        onClick: () -> Unit) {
     val colors = Forge.colors
-    Box(Modifier.size(36.dp).background(colors.inset, CircleShape)
+    Box(Modifier.size(24.dp).background(colors.inset, CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = if (enabled) colors.text else colors.textTertiary,
-             modifier = Modifier.size(18.dp))
+             modifier = Modifier.size(14.dp))
     }
 }
 
