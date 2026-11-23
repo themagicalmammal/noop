@@ -336,8 +336,7 @@ internal fun GoalNotificationsCard() {
     var on by remember { mutableStateOf(kinds.associateWith { com.noop.notif.GoalNoticeNotifier.isOn(context, it) }) }
     val permission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
-    GoalSectionHeader(stringResource(R.string.forge_gn_title))
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius) {
+    SettingsCard(stringResource(R.string.forge_gn_title), null) {
         kinds.forEachIndexed { i, kind ->
             ToggleRow(stringResource(when (kind) {
                 com.noop.notif.GoalNoticeNotifier.Kind.Reached -> R.string.forge_gn_reached
