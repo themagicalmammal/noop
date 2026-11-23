@@ -4,6 +4,8 @@ import com.noop.R
 import com.noop.ui.forge.Forge
 import com.noop.ui.forge.ForgeCard
 import com.noop.ui.forge.ForgeMetrics
+import com.noop.ui.forge.PageTitle
+import com.noop.ui.forge.SettingsColumn
 import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.Intent
@@ -112,7 +114,7 @@ import kotlinx.coroutines.withContext
  *                     wired to ActivityResult document launchers.
  */
 @Composable
-fun DataSourcesScreen(vm: AppViewModel) {
+fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val live by vm.live.collectAsStateWithLifecycle()
@@ -469,17 +471,17 @@ fun DataSourcesScreen(vm: AppViewModel) {
         }
     }
 
-    // PERF (#707): lazy scaffold — each SourceCard is an unconditional top-level child, so each becomes one
-    // `item { }` in the same order. There are no standalone Spacers (the eager column relied on
-    // `spacedBy(20.dp)`, which the LazyColumn reproduces), so spacing is byte-identical. Only the on-screen
-    // cards now compose + get accessibility-walked on scroll — this list of 11 source cards is long. The
-    // confirm dialogs below the scaffold are untouched.
-    LazyScreenScaffold(
-        title = uiString(R.string.l10n_data_sources_screen_data_sources_5e43d6bb),
-        subtitle = "Everything stays on this phone. Bring your history in once, then it's yours.",
-    ) {
+    SettingsColumn {
+        PageTitle(
+            uiString(R.string.l10n_data_sources_screen_data_sources_5e43d6bb),
+            onBack,
+        )
+        Text(
+            "Everything stays on this phone. Bring your history in once, then it\'s yours.",
+            style = Forge.type.subhead,
+            color = Forge.colors.textSecondary,
+        )
         // --- WHOOP data (cached history) ---
-        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_whoop_history_db101974),
             icon = Icons.Filled.MonitorHeart,
@@ -503,10 +505,8 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) { whoopImportLauncher.launch(arrayOf("*/*")) }
         }
-        }
 
         // --- Apple Health ---
-        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_apple_health_b19b87da),
             icon = Icons.Filled.FavoriteBorder,
@@ -544,10 +544,8 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 ) { confirmDeleteApple = true }
             }
         }
-        }
 
         // --- Health Connect (native Android health data) ---
-        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_health_connect_be6bca3e),
             icon = Icons.Filled.MonitorHeart,
@@ -733,10 +731,8 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 RoadmapNote("Health Connect isn't set up on this device. Install it from Google Play, then return here to import.")
             }
         }
-        }
 
         // --- Nutrition CSV (calories / macros / body weight) ---
-        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_nutrition_csv_1c1315d9),
             icon = Icons.Filled.Restaurant,
@@ -762,10 +758,8 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) { nutritionImportLauncher.launch(arrayOf("*/*")) }
         }
-        }
 
         // --- Xiaomi Mi Band (Mi Fitness on-device DB) — #35 ---
-        item {
         SourceCard(
             title = "Xiaomi Smart Band (Mi Band)",
             icon = Icons.Filled.Watch,
@@ -793,10 +787,8 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) { xiaomiImportLauncher.launch(arrayOf("*/*")) }
         }
-        }
 
         // --- Lifting log (Hevy CSV / Liftosaur JSON) ---
-        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_lifting_log_hevy_liftosaur_11df48df),
             icon = Icons.Filled.FitnessCenter,
@@ -823,10 +815,8 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) { liftingImportLauncher.launch(arrayOf("*/*")) }
         }
-        }
 
         // --- Workout file (GPX / TCX / FIT) — any brand, on-device ---
-        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_workout_file_gpx_tcx_fit_5469c068),
             icon = Icons.Filled.Map,
@@ -852,10 +842,8 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) { activityFileImportLauncher.launch(arrayOf("*/*")) }
         }
-        }
 
         // --- Oura / Fitbit / Garmin own-data export — on-device ---
-        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_oura_fitbit_garmin_export_7b21682f),
             icon = Icons.Filled.Watch,
@@ -883,10 +871,8 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) { wearableImportLauncher.launch(arrayOf("*/*")) }
         }
-        }
 
         // --- Broadcast heart rate (NOOP as a standard BLE HR peripheral) ---
-        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_broadcast_hr_from_this_phone_10e5605c),
             icon = Icons.Filled.MonitorHeart,
@@ -969,10 +955,8 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 }
             }
         }
-        }
 
         // --- Live WHOOP strap over BLE ---
-        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_whoop_strap_live_ble_217f7df6),
             icon = Icons.Filled.Bluetooth,
@@ -1054,10 +1038,9 @@ fun DataSourcesScreen(vm: AppViewModel) {
                 )
             }
         }
-        }
 
         // Keep the final control clear of the app and system navigation bars on shorter phones.
-        item { Spacer(Modifier.height(96.dp)) }
+        Spacer(Modifier.height(96.dp))
 
     }
 
