@@ -161,6 +161,7 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
     var level by remember { mutableStateOf(activityPrefs.getString(com.noop.core.CoreActivity.KEY_LEVEL, "balanced") ?: "balanced") }
     var notify by remember { mutableStateOf(activityPrefs.getBoolean(com.noop.core.CoreActivity.KEY_NOTIFY, true)) }
 
+    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
     Text(stringResource(R.string.forge_st_subtitle), style = Forge.type.subhead, color = Forge.sceneInk.secondary)
     SettingsCard(stringResource(R.string.forge_training), stringResource(R.string.forge_st_blurb)) {
         Overline(stringResource(R.string.forge_st_logging))
@@ -173,7 +174,6 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
             }
         }
         Note(stringResource(R.string.forge_st_set_effort_note))
-        RowDivider()
         val ratingIds = listOf("off", "whenUseful", "always")
         val ratingLabels = listOf(stringResource(R.string.forge_rating_reminder_off),
             stringResource(R.string.forge_rating_reminder_useful), stringResource(R.string.forge_rating_reminder_always))
@@ -186,7 +186,6 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
             }
         }
         Note(stringResource(R.string.forge_st_rating_note))
-        RowDivider()
         val unitIds = listOf("kilograms", "pounds")
         val unitLabels = listOf(stringResource(R.string.forge_st_kg), stringResource(R.string.forge_st_lb))
         Text(stringResource(R.string.forge_st_weight_unit), style = Forge.type.body, color = Forge.colors.text)
@@ -196,23 +195,19 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
             }
         }
         Note(stringResource(R.string.forge_st_weight_unit_note))
-        RowDivider()
         SettingRow(stringResource(R.string.forge_st_new_sets, sets)) {
             Stepper("", onMinus = { if (sets > 1 && CorePrefs.write(context, CorePrefs.NEW_EXERCISE_SETS, sets - 1)) sets-- },
                     onPlus = { if (sets < 6 && CorePrefs.write(context, CorePrefs.NEW_EXERCISE_SETS, sets + 1)) sets++ })
         }
-        RowDivider()
         Overline(stringResource(R.string.forge_st_rest_times))
         SettingRow(stringResource(R.string.forge_st_default_rest, rest)) {
             Stepper("", onMinus = { val v = (rest - 15).coerceAtLeast(0); if (CorePrefs.write(context, CorePrefs.DEFAULT_REST, v)) rest = v },
                     onPlus = { val v = (rest + 15).coerceAtMost(600); if (CorePrefs.write(context, CorePrefs.DEFAULT_REST, v)) rest = v })
         }
-        RowDivider()
         SettingRow(stringResource(R.string.forge_st_warmup_rest, warmupRest)) {
             Stepper("", onMinus = { val v = (warmupRest - 15).coerceAtLeast(0); if (CorePrefs.write(context, CorePrefs.WARMUP_REST, v)) warmupRest = v },
                     onPlus = { val v = (warmupRest + 15).coerceAtMost(300); if (CorePrefs.write(context, CorePrefs.WARMUP_REST, v)) warmupRest = v })
         }
-        RowDivider()
         Overline(stringResource(R.string.forge_st_timer_ends))
         ToggleRow(stringResource(R.string.forge_st_show_notification), null, feedback) {
             feedback = it; prefs.edit().putBoolean(RestTimerPrefs.FEEDBACK, it).apply()
@@ -223,16 +218,13 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
         ToggleRow(stringResource(R.string.forge_st_vibration), null, vibration) { vibration = it; prefs.edit().putBoolean(RestTimerPrefs.HAPTICS, it).apply() }
         ToggleRow(stringResource(R.string.forge_st_strap_buzz), null, strapBuzz) { strapBuzz = it; RestTimerPrefs.setStrapBuzz(context, it) }
         Note(stringResource(R.string.forge_st_timer_note))
-        RowDivider()
         Overline(stringResource(R.string.forge_st_strap))
         ToggleRow(stringResource(R.string.forge_tap_setting), stringResource(R.string.forge_tap_setting_note), doubleTap) {
             doubleTap = it; prefs.edit().putBoolean(RestTimerPrefs.STRAP_DOUBLE_TAP, it).apply()
         }
-        RowDivider()
         ToggleRow(stringResource(R.string.forge_st_keep_screen), stringResource(R.string.forge_st_keep_screen_note), keepOn) {
             keepOn = it; prefs.edit().putBoolean(RestTimerPrefs.KEEP_SCREEN_ON, it).apply()
         }
-        RowDivider()
         Overline(stringResource(R.string.forge_st_during))
         val viewIds = listOf("focus", "list", "compact")
         val viewLabels = listOf(stringResource(R.string.forge_wl_focus_short), stringResource(R.string.forge_wl_list_short),
@@ -244,7 +236,6 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
                 prefs.edit().putString(WORKOUT_LAYOUT, workoutView).apply()
             }
         }
-        RowDivider()
         val mediaIds = listOf("large", "small", "hidden")
         val mediaLabels = listOf(stringResource(R.string.forge_st_media_large), stringResource(R.string.forge_st_media_small),
                                  stringResource(R.string.forge_st_media_hidden))
@@ -255,9 +246,7 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
                 prefs.edit().putString("training.mediaPresentation", media).apply()
             }
         }
-        RowDivider()
         LinkRow(stringResource(R.string.forge_st_manage_media), null, onClick = onOpenMedia)
-        RowDivider()
         Note(stringResource(R.string.forge_st_units_note))
     }
     SettingsCard(stringResource(R.string.forge_st_guided), stringResource(R.string.forge_st_guided_blurb)) {
@@ -270,7 +259,6 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
         if (suggestions) {
             // Activity detection's own choices (decision 2026-10-31); a WHOOP 4.0 counts no steps.
             val noSteps = remember { activeStrapCountsNoSteps(context) }
-            RowDivider()
             ToggleRow(stringResource(R.string.forge_st_detect_walks),
                       if (noSteps) stringResource(R.string.forge_st_no_steps) else null,
                       walks && !noSteps) { on ->
@@ -279,7 +267,6 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
                     activityPrefs.edit().putBoolean(com.noop.core.CoreActivity.KEY_WALKS, on).apply()
                 }
             }
-            RowDivider()
             val levelIds = listOf("more", "balanced", "onlyClear")
             val levelLabels = listOf(stringResource(R.string.forge_st_level_more),
                 stringResource(R.string.forge_st_level_balanced), stringResource(R.string.forge_st_level_clear))
@@ -288,13 +275,13 @@ internal fun TrainingSettingsSection(onOpenMedia: () -> Unit) {
                 level = levelIds[i]
                 activityPrefs.edit().putString(com.noop.core.CoreActivity.KEY_LEVEL, level).apply()
             }
-            RowDivider()
             ToggleRow(stringResource(R.string.forge_st_notify), stringResource(R.string.forge_st_notify_note), notify) { on ->
                 notify = on
                 activityPrefs.edit().putBoolean(com.noop.core.CoreActivity.KEY_NOTIFY, on).apply()
             }
         }
     }
+}
 }
 
 @Composable
