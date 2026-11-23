@@ -563,9 +563,7 @@ private fun Page(page: ForgeSettingsPage, viewModel: AppViewModel, onBack: () ->
                     when (sub) {
                         "identity" -> Hosted(stringResource(R.string.coach_identity), { sub = null }) { com.noop.ui.CoachIdentityEditor(vm) }
                         "memory" -> com.noop.ui.CoachMemoryPage({ sub = null })
-                        "info" -> Hosted(vm.info.collectAsStateWithLifecycle().value?.infoTitle.orEmpty(), { sub = null }) {
-                            com.noop.ui.CoachInfoPage(vm)
-                        }
+                        "info" -> com.noop.ui.CoachInfoPage(vm, { sub = null })
                         else -> CoachSettingsScreen(vm, onOpenIdentity = { sub = "identity" }, onOpenMemory = { sub = "memory" },
                                                     onOpenInfo = { sub = "info" })
                     }

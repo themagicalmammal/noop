@@ -29,18 +29,21 @@ import com.noop.ui.forge.ForgeMetrics
 import com.noop.ui.forge.ForgeCard
 import com.noop.ui.forge.ForgeSceneBackdrop
 import com.noop.ui.forge.ForgeBackdrop
+import com.noop.ui.forge.SettingsColumn
+import com.noop.ui.forge.PageTitle
+import com.noop.R
+import androidx.compose.ui.res.stringResource
 
 /** "How Coach works" (`CoachInfoView`): what runs here, what is sent, the provider, the model and the limits. */
 @Composable
-fun CoachInfoPage(vm: CoachViewModel) {
+fun CoachInfoPage(vm: CoachViewModel, onBack: (() -> Unit)? = null) {
     val info by vm.info.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadInfo() }
     val i = info ?: return
-    ForgeSceneBackdrop(ForgeBackdrop.Canvas) {
+    SettingsColumn {
+        PageTitle(i.infoTitle, onBack)
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = ForgeMetrics.screenPadding)
-                .padding(top = ForgeMetrics.space4),
+            Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space4)
         ) {
             i.sections.forEach { (title, paras) ->
