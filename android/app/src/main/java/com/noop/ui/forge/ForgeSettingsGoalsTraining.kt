@@ -62,7 +62,6 @@ internal fun GoalsSettingsSection(viewModel: com.noop.ui.AppViewModel) {
             Stepper("", onMinus = { if (longTerm > 1 && save(CorePrefs.LONG_TERM_LIMIT, longTerm - 1)) longTerm-- },
                     onPlus = { if (longTerm < 10 && save(CorePrefs.LONG_TERM_LIMIT, longTerm + 1)) longTerm++ })
         }
-        RowDivider()
         SettingRow(stringResource(R.string.forge_sg_period_limit, period)) {
             Stepper("", onMinus = { if (period > 1 && save(CorePrefs.PERIOD_LIMIT, period - 1)) period-- },
                     onPlus = { if (period < 12 && save(CorePrefs.PERIOD_LIMIT, period + 1)) period++ })
@@ -84,7 +83,6 @@ internal fun GoalsSettingsSection(viewModel: com.noop.ui.AppViewModel) {
     SettingsCard(stringResource(R.string.forge_sg_motivation), null) {
         ToggleRow(stringResource(R.string.forge_sg_motivation_switch), stringResource(R.string.forge_sg_motivation_note),
                   motivation) { on -> if (save(CorePrefs.MOTIVATION, on)) motivation = on }
-        RowDivider()
         // Day streak (#569): consecutive days with a Charge score, beside the switch as on iOS.
         SettingRow(stringResource(R.string.forge_sg_streak)) {
             Text(if (streaks.current == 1) stringResource(R.string.forge_sg_streak_one)
@@ -98,7 +96,6 @@ internal fun GoalsSettingsSection(viewModel: com.noop.ui.AppViewModel) {
         ToggleRow(stringResource(R.string.forge_sg_invite), null, invite) { on ->
             if (save(CorePrefs.INVITE_DISMISSED, !on)) invite = on
         }
-        RowDivider()
         LinkRow(stringResource(R.string.forge_sg_explainer), null) {
             // The goals page shows the explainer again the next time it opens.
             save(CorePrefs.INTRO_SEEN, false)
@@ -117,7 +114,7 @@ private fun RestDaysPicker(context: Context, selected: Set<Int>, onChange: (Set<
         order.forEach { weekday ->
             val day = DayOfWeek.of(if (weekday == 1) 7 else weekday - 1)
             val on = weekday in selected
-            Box(Modifier.size(40.dp).background(if (on) colors.accent else colors.inset, CircleShape)
+            Box(Modifier.size(24.dp).background(if (on) colors.accent else colors.inset, CircleShape)
                     .clickable(role = Role.Checkbox) { onChange(if (on) selected - weekday else selected + weekday) },
                 contentAlignment = Alignment.Center) {
                 Text(day.getDisplayName(TextStyle.NARROW, Locale.getDefault()), style = Forge.type.footnote,
