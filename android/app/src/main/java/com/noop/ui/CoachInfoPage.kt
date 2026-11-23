@@ -24,6 +24,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.noop.core.CoreCoach
+import com.noop.ui.forge.Forge
+import com.noop.ui.forge.ForgeMetrics
+import com.noop.ui.forge.ForgeCard
+import com.noop.ui.forge.ForgeSceneBackdrop
+import com.noop.ui.forge.ForgeBackdrop
 
 /** "How Coach works" (`CoachInfoView`): what runs here, what is sent, the provider, the model and the limits. */
 @Composable
@@ -31,11 +36,20 @@ fun CoachInfoPage(vm: CoachViewModel) {
     val info by vm.info.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadInfo() }
     val i = info ?: return
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        i.sections.forEach { (title, paras) ->
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, style = NoopType.headline, color = Palette.textPrimary)
-                paras.forEach { Text(it, style = NoopType.subhead, color = Palette.textSecondary) }
+    ForgeSceneBackdrop(ForgeBackdrop.Canvas) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = ForgeMetrics.screenPadding)
+                .padding(top = ForgeMetrics.space4),
+            verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space4)
+        ) {
+            i.sections.forEach { (title, paras) ->
+                ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(title, style = Forge.type.headline.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = Forge.sceneInk.text)
+                        paras.forEach { Text(it, style = Forge.type.body, color = Forge.sceneInk.secondary) }
+                    }
+                }
             }
         }
     }
