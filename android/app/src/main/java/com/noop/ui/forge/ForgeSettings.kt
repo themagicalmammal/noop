@@ -1523,17 +1523,14 @@ private fun ForgeAppRow(
             .padding(horizontal = ForgeMetrics.space1, vertical = ForgeMetrics.space1),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
-        // App glyph in a rounded inset tile
-        Box(Modifier.size(32.dp).background(Forge.colors.inset, RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center) {
-            Icon(app.glyph, contentDescription = null, tint = Forge.colors.textSecondary,
-                 modifier = Modifier.size(18.dp))
-        }
+
         Column(Modifier.weight(1f).alpha(if (interactive) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(app.name, style = Forge.type.body, color = Forge.colors.text)
-            Text(if (enabled) "Buzzes your wrist" else "Off",
-                 style = Forge.type.caption,
-                 color = if (enabled) Forge.colors.accent else Forge.colors.textTertiary)
+            if (enabled) {
+                Text("Buzzes your wrist",
+                     style = Forge.type.caption,
+                     color = Forge.colors.accent)
+            }
         }
         if (enabled) {
             ForgePatternMenu(pattern = pattern, enabled = interactive,
