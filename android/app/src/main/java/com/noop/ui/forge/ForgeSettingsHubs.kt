@@ -1,5 +1,10 @@
 package com.noop.ui.forge
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
@@ -452,4 +457,152 @@ private val LimitState.spoken: String
         LimitState.FULL -> "yes"
         LimitState.PARTIAL -> "partly"
         LimitState.NONE -> "no"
+    }
+
+/**
+ * Forge-native Model Comparison page: what each strap (4.0 vs 5.0/MG) can read,
+ * and why. Mirrors Swift's WhoopModelComparisonScreen.
+ */
+private data class ForgeCapabilityRow(
+    val feature: String,
+    val whoop4: ForgeSupport,
+    val whoop5: ForgeSupport,
+    val note: String? = null,
+)
+
+private enum class ForgeSupport { YES, NO, PARTIAL }
+
+private val FORGE_CAPABILITIES: List<ForgeCapabilityRow> = listOf(
+    ForgeCapabilityRow(
+        "Live heart rate",
+        ForgeSupport.YES, ForgeSupport.YES,
+        "Both stream live HR to NOOP over Bluetooth.",
+    ),
+    ForgeCapabilityRow(
+        "Sleep, recovery & strain history",
+        ForgeSupport.YES, ForgeSupport.PARTIAL,
+        "The 4.0's history is fully decoded. On a 5/MG, history decoding is experimental: live HR works, " +
+            "deeper history is still being mapped.",
+    ),
+    ForgeCapabilityRow(
+        "NOOP re-broadcasts your HR (gym / Zwift / Garmin)",
+        ForgeSupport.YES, ForgeSupport.YES,
+        "Data Sources → \"Broadcast heart rate\" turns your PHONE into a standard BLE HR sensor using " +
+            "whatever HR NOOP is reading, so this works on a 4.0 too. It's local Bluetooth; nothing leaves " +
+            "your phone.",
+    ),
+    ForgeCapabilityRow(
+        "Strap broadcasts its own HR",
+        ForgeSupport.PARTIAL, ForgeSupport.YES,
+        "A 4.0 is asked over its own broadcast command and answers, but nothing can read back whether " +
+            "it really advertises, and it has been confirmed on one strap on one firmware. A 5/MG uses " +
+            "the whoop_live_hr_in_adv_ind_pkt firmware setting, which NOOP reads back.",
+    ),
+    ForgeCapabilityRow(
+        "Steps",
+        ForgeSupport.PARTIAL, ForgeSupport.YES,
+        "A 4.0 sends no step count, so NOOP ESTIMATES steps from motion, calibrated to your phone " +
+            "(Settings → Profile → Steps estimate). A 5/MG reports a motion counter NOOP reads directly.",
+    ),
+    ForgeCapabilityRow(
+        "Rename the strap's Bluetooth name",
+        ForgeSupport.YES, ForgeSupport.NO,
+        "Renaming works over the 4.0's firmware command; the 5/MG path isn't supported.",
+    ),
+    ForgeCapabilityRow(
+        "Buzz the strap (alarms, haptics, time)",
+        ForgeSupport.YES, ForgeSupport.YES,
+    ),
+)
+
+@Composable
+internal fun ForgeModelComparisonSection(onBack: () -> Unit) {
+    val colors = Forge.colors
+    SettingsColumn {
+        PageTitle(stringResource(R.string.l10n_whoop_model_comparison_screen_4_0_vs_5_0_mg_56099a02), onBack)
+        // Intro card.
+        ForgeCard(Modifier.fillMaxWidth(), fill = colors.heroFill) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                Text(stringResource(R.string.l10n_whoop_model_comparison_screen_both_straps_are_supported_8545557a),
+                     style = Forge.type.headline, color = colors.text)
+                Text(stringResource(R.string.l10n_whoop_model_comparison_screen_noop_pairs_with_the_whoop_4_599b088c),
+                     style = Forge.type.subhead, color = colors.textSecondary)
+            }
+        }
+        // Capability table.
+        ForgeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
+                Text(stringResource(R.string.l10n_whoop_model_comparison_screen_feature_ad565d9d),
+                     style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold),
+                     color = colors.text)
+                // Column header.
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.l10n_whoop_model_comparison_screen_feature_ad565d9d),
+                         style = Forge.type.caption, color = colors.textTertiary,
+                         modifier = Modifier.weight(1f))
+                    Text("4.0", style = Forge.type.caption, color = colors.textTertiary,
+                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(48.dp))
+                    Text(stringResource(R.string.l10n_whoop_model_comparison_screen_5_mg_62eaa522),
+                         style = Forge.type.caption, color = colors.textTertiary,
+                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(48.dp))
+                }
+                FORGE_CAPABILITIES.forEachIndexed { idx, cap ->
+                    if (idx > 0) ForgeDivider()
+                    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space1)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(cap.feature, style = Forge.type.body, color = colors.text,
+                                 modifier = Modifier.weight(1f))
+                            ForgeSupportCell(cap.whoop4, colors)
+                            ForgeSupportCell(cap.whoop5, colors)
+                        }
+                        cap.note?.let {
+                            Text(it, style = Forge.type.footnote, color = colors.textTertiary)
+                        }
+                    }
+                }
+            }
+        }
+        // Reassurance card.
+        ForgeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+                Text(stringResource(R.string.l10n_whoop_model_comparison_screen_on_a_whoop_4_0_32a5968d),
+                     style = Forge.type.headline, color = colors.text)
+                Text(stringResource(R.string.whoop4_direct_broadcast_explainer),
+                     style = Forge.type.subhead, color = colors.textSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForgeSupportCell(support: ForgeSupport, colors: ForgeColors) {
+    Box(modifier = Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+        when (support) {
+            ForgeSupport.YES -> androidx.compose.material3.Icon(
+                Icons.Filled.Check,
+                contentDescription = "Yes",
+                tint = colors.charge,
+                modifier = Modifier.size(18.dp))
+            ForgeSupport.NO -> androidx.compose.material3.Icon(
+                Icons.Filled.Close,
+                contentDescription = "No",
+                tint = colors.textTertiary,
+                modifier = Modifier.size(18.dp))
+            ForgeSupport.PARTIAL -> androidx.compose.material3.Icon(
+                Icons.Filled.Remove,
+                contentDescription = "Partly",
+                tint = colors.effort,
+                modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+private val ForgeSupport.spoken: String
+    get() = when (this) {
+        ForgeSupport.YES -> "yes"
+        ForgeSupport.NO -> "no"
+        ForgeSupport.PARTIAL -> "partly"
     }
