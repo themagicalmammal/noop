@@ -1264,8 +1264,9 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
             ) { on -> change { masterEnabled = on; NotifPrefs.setBool(context, NotifPrefs.MASTER, on) } }
 
 
+            Spacer(Modifier.height(ForgeMetrics.space2))
             // Status row: strap state + app count + test buzz
-            Row(Modifier.fillMaxWidth().padding(vertical = 0.dp),
+            Row(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space1),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
                 // Strap status pill
@@ -1304,14 +1305,14 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
             }
 
 
+            Spacer(Modifier.height(ForgeMetrics.space2))
             // Delivery note
             ForgeDeliveryNote()
         }
 
         // MARK: Calls card
         SettingsCard(title = stringResource(R.string.l10n_notifications_settings_screen_calls_0a19b7e2),
-                     blurb = "Tap your wrist for incoming phone calls and strict best-effort VoIP calls.",
-                     icon = Icons.Rounded.Call, tint = Forge.colors.charge) {
+                     blurb = "Tap your wrist for incoming phone calls and strict best-effort VoIP calls.") {
             ToggleRow(
                 stringResource(R.string.l10n_notifications_settings_screen_buzz_on_incoming_calls_625804a1),
                 "Uses the same quiet hours and behaviour rules.",
@@ -1375,8 +1376,7 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
 
         // MARK: Timer/alarm card
         SettingsCard(title = stringResource(R.string.notif_timer_alarm_title),
-                     blurb = "Buzz your wrist when your phone's Clock app finishes a timer or rings an alarm.",
-                     icon = Icons.Rounded.Alarm, tint = Forge.colors.effort) {
+                     blurb = "Buzz your wrist when your phone's Clock app finishes a timer or rings an alarm.") {
             ToggleRow(
                 stringResource(R.string.notif_timer_alarm_title),
                 "Requires wrist alerts (above) to be on. Buzzes once when a timer/alarm notification fires.",
@@ -1388,19 +1388,7 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
         activeCategories.forEach { cat ->
             val catApps = appsIn(cat)
             if (catApps.isEmpty()) return@forEach
-            val catIcon = when (cat) {
-                NotifCategory.Email -> Icons.Rounded.Email
-                NotifCategory.Messaging -> Icons.Rounded.Chat
-                NotifCategory.Meetings -> Icons.Rounded.Videocam
-                NotifCategory.Calendar -> Icons.Rounded.CalendarMonth
-            }
-            val catTint = when (cat) {
-                NotifCategory.Email -> Forge.colors.charge
-                NotifCategory.Messaging -> Forge.colors.rest
-                NotifCategory.Meetings -> Forge.colors.effort
-                NotifCategory.Calendar -> Forge.colors.accent
-            }
-            SettingsCard(title = cat.title, blurb = null, icon = catIcon, tint = catTint) {
+            SettingsCard(title = cat.title, blurb = null) {
                 catApps.forEach { app ->
                     ForgeAppRow(
                         app = app,
@@ -1424,8 +1412,7 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
 
         // MARK: Behaviour card
         SettingsCard(title = stringResource(R.string.l10n_notifications_settings_screen_behaviour_171ca038),
-                     blurb = "Fine-tune when alerts reach your wrist.",
-                     icon = Icons.Rounded.Tune, tint = Forge.colors.rest) {
+                     blurb = "Fine-tune when alerts reach your wrist.") {
             ToggleRow(
                 stringResource(R.string.l10n_notifications_settings_screen_only_buzz_when_worn_6211cee3),
                 "Skip alerts when the strap is off your wrist.",
@@ -1465,8 +1452,7 @@ private fun NotificationsSection(viewModel: AppViewModel, change: (() -> Unit) -
 
         // MARK: Daily reports card
         SettingsCard(title = stringResource(R.string.l10n_notifications_settings_screen_daily_reports_c1a22a74),
-                     blurb = "Optional phone notifications, off by default. Arrive after your strap syncs and NOOP scores the data.",
-                     icon = Icons.Rounded.NotificationsActive, tint = Forge.colors.effort) {
+                     blurb = "Optional phone notifications, off by default. Arrive after your strap syncs and NOOP scores the data.") {
             ToggleRow(
                 stringResource(R.string.l10n_notifications_settings_screen_morning_recap_45ec05c5),
                 "After last night is processed, a notification with your Charge and Rest.",
@@ -1543,7 +1529,7 @@ private fun ForgeAppRow(
             Icon(app.glyph, contentDescription = null, tint = Forge.colors.textSecondary,
                  modifier = Modifier.size(18.dp))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).alpha(if (interactive) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(app.name, style = Forge.type.body, color = Forge.colors.text)
             Text(if (enabled) "Buzzes your wrist" else "Off",
                  style = Forge.type.caption,
