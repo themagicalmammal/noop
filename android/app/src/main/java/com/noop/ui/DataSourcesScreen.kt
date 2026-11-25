@@ -1075,7 +1075,7 @@ private fun StateRow(
         modifier = Modifier.fillMaxWidth(),
     ) {
         StatePill(title = pillTitle, tone = pillTone, showsDot = pillShowsDot, pulsing = pillPulsing)
-        Spacer(Modifier.width(96.dp))
+        Spacer(Modifier.width(64.dp))
         if (countPrimary != null) {
             Text(
                 text = "$countPrimary  ·  ${countSecondary ?: ""}",
