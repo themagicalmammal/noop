@@ -258,9 +258,10 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
             .padding(horizontal = ForgeMetrics.screenPadding).widthIn(max = ForgeMetrics.maxContentWidth),
         verticalArrangement = Arrangement.spacedBy(ForgeMetrics.sectionGap),
     ) {
-        val openMore = LocalForgeOpenMore.current
+        
+        val openSettings = LocalForgeOpenSettings.current
         // The new design's header, as iOS's `ForgeLargeHeader`: the title with today's date, the profile at the end.
-        if (openMore != null) TabHeader(stringResource(R.string.forge_training), onProfile = LocalForgeOpenSettings.current ?: openMore, onSearch = rememberOpenSearch(),
+        if (openSettings != null) TabHeader(stringResource(R.string.forge_training), onProfile = { openSettings() }, onSearch = rememberOpenSearch(),
                           coach = CoachPage("training", java.time.LocalDate.now().toString()), viewModel = viewModel)
         else Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space4), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

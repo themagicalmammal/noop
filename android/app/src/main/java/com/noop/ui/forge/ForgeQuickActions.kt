@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.ui.platform.LocalContext
 import com.noop.R
@@ -94,7 +95,7 @@ internal fun TodayHeaderButtons(onProfile: () -> Unit, onQuickActions: () -> Uni
         // The coach after the strap, as iOS's header orders them.
         coach?.invoke()
         Box {
-            Box(Modifier.size(HEADER_BUTTON).background(colors.heroFill, CircleShape).border(1.dp, colors.heroBorder, CircleShape)
+            Box(Modifier.size(HEADER_BUTTON).background(colors.heroFill, CircleShape)
                     .clickable(role = Role.Button) { if (menu != null) menuOpen = true else onQuickActions() }
                     .semantics { contentDescription = quickLabel },
                 contentAlignment = Alignment.Center) {
@@ -140,7 +141,7 @@ internal fun TodayHeaderBattery(viewModel: AppViewModel, onBattery: () -> Unit) 
         charging -> stringResource(R.string.forge_qa_charging)
         else -> stringResource(R.string.forge_qa_connected)
     }
-    Box(Modifier.size(HEADER_BUTTON).background(colors.heroFill, CircleShape).border(1.dp, colors.heroBorder, CircleShape)
+    Box(Modifier.size(HEADER_BUTTON).background(colors.heroFill, CircleShape)
             .clickable(role = Role.Button, onClick = onBattery)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
@@ -148,22 +149,16 @@ internal fun TodayHeaderBattery(viewModel: AppViewModel, onBattery: () -> Unit) 
             val tint = batteryTone(pct).color
             // The arc from the top, clockwise, and never a hairline: a strap at 1 % must still draw
             // something, or the ring reads as "no reading" (iOS's `max(0.015, pct / 100)`).
-            Canvas(Modifier.fillMaxSize().padding(3.dp)) {
-                val stroke = 3.dp.toPx()
+            Canvas(Modifier.fillMaxSize().padding(1.dp)) {
+                val stroke = 4.dp.toPx()
                 drawArc(color = tint, startAngle = -90f, sweepAngle = maxOf(5.4f, (pct / 100 * 360).toFloat()),
                         useCenter = false, topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
                         size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
                         style = Stroke(width = stroke, cap = StrokeCap.Round))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (charging) Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tint, modifier = Modifier.size(9.dp))
-                // Horizontal battery glyph: the ring says how much, the icon says what it is.
-                Icon(Icons.Rounded.BatteryFull, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
-            }
+            Text("${pct.roundToInt()}", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color.White)
         } else {
-            Icon(if (charging) Icons.Rounded.Bolt else if (row == StrapRow.Disconnected) Icons.Rounded.Battery0Bar else Icons.Rounded.MoreHoriz,
-                 contentDescription = null, modifier = Modifier.size(16.dp),
-                 tint = if (charging) ForgeTokens.Color.systemGreen.resolve() else colors.textSecondary)
+            Text("--", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
         }
     }
 }

@@ -74,7 +74,6 @@ enum class ForgeTab(val labelRes: Int, val icon: ImageVector, val backdrop: Forg
     Health(R.string.nav_health, Icons.Rounded.FavoriteBorder, ForgeBackdrop.Canvas, Icons.Rounded.Favorite),
     /** The food log one tap away (owner, 2026-11-21), as iOS's Nutrition tab. */
     Nutrition(R.string.food_title, Icons.Rounded.Restaurant, ForgeBackdrop.Canvas),
-    More(R.string.nav_more, Icons.Rounded.MoreHoriz, ForgeBackdrop.Sky),
     /** The coach in its own place, as iOS's search-role tab: a round button beside the bar, only while it is on. */
     Coach(R.string.nav_coach, Icons.Rounded.AutoAwesome, ForgeBackdrop.Sky);
 
@@ -105,15 +104,11 @@ fun ForgeShell(screen: @Composable (tab: ForgeTab, padding: PaddingValues, width
     // A tab the other design does not have (Health, Trends, More, Coach) reads as Today when the switch flips.
     val shown = ForgeDesign.tabs(ForgeDesign.preview, com.noop.ui.BottomBarStyleStore.coachEnabled)
     val tab = if (chosen in shown) chosen else ForgeTab.Today
-    // A jump to More (the battery, the devices) opens the More page in the new design, which has no More tab;
-    // any other tab the bar does not show leaves the selection as it is instead of falling back to Today.
-    val openMore = LocalForgeOpenMore.current
     // The coach has no tab in the new design: every "ask the coach" that selected it opens the coach sheet.
     val openCoach = LocalForgeOpenCoach.current
     val select: (ForgeTab) -> Unit = { t ->
         when {
             t in shown -> chosen = t
-            t == ForgeTab.More -> openMore?.invoke()
             t == ForgeTab.Coach -> openCoach?.invoke(null)
         }
     }
