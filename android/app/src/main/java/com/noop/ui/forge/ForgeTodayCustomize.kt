@@ -32,10 +32,6 @@ import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Opacity
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -179,21 +175,14 @@ private fun KeyMetricsDisplay(detailed: Boolean, onDetailed: (Boolean) -> Unit, 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Segments(choices: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
-    val colors = Forge.colors
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        choices.forEachIndexed { i, (value, label) ->
-            SegmentedButton(
-                selected = value == selected, onClick = { onSelect(value) },
-                shape = SegmentedButtonDefaults.itemShape(i, choices.size),
-                colors = SegmentedButtonDefaults.colors(activeContainerColor = colors.accent.copy(alpha = 0.18f),
-                                                        activeContentColor = colors.text, inactiveContentColor = colors.textSecondary),
-                icon = {},
-            ) { Text(label, style = Forge.type.subhead) }
-        }
-    }
+    Segmented(
+        options = choices.map { it.first },
+        selected = selected,
+        label = { value -> choices.find { it.first == value }?.second ?: "" },
+        onSelect = onSelect,
+    )
 }
 
 /** "Customize Sleep" after the Apple `SleepCustomizationSheet`: one page, the cards Forge Sleep draws. */
