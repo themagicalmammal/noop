@@ -1609,12 +1609,29 @@ private fun BackgroundCard() {
             ForgeBackground.setCardOpacity(context, if (on) (if (opacityPercent >= 100) 70 else opacityPercent) else 100)
         }
         if (opacityPercent < 100) {
-            SettingRow(stringResource(R.string.forge_settings_card_transparency)) {
-                Text(stringResource(R.string.forge_percent, 100 - opacityPercent), style = Forge.type.bodyNumber, color = Forge.colors.accent)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space2),
+            ) {
+                Text(
+                    stringResource(R.string.forge_settings_card_transparency),
+                    style = Forge.type.body,
+                    color = Forge.colors.text,
+                )
+                Slider(
+                    modifier = Modifier.weight(1f),
+                    value = (100 - opacityPercent).toFloat(),
+                    valueRange = 0f..100f,
+                    onValueChange = { ForgeBackground.setCardOpacity(context, 100 - it.roundToInt()) },
+                    colors = SliderDefaults.colors(thumbColor = Forge.colors.accent, activeTrackColor = Forge.colors.accent),
+                )
+                Text(
+                    stringResource(R.string.forge_percent, 100 - opacityPercent),
+                    style = Forge.type.bodyNumber,
+                    color = Forge.colors.accent,
+                )
             }
-            Slider(value = (100 - opacityPercent).toFloat(), valueRange = 0f..100f,
-                   onValueChange = { ForgeBackground.setCardOpacity(context, 100 - it.roundToInt()) },
-                   colors = SliderDefaults.colors(thumbColor = Forge.colors.accent, activeTrackColor = Forge.colors.accent))
             Text(stringResource(R.string.forge_settings_card_transparency_detail), style = Forge.type.caption,
                  color = Forge.colors.textTertiary)
         }

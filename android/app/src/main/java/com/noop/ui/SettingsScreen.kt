@@ -1814,32 +1814,21 @@ fun SettingsScreen(
 
             // Card transparency: scale every frosted card's glass toward the background. Live-preview (the
             // cards on THIS screen update as you drag) via CardAppearance; saved on release. Default solid.
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Text(
-                        uiString(R.string.l10n_settings_screen_card_transparency_c5c7b4f3),
-                        style = NoopType.subhead,
-                        color = Palette.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        uiString(R.string.l10n_settings_screen_1f_cardopacity_100_toint_51f10397, ((1f - cardOpacity) * 100).toInt()),
-                        style = NoopType.number(15f),
-                        color = Palette.accent,
-                    )
-                }
+            Text("DEBUG: Slider section reached", style = NoopType.title2, color = androidx.compose.ui.graphics.Color.Red)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
-                    uiString(R.string.l10n_settings_screen_how_see_through_the_cards_heart_436105b9),
-                    style = NoopType.footnote,
-                    color = Palette.textTertiary,
+                    uiString(R.string.l10n_settings_screen_card_transparency_c5c7b4f3),
+                    style = NoopType.subhead,
+                    color = Palette.textPrimary,
                 )
                 Slider(
                     // The slider shows TRANSPARENCY (0 = solid, 1 = fully clear); we store the OPACITY.
                     value = 1f - cardOpacity,
+                    modifier = Modifier.weight(1f),
                     onValueChange = { t ->
                         cardOpacity = 1f - t
                         CardAppearance.opacity = cardOpacity   // live preview on every card on-screen
@@ -1853,6 +1842,11 @@ fun SettingsScreen(
                         activeTrackColor = Palette.accent,
                         inactiveTrackColor = Palette.surfaceInset,
                     ),
+                )
+                Text(
+                    uiString(R.string.l10n_settings_screen_1f_cardopacity_100_toint_51f10397, ((1f - cardOpacity) * 100).toInt()),
+                    style = NoopType.number(15f),
+                    color = Palette.accent,
                 )
             }
         }
