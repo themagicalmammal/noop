@@ -1075,12 +1075,12 @@ private fun StateRow(
         modifier = Modifier.fillMaxWidth(),
     ) {
         StatePill(title = pillTitle, tone = pillTone, showsDot = pillShowsDot, pulsing = pillPulsing)
-        Spacer(Modifier.weight(1f))
         if (countPrimary != null) {
             Text(
                 text = "$countPrimary  ·  ${countSecondary ?: ""}",
                 style = Forge.type.footnote,
                 color = Forge.colors.textSecondary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 modifier = Modifier.weight(1f),
             )
         }
