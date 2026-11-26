@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.noop.R
 
 // MARK: - Toggle checkbox (replaces Switch)
@@ -58,6 +59,7 @@ internal fun ToggleCheckbox(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     interactive: Boolean = true,
+    size: Dp = 48.dp,
 ) {
     // Checkbox fill animation only.
     val fillColor by animateColorAsState(
@@ -70,7 +72,7 @@ internal fun ToggleCheckbox(
     // When [interactive] is false the circle is visual only: an enclosing row owns
     // the tap target and the accessibility state, and taps on the circle pass to it.
     Box(
-        modifier = modifier.size(48.dp),
+        modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
         Box(
