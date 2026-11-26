@@ -1,4 +1,5 @@
 package com.noop.ui
+import com.noop.ui.forge.ForgeSegmentedValues
 
 import com.noop.R
 import androidx.compose.ui.res.stringResource
@@ -486,7 +487,7 @@ fun BreatheScreen(viewModel: AppViewModel) {
         fullBleedBackground = screenBackdropFullBleed(showDayCycleBackground, skyBehindCards),
     ) {
         // Mode switch — Breathe / Resonance / Calm me.
-        SegmentedPillControl(
+        ForgeSegmentedValues(
             items = BreatheMode.entries.toList(),
             selection = mode,
             label = { breatheModeLabel(it) },
@@ -645,7 +646,7 @@ fun BreatheScreen(viewModel: AppViewModel) {
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                 ) {
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = availablePaces,
                         selection = pace,
                         label = { paceSelectionLabel(it) },
@@ -662,7 +663,7 @@ fun BreatheScreen(viewModel: AppViewModel) {
                         style = NoopType.caption,
                         color = Palette.textTertiary,
                     )
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = SessionLength.entries.toList(),
                         selection = sessionLength,
                         label = { sessionLengthLabel(it) },

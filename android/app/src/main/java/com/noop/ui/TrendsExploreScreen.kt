@@ -57,6 +57,7 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import com.noop.ui.forge.ForgeSegmentedValues
 import com.noop.ui.forge.GradientCircleIcon
 
 
@@ -457,7 +458,7 @@ fun TrendsExploreScreen(vm: AppViewModel) {
                     )
                 }
             }
-            SegmentedPillControl(
+            ForgeSegmentedValues(
                 items = ExploreRange.entries.toList(),
                 selection = range,
                 label = { it.label },

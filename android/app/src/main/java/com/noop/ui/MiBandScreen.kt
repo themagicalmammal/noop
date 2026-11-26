@@ -1,4 +1,5 @@
 package com.noop.ui
+import com.noop.ui.forge.ForgeSegmentedValues
 
 import com.noop.R
 import androidx.compose.ui.res.stringResource
@@ -146,7 +147,7 @@ private fun RangeControl(data: MiData, range: MiRange, onSelect: (MiRange) -> Un
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SegmentedPillControl(
+            ForgeSegmentedValues(
                 items = MiRange.entries.toList(),
                 selection = range,
                 label = { it.label },

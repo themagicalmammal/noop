@@ -1,4 +1,5 @@
 package com.noop.ui
+import com.noop.ui.forge.ForgeSegmentedValues
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -1033,7 +1034,7 @@ fun SettingsScreen(
                 }
                 SettingsRowDivider()
                 SettingsFormRow(label = uiString(R.string.l10n_settings_screen_sex_e301dd60)) {
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = SEX_OPTIONS,
                         selection = SEX_OPTIONS.firstOrNull { it.tag == profile.sex } ?: SEX_OPTIONS[0],
                         label = { it.label },
@@ -1312,7 +1313,7 @@ fun SettingsScreen(
         ) {
             Column {
                 SettingsFormRow(label = uiString(R.string.settings_day_cycle_starts)) {
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = listOf(DayCycleMode.SLEEP_ONSET, DayCycleMode.MIDNIGHT),
                         selection = dayCycleMode,
                         label = {
@@ -1346,7 +1347,7 @@ fun SettingsScreen(
         ) {
             Column {
                 SettingsFormRow(label = uiString(R.string.units_body_measurements)) {
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = listOf(UnitSystem.METRIC, UnitSystem.IMPERIAL),
                         selection = unitSystem,
                         label = { if (it == UnitSystem.METRIC) "Metric" else "Imperial" },
@@ -1358,7 +1359,7 @@ fun SettingsScreen(
                 }
                 SettingsRowDivider()
                 SettingsFormRow(label = uiString(R.string.units_exercise_distance_pace)) {
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = listOf(UnitSystem.METRIC, UnitSystem.IMPERIAL),
                         selection = distanceUnitSystem,
                         label = {
@@ -1374,7 +1375,7 @@ fun SettingsScreen(
                 SettingsRowDivider()
                 SettingsFormRow(label = uiString(R.string.l10n_settings_screen_temperature_0a9062a9)) {
                     // Three-way: the default follows body measurements; °C / °F pin it explicitly.
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = listOf("", TemperatureUnit.CELSIUS.raw, TemperatureUnit.FAHRENHEIT.raw),
                         selection = temperatureRaw,
                         label = {
@@ -1395,7 +1396,7 @@ fun SettingsScreen(
                     // #1846: lead with a temperature ("33.5 °C") or with the move from your own baseline
                     // ("-0.1 Δ°C"). Only a PREFERENCE — a night that measured just one of the two still
                     // shows that one, so the choice can never blank a card.
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = listOf(
                             com.noop.analytics.SkinTempDisplay.Kind.ABSOLUTE,
                             com.noop.analytics.SkinTempDisplay.Kind.DEVIATION,
@@ -1418,7 +1419,7 @@ fun SettingsScreen(
                 // Effort scale (#268) — NOOP's native 0–100 Effort or WHOOP's 0–21 Day Strain axis.
                 // Display-only; the stored value never changes, so a flip just re-labels every read-out.
                 SettingsFormRow(label = uiString(R.string.l10n_settings_screen_effort_scale_81afa9ef)) {
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = listOf(EffortScale.HUNDRED, EffortScale.WHOOP),
                         selection = effortScale,
                         label = { if (it == EffortScale.HUNDRED) "0-100" else "0-21" },
@@ -1502,7 +1503,7 @@ fun SettingsScreen(
             // like Language it offers "System default" - which here means the device's own 12/24h switch,
             // not the region default that was silently deciding this for everyone. Twin of the Apple row.
             SettingsFormRow(label = uiString(R.string.l10n_settings_screen_clock_04f6b3ea)) {
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = listOf(
                         ClockFormatPreference.SYSTEM,
                         ClockFormatPreference.TWELVE_HOUR,
@@ -1530,7 +1531,7 @@ fun SettingsScreen(
             // a preference rather than a defect and Bold stays the default. Only the WEIGHT is offered:
             // the size is pinned to the iOS ratio and is not a per-platform knob. Twin of the Apple row.
             SettingsFormRow(label = uiString(R.string.l10n_settings_screen_gauge_numbers_db0d45e3)) {
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = listOf(GaugeNumeralStyle.BOLD, GaugeNumeralStyle.SOFT),
                     selection = gaugeNumerals,
                     label = {
@@ -1571,7 +1572,7 @@ fun SettingsScreen(
             }
             SettingsRowDivider()
             SettingsFormRow(label = uiString(R.string.l10n_settings_screen_theme_a797e309)) {
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = listOf(AppearanceMode.SYSTEM, AppearanceMode.LIGHT, AppearanceMode.DARK),
                     selection = themeMode,
                     label = {
@@ -1592,7 +1593,7 @@ fun SettingsScreen(
             SettingsFormRow(label = uiString(R.string.l10n_settings_screen_chart_colours_525f4a37)) {
                 // Titanium = brand gold/amber/blue ramps; Classic = throwback red→green readiness scale
                 // (cool→hot zones, green→red stress). Re-colours every gauge/chart, in both schemes.
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = listOf(ChartStyle.TITANIUM, ChartStyle.CLASSIC),
                     selection = chartStyle,
                     label = {
@@ -1609,7 +1610,7 @@ fun SettingsScreen(
             // Chrome accent colour — links/buttons/selection tint only. The recovery/strain/sleep DATA
             // colours follow "Chart colours", never this. Custom reveals RGB sliders.
             SettingsFormRow(label = uiString(R.string.l10n_settings_screen_accent)) {
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = listOf(AccentColor.MINT, AccentColor.WHOOP_BLUE, AccentColor.CUSTOM),
                     selection = accentColor,
                     label = { it.label },
@@ -1633,7 +1634,7 @@ fun SettingsScreen(
             // Trend chart style (line vs bar). Display-only: flips the Trends tab's charts between the
             // gradient line and value-ramp bars. The plotted data is identical either way.
             SettingsFormRow(label = uiString(R.string.l10n_settings_screen_trend_charts_19085c81)) {
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = listOf(TrendChartStyle.LINE, TrendChartStyle.BAR),
                     selection = trendChartStyle,
                     label = {
@@ -1660,7 +1661,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(uiString(R.string.cx_sleep_chart), style = NoopType.body, color = Palette.textPrimary)
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = listOf(SleepChartStyle.CLASSIC, SleepChartStyle.FILLED,
                                    SleepChartStyle.GARMIN_FILLED, SleepChartStyle.RIBBON),
                     selection = sleepChartStyle,
@@ -1680,7 +1681,6 @@ fun SettingsScreen(
                     },
                     // Three segments share the row width equally so the labels can't widen the card past
                     // the screen (the component's own guidance for longer option sets).
-                    adaptsToAvailableWidth = true,
                 )
             }
             // Motion section header
@@ -2037,7 +2037,7 @@ fun SettingsScreen(
                 // empty gap. A stacked label sidesteps that entirely.
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(uiString(R.string.cx_scaling), style = NoopType.footnote, color = Palette.textSecondary)
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = BackgroundFillMode.entries,
                         selection = BackgroundImageStore.fillMode,
                         label = { mode ->
@@ -2050,8 +2050,7 @@ fun SettingsScreen(
                         },
                         onSelect = { BackgroundImageStore.setFillMode(context, it) },
                         // Four segments share the row width equally so the labels can't widen the card.
-                        adaptsToAvailableWidth = true,
-                    )
+                        )
                 }
                 NoopButton(
                     text = uiString(R.string.cx_remove_image),
@@ -2074,7 +2073,7 @@ fun SettingsScreen(
             blurb = "Choose how NOOP looks on your home screen. The launcher may take a moment to refresh the icon after you change it.",
         ) {
             SettingsFormRow(label = uiString(R.string.l10n_settings_screen_icon_716f63b9)) {
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = listOf(false, true),
                     selection = appIconNavy,
                     label = { if (it) "Blue Titanium" else "Titanium" },
@@ -2527,7 +2526,7 @@ fun SettingsScreen(
                 // and more comparable to WHOOP/Polar). Unlike the Effort scale this CHANGES the number, so a
                 // switch forces a re-score + re-baseline.
                 SettingsFormRow(label = uiString(R.string.l10n_settings_screen_hrv_window_e74320b8)) {
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = listOf(HrvWindow.WHOLE_NIGHT, HrvWindow.DEEP_SLEEP),
                         selection = hrvWindow,
                         // #153: "Night" (not "Whole night") so the two-segment pill reads the same as the iOS

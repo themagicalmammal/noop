@@ -1,4 +1,5 @@
 package com.noop.ui
+import com.noop.ui.forge.ForgeSegmentedValues
 
 import com.noop.R
 import androidx.compose.ui.res.pluralStringResource
@@ -1489,7 +1490,7 @@ private fun StressTrendSection(model: StressModel, modifier: Modifier = Modifier
             // The one segmented control — full width, right-aligned.
             Row(modifier = Modifier.fillMaxWidth()) {
                 Spacer(Modifier.weight(1f))
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = StressRange.entries,
                     selection = range,
                     label = { it.label },

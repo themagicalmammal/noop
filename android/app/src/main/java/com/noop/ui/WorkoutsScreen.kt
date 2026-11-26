@@ -1,4 +1,5 @@
 package com.noop.ui
+import com.noop.ui.forge.ForgeSegmentedValues
 
 import com.noop.R
 import com.noop.data.HrBucket
@@ -475,7 +476,7 @@ private fun RangeBar(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Add moved up beside Start in WorkoutStartSection (glanceable action row), so the range pill
         // now owns this row alone — no more Add-vs-5-segment-pill width fight (#234/#339).
-        SegmentedPillControl(
+        ForgeSegmentedValues(
             items = WorkoutRange.entries,
             selection = range,
             label = { it.label },

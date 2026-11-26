@@ -1,4 +1,5 @@
 package com.noop.ui
+import com.noop.ui.forge.ForgeSegmentedValues
 
 import com.noop.R
 import androidx.compose.ui.res.stringResource
@@ -564,7 +565,7 @@ fun LiveScreen(viewModel: AppViewModel, onManageDevices: () -> Unit = {}) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(uiString(R.string.l10n_live_screen_strap_02b88eeb), style = NoopType.footnote, color = Palette.textSecondary)
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = WhoopModel.entries.toList(),
                     selection = selectedModel,
                     label = { it.displayName },

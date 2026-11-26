@@ -8,6 +8,7 @@ import com.noop.ui.forge.PageTitle
 import com.noop.ui.forge.SettingsCard
 import com.noop.ui.forge.SettingsColumn
 import com.noop.ui.forge.ToggleRow
+import com.noop.ui.forge.ForgeSegmented
 import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.Intent
@@ -559,10 +560,23 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                     },
                     routesAwaitingConsent = routesAwaitingConsent,
                     onOpenHealthConnect = { openHealthConnectSettings() },
+                    includeOpenSettingsButton = false,
                 )
                 // How far back the import reads, above the button that starts it. Remembered, because
                 // the periodic auto-sync has no screen to ask from and must use the same answer.
-                ImportDepthChooser(enabled = !busy)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        uiString(R.string.health_connect_open_settings),
+                        style = NoopType.footnote,
+                        color = Palette.accent,
+                        modifier = Modifier.clickable { openHealthConnectSettings() },
+                    )
+                    ImportDepthChooser(enabled = !busy)
+                }
 
                 hcNote?.let {
                     Text(it, style = NoopType.footnote, color = Palette.statusWarning,
@@ -623,12 +637,12 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(uiString(R.string.l10n_data_sources_screen_every_3560d90b), style = NoopType.footnote, color = Palette.textSecondary)
-                        SegmentedPillControl(
-                            items = listOf(6, 12, 24),
-                            selection = hcSyncHours,
-                            label = { "${it}h" },
-                            onSelect = { vm.setHcSyncHours(it) },
-                        )
+                        Spacer(Modifier.weight(1f))
+                        ForgeSegmented(
+                            listOf("6h", "12h", "24h"),
+                            listOf(6, 12, 24).indexOf(hcSyncHours).coerceAtLeast(0),
+                            Modifier.width(120.dp)
+                        ) { vm.setHcSyncHours(listOf(6, 12, 24)[it]) }
                     }
                     Text(
                         uiString(
@@ -988,7 +1002,7 @@ private fun SourceCard(
     content: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxWidth()) {
-        SettingsCard(title = title, blurb = subtitle, icon = icon, tint = tint) {
+        SettingsCard(title = title, blurb = subtitle, icon = null, tint = tint) {
             content()
         }
         Row(

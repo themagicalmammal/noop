@@ -1,4 +1,5 @@
 package com.noop.ui
+import com.noop.ui.forge.ForgeSegmentedValues
 
 import com.noop.R
 import androidx.compose.ui.res.stringResource
@@ -202,7 +203,7 @@ private fun CoachSetup(vm: CoachViewModel) {
             // Provider choice.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Overline("Provider")
-                SegmentedPillControl(
+                ForgeSegmentedValues(
                     items = AiProvider.entries,
                     selection = provider,
                     label = { it.displayName },
@@ -231,7 +232,7 @@ private fun CoachSetup(vm: CoachViewModel) {
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Overline(uiString(R.string.l10n_coach_screen_key_header_3f2a9b10))
-                    SegmentedPillControl(
+                    ForgeSegmentedValues(
                         items = CustomAiAuthHeader.entries,
                         selection = customAuthHeader,
                         label = { it.displayName },

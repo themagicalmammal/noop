@@ -64,6 +64,7 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Star
+import com.noop.ui.forge.ForgeSegmentedValues
 import com.noop.ui.forge.GradientCircleIcon
 
 
@@ -161,7 +162,7 @@ private fun MoversSection(
             stringResource(R.string.forge_ih_what_moves, outcome.outcomeName.lowercase(Locale.US)),
             overline = stringResource(R.string.forge_ih_ranked),
         )
-        SegmentedPillControl(
+        ForgeSegmentedValues(
             items = InsightsOutcome.entries.toList(),
             selection = outcome,
             label = { it.label },
@@ -365,7 +366,7 @@ private fun DamageForecast(
         // Overline then the dose stepper on its own row — the choices (0…max+) overflow a ~360dp
         // phone if they share a row with the overline (matches the macOS fix).
         Overline(card.forecastOverline, modifier = Modifier.fillMaxWidth())
-        SegmentedPillControl(
+        ForgeSegmentedValues(
             items = card.doseChoices,
             selection = previewDose,
             label = { card.doseChoiceLabel(it) },
