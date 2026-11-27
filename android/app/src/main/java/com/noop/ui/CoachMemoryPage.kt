@@ -57,7 +57,7 @@ fun CoachMemoryPage(onBack: (() -> Unit)? = null) {
     val m = memory
 
     SettingsColumn {
-        PageTitle(stringResource(R.string.coach_memory), onBack)
+        PageTitle(stringResource(R.string.coach_memory), onBack ?: { })
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

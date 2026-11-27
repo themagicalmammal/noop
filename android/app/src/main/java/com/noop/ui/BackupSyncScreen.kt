@@ -164,7 +164,7 @@ fun BackupSyncScreen(onBack: (() -> Unit)? = null) {
     }
 
     SettingsColumn {
-        PageTitle(uiString(R.string.l10n_backup_sync_screen_backup_sync_81758ffa), onBack)
+        PageTitle(uiString(R.string.l10n_backup_sync_screen_backup_sync_81758ffa), onBack ?: { })
         Text("Save a full backup to a folder you choose - point it at Google Drive / Dropbox for off-device sync.",
              style = Forge.type.subhead, color = Forge.colors.textSecondary)
         // 1 · Destination folder

@@ -41,7 +41,7 @@ fun CoachInfoPage(vm: CoachViewModel, onBack: (() -> Unit)? = null) {
     LaunchedEffect(Unit) { vm.loadInfo() }
     val i = info ?: return
     SettingsColumn {
-        PageTitle(i.infoTitle, onBack)
+        PageTitle(i.infoTitle, onBack ?: { })
         Column(
             Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space4)

@@ -129,7 +129,7 @@ internal fun ForgeCoachChatPages(viewModel: com.noop.ui.AppViewModel, title: Str
                 MoreDest.Live -> sub = "live"
                 else -> Unit
             }
-        }, padStatusBars = padStatusBars, isActive = isActive)
+        })
     }
 }
 

@@ -117,7 +117,7 @@ fun FusedRecordScreen(
     }
 
     SettingsColumn {
-        PageTitle(uiString(R.string.l10n_fused_record_screen_your_data_fused_a740fd4a), null)
+        PageTitle(uiString(R.string.l10n_fused_record_screen_your_data_fused_a740fd4a), { })
         Text(subtitle, style = Forge.type.subhead, color = Forge.colors.textSecondary)
         if (isMultiSource) DayBadgeRow(record.dayOwner)
 

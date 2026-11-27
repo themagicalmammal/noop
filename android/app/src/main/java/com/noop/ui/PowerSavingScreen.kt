@@ -43,7 +43,7 @@ import kotlin.math.roundToInt
 @Composable
 fun PowerSavingScreen(vm: AppViewModel) {
     SettingsColumn {
-        PageTitle(stringResource(R.string.power_saving), null)
+        PageTitle(stringResource(R.string.power_saving), { })
         PowerSavingContent(vm)
     }
 }

@@ -221,7 +221,7 @@ fun DevicesScreen(
     // Conditional rows use `if (cond) { item/items }` so a hidden section adds no row.
     PageTitle(
         uiString(R.string.l10n_devices_screen_devices_df485c87),
-        onBack,
+        onBack ?: {},
     )
     LazyScreenScaffold(
         title = null,

@@ -148,7 +148,7 @@ fun CoachIdentityEditor(vm: CoachViewModel, onBack: (() -> Unit)? = null) {
     }
 
     SettingsColumn {
-        PageTitle(stringResource(R.string.coach_identity), onBack)
+        PageTitle(stringResource(R.string.coach_identity), onBack ?: { })
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -1,3 +1,4 @@
+
 package com.noop.ui.forge
 
 import androidx.activity.compose.BackHandler
@@ -49,7 +50,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.noop.R
 import com.noop.ui.AppViewModel
-import com.noop.ui.exploreMetricHits
+import com.noop.ui.exploreMetricHits/** Extra search words per settings page, as iOS's `ForgeSearchWords`. */
+internal val SETTINGS_SEARCH_WORDS: Map<ForgeSettingsPage, List<String>> = mapOf(
+    ForgeSettingsPage.Profile to listOf("you", "personal", "age", "sex", "birthday"),
+    ForgeSettingsPage.Goals to listOf("targets", "limits", "weekly", "monthly"),
+    ForgeSettingsPage.Strap to listOf("connection", "bond", "pairing", "device"),
+    ForgeSettingsPage.BatteryRecording to listOf("low power", "recording", "capture"),
+    ForgeSettingsPage.StrapActions to listOf("notifications", "alerts", "double tap"),
+    ForgeSettingsPage.Training to listOf("workouts", "exercise", "lifting"),
+    ForgeSettingsPage.TodayTrends to listOf("today", "trends", "explore", "metrics"),
+    ForgeSettingsPage.Notifications to listOf("notifications", "alerts", "alarms"),
+    ForgeSettingsPage.Coach to listOf("ai", "llm", "model", "provider"),
+    ForgeSettingsPage.LanguageUnits to listOf("language", "units", "metric", "imperial"),
+    ForgeSettingsPage.Appearance to listOf("theme", "dark", "light", "background"),
+    ForgeSettingsPage.Calculations to listOf("scoring", "model", "formulas"),
+    ForgeSettingsPage.DataBackup to listOf("backup", "export", "import", "privacy"),
+    ForgeSettingsPage.Help to listOf("about", "help", "faq", "support"),
+    ForgeSettingsPage.Lab to listOf("experimental", "research", "beta"),
+    ForgeSettingsPage.About to listOf("version", "credits", "acknowledgements"),
+    ForgeSettingsPage.Roadmap to listOf("roadmap", "wishlist", "problems"),
+)
+
+
+
 
 /**
  * The redesign's one search, as iOS draws it (`ForgeSearchView`): metrics, screens and settings in one list,
