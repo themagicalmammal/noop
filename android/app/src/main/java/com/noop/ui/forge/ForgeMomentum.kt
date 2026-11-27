@@ -102,7 +102,11 @@ private fun momentumFeed(retry: Int, live: CoreMomentum.Live = CoreMomentum.Live
     }
     var state by remember { mutableStateOf(MomentumFeedState()) }
     LaunchedEffect(revision, retry, foregroundRefresh, live) {
-        state = state.copy(loaded = false)
+        // Only a retry after a failed read goes back to "loading". Every other reload keeps what is on
+        // screen until the new answer is in: the data revision ticks with each synced batch, and
+        // resetting here blanked the Momentum page every few seconds while a strap synced (tester
+        // report, 2026-11-23).
+        if (state.messages == null) state = state.copy(loaded = false)
         val messages = withContext(Dispatchers.IO) {
             CoreRead.open(context)
             CoreMomentum.feed(context, dismissedTrainingWorkouts(context), live)
@@ -124,36 +128,60 @@ internal fun ForgeTodayMomentum(viewModel: com.noop.ui.AppViewModel) {
     var hideFailed by remember { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val top = state.messages?.firstOrNull()
-    // The new design's card, as iOS's ForgeMomentumWidget: the name with its arrow, the first message beside the
-    // bolt in Momentum's amber, its progress drawn when it is a goal, or one quiet line when nothing stands out.
-    val tint = ForgeTokens.StrandPalette.metricAmber.resolve()
-    ForgeCard(Modifier.fillMaxWidth().clickable { page = "momentum" }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.forge_mw_title), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                 color = Forge.colors.text, modifier = Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary)
+    if (ForgeDesign.preview) {
+        // The new design's card, as iOS's ForgeMomentumWidget: the name with its arrow, the first message beside the
+        // bolt in Momentum's amber, its progress drawn when it is a goal, or one quiet line when nothing stands out.
+        val tint = ForgeTokens.StrandPalette.metricAmber.resolve()
+        ForgeCard(Modifier.fillMaxWidth().clickable { page = "momentum" }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.forge_mw_title), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                     color = Forge.colors.text, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Forge.colors.textTertiary)
+            }
+            Spacer(Modifier.height(ForgeMetrics.space3))
+            if (top == null) {
+                // "Nothing stands out" only for a feed that was read; not yet read or not readable says so.
+                val line = when {
+                    !state.loaded -> R.string.forge_momentum_loading
+                    state.messages == null -> R.string.forge_momentum_unavailable
+                    else -> R.string.forge_mw_none
+                }
+                Text(stringResource(line), style = Forge.type.caption, color = Forge.colors.textSecondary)
+            } else {
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(ForgeMetrics.space3))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(top.headline, style = Forge.type.headline, color = Forge.colors.text)
+                        if (top.detail.isNotEmpty()) Text(top.detail, style = Forge.type.caption, color = Forge.colors.textSecondary,
+                                                          maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+                val more = (state.messages?.size ?: 0) - 1
+                if (more > 0) Text(stringResource(R.string.forge_momentum_more, more), style = Forge.type.caption,
+                                   color = Forge.colors.textTertiary, modifier = Modifier.padding(top = 4.dp))
+                top.progress?.let { p ->
+                    Spacer(Modifier.height(ForgeMetrics.space3))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Forge.colors.inset, RoundedCornerShape(2.dp))) {
+                        Box(Modifier.fillMaxWidth(p.toFloat().coerceIn(0f, 1f)).height(4.dp).background(tint, RoundedCornerShape(2.dp)))
+                    }
+                    top.progressLabel?.let { Text(it, style = Forge.type.caption, color = Forge.colors.textSecondary,
+                                                  modifier = Modifier.padding(top = 4.dp)) }
+                }
+            }
         }
-        Spacer(Modifier.height(ForgeMetrics.space3))
-        if (top == null) {
-            Text(stringResource(R.string.forge_mw_none), style = Forge.type.caption, color = Forge.colors.textSecondary)
-        } else {
-            Row(verticalAlignment = Alignment.Top) {
-                GradientSquircleIcon(Icons.Rounded.Bolt, tint, 32.dp)
-                Spacer(Modifier.width(ForgeMetrics.space3))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(top.headline, style = Forge.type.headline, color = Forge.colors.text)
-                    if (top.detail.isNotEmpty()) Text(top.detail, style = Forge.type.caption, color = Forge.colors.textSecondary,
-                                                      maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    } else if (top != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
+            MomentumMessageCard(top, compact = true, onOpen = { page = "momentum" }, onHide = {
+                scope.launch {
+                    hideFailed = !withContext(Dispatchers.IO) { CoreMomentum.snooze(context, top.kind) }
                 }
-            }
-            top.progress?.let { p ->
-                Spacer(Modifier.height(ForgeMetrics.space3))
-                Box(Modifier.fillMaxWidth().height(4.dp).background(Forge.colors.inset, RoundedCornerShape(2.dp))) {
-                    Box(Modifier.fillMaxWidth(p.toFloat().coerceIn(0f, 1f)).height(4.dp).background(tint, RoundedCornerShape(2.dp)))
-                }
-                top.progressLabel?.let { Text(it, style = Forge.type.caption, color = Forge.colors.textSecondary,
-                                              modifier = Modifier.padding(top = 4.dp)) }
-            }
+            })
+            if (hideFailed) Text(stringResource(R.string.forge_momentum_hide_failed),
+                style = Forge.type.caption, color = Forge.colors.textSecondary)
         }
     }
     fun close() { page = null; retry++ }

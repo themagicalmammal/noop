@@ -1,14 +1,7 @@
 package com.noop.ui
 
 import com.noop.R
-import com.noop.ui.forge.Forge
-import com.noop.ui.forge.ForgeCard
-import com.noop.ui.forge.ForgeMetrics
-import com.noop.ui.forge.PageTitle
-import com.noop.ui.forge.SettingsCard
-import com.noop.ui.forge.SettingsColumn
-import com.noop.ui.forge.ToggleRow
-import com.noop.ui.forge.ForgeSegmented
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.Intent
@@ -17,7 +10,6 @@ import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +38,8 @@ import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -118,7 +112,7 @@ import kotlinx.coroutines.withContext
  *                     wired to ActivityResult document launchers.
  */
 @Composable
-fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
+fun DataSourcesScreen(vm: AppViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val live by vm.live.collectAsStateWithLifecycle()
@@ -475,36 +469,141 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
         }
     }
 
-    SettingsColumn {
-        PageTitle(
-            uiString(R.string.l10n_data_sources_screen_data_sources_5e43d6bb),
-            onBack,
-        )
-        Text(
-            "Everything stays on this phone. Bring your history in once, then it\'s yours.",
-            style = Forge.type.subhead,
-            color = Forge.colors.textSecondary,
-        )
+    val forgeLook = LocalHostedChrome.current != null
+    val liveStrapItem: LazyListScope.() -> Unit = {
+        // --- Live WHOOP strap over BLE ---
+        item {
+        SourceCard(
+            title = uiString(R.string.l10n_data_sources_screen_whoop_strap_live_ble_217f7df6),
+            icon = Icons.Filled.Bluetooth,
+            subtitle = uiString(R.string.data_sources_whoop_live_subtitle),
+        ) {
+            val (label, tone) = when {
+                // encryptedBond, not bonded — see strapStatusTitle. A 5/MG streaming over the open
+                // profile has bonded == true with no pairing at all, and after #1635 hello suppression it
+                // stays there for good rather than passing through.
+                //
+                // "Live HR" reads a little wide here: bonded means REACHABLE, not currently streaming. It
+                // survives the stream stopping (take the strap off mid-link and it stays true), and the
+                // unbonded offload probe is a second way in — it sets bonded on a strap that answered a
+                // command without ever having sent an HR reading. Both are the same state: reachable over
+                // the open profile, never encrypted.
+                live.encryptedBond -> "Bonded, streaming." to StrandTone.Positive
+                live.bonded -> "Live HR (not fully paired)" to StrandTone.Warning
+                live.connected -> "Connected, pairing…" to StrandTone.Warning
+                else -> "Not connected. Open Live to pair." to StrandTone.Critical
+            }
+            StatePill(title = label, tone = tone, showsDot = true, pulsing = live.connected && !live.bonded)
+            val strapBroadcastTitle = uiString(R.string.raw_diag_broadcast_hr)
+            val strapBroadcastDescription = uiString(R.string.data_sources_band_broadcast_description)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(strapBroadcastTitle, style = NoopType.subhead, color = Palette.textPrimary)
+                    Text(
+                        strapBroadcastDescription,
+                        style = NoopType.footnote,
+                        color = Palette.textTertiary,
+                    )
+                }
+                Switch(
+                    checked = strapHrBroadcast,
+                    onCheckedChange = { enabled ->
+                        strapHrBroadcast = enabled
+                        puffinExperiment.broadcastHr = enabled
+                        vm.ble.setBroadcastHr(enabled)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Palette.surfaceBase,
+                        checkedTrackColor = Palette.accent,
+                        uncheckedThumbColor = Palette.textSecondary,
+                        uncheckedTrackColor = Palette.surfaceInset,
+                        uncheckedBorderColor = Palette.hairline,
+                    ),
+                    modifier = Modifier.semantics {
+                        contentDescription = strapBroadcastTitle
+                    },
+                )
+            }
+            // What the STRAP says, never what the switch above says. The two are different facts and this
+            // is the one that matters: the flag lives on the strap and survives a reinstall, a new phone,
+            // or an off that never reached it, so a switch reading off is no evidence at all.
+            val strapSharing by vm.ble.strapSharingOn.collectAsStateWithLifecycle()
+            Text(
+                when (strapSharing) {
+                    true -> uiString(R.string.strap_sharing_status_on)
+                    false -> uiString(R.string.strap_sharing_status_off)
+                    null -> uiString(R.string.strap_sharing_status_unknown)
+                },
+                style = NoopType.footnote,
+                color = if (strapSharing == true) Palette.statusWarning else Palette.textTertiary,
+            )
+            // Hidden only once the strap itself has said it is not sharing. While that is unknown the
+            // button stays, because "we have not asked" is the state a stranded strap sits in and the one
+            // where a wearer most needs something to press.
+            if (strapSharing != false) {
+                // Deliberately NOT followed by a read: the write runs its own 121 read-back and
+                // finishBroadcastHrWrite records the state from it. A second read here would put two
+                // requests for the same key on the wire at once, and each handler would take the first
+                // reply as the answer to its own.
+                NoopButton(
+                    uiString(R.string.strap_sharing_stop_button),
+                    kind = NoopButtonKind.Secondary,
+                    onClick = { vm.ble.stopStrapSharingOnStrap() },
+                )
+                Text(
+                    uiString(R.string.strap_sharing_stop_caption),
+                    style = NoopType.footnote,
+                    color = Palette.textTertiary,
+                )
+            }
+        }
+        }
+    }
+
+    // PERF (#707): lazy scaffold — each SourceCard is an unconditional top-level child, so each becomes one
+    // `item { }` in the same order. There are no standalone Spacers (the eager column relied on
+    // `spacedBy(20.dp)`, which the LazyColumn reproduces), so spacing is byte-identical. Only the on-screen
+    // cards now compose + get accessibility-walked on scroll — this list of 11 source cards is long. The
+    // confirm dialogs below the scaffold are untouched.
+    LazyScreenScaffold(
+        title = uiString(R.string.l10n_data_sources_screen_data_sources_5e43d6bb),
+        subtitle = "Everything stays on this phone. Bring your history in once, then it's yours.",
+    ) {
+        if (forgeLook) liveStrapItem()
+
         // --- WHOOP data (cached history) ---
+        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_whoop_history_db101974),
             icon = Icons.Filled.MonitorHeart,
             subtitle = "Recovery, strain, sleep and workouts, stored locally. Import a full " +
                 "WHOOP data export (.zip) from app.whoop.com → Data Management and it " +
                 "backfills your whole history in about a minute. Working now on Android.",
-            headerActions = {
-                IconAction(Icons.Filled.FileUpload, !busy) { whoopImportLauncher.launch(arrayOf("*/*")) }
-            },
         ) {
-            StateRow(
-                pillTitle = if (whoopHasHr) "Streaming locally" else "No samples yet",
-                pillTone = if (whoopHasHr) StrandTone.Positive else StrandTone.Neutral,
-                countPrimary = whoopDays?.let { "$it days" } ?: "—",
-                countSecondary = whoopWorkouts?.let { "$it workouts stored" } ?: "Counting…",
+            StatePill(
+                title = if (whoopHasHr) "Streaming locally" else "No samples yet",
+                tone = if (whoopHasHr) StrandTone.Positive else StrandTone.Neutral,
+                showsDot = true,
             )
+            CountLine(
+                primary = whoopDays?.let { "$it days" } ?: "—",
+                secondary = whoopWorkouts?.let { "$it workouts stored" } ?: "Counting…",
+            )
+            BackupButton(
+                label = uiString(R.string.l10n_data_sources_screen_import_whoop_export_zip_16f4176b),
+                icon = Icons.Filled.FileUpload,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { whoopImportLauncher.launch(arrayOf("*/*")) }
+        }
         }
 
         // --- Apple Health ---
+        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_apple_health_b19b87da),
             icon = Icons.Filled.FavoriteBorder,
@@ -512,41 +611,53 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
             subtitle = "Import HR, HRV, sleep, SpO₂ and steps from an Apple Health export. On " +
                 "an iPhone: Health app → tap your photo → Export All Health Data, then " +
                 "import the .zip here. Working now on Android.",
-            headerActions = {
-                val hasApple = (appleDays ?: 0) > 0 || (appleWorkouts ?: 0) > 0
-                IconAction(Icons.Filled.FileUpload, !busy) { appleImportLauncher.launch(arrayOf("*/*")) }
-                if (hasApple) {
-                    IconActionDestructive(Icons.Filled.DeleteOutline, !busy) { confirmDeleteApple = true }
-                }
-            },
         ) {
             val hasApple = (appleDays ?: 0) > 0 || (appleWorkouts ?: 0) > 0
-            StateRow(
-                pillTitle = if (hasApple) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
-                pillTone = if (hasApple) StrandTone.Accent else StrandTone.Neutral,
-                countPrimary = appleDays?.let { "$it days" } ?: "—",
-                countSecondary = appleWorkouts?.let { "$it workouts" } ?: "Counting…",
+            StatePill(
+                title = if (hasApple) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
+                tone = if (hasApple) StrandTone.Accent else StrandTone.Neutral,
+                showsDot = true,
             )
+            CountLine(
+                primary = appleDays?.let { "$it days" } ?: "—",
+                secondary = appleWorkouts?.let { "$it workouts" } ?: "Counting…",
+            )
+            BackupButton(
+                label = uiString(R.string.l10n_data_sources_screen_import_apple_health_export_533fca27),
+                icon = Icons.Filled.FileUpload,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { appleImportLauncher.launch(arrayOf("*/*")) }
+            // ah-delete (#616): a destructive "Remove imported data" action wired to
+            // DeviceRegistry.deleteDeviceData("apple-health") (via vm.deletePairedDeviceData), mirroring
+            // the Swift card. Shown only once there's something to remove; a confirm dialog gates it.
+            if (hasApple) {
+                BackupButton(
+                    label = uiString(R.string.l10n_data_sources_screen_remove_imported_data_813e4695),
+                    icon = Icons.Filled.DeleteOutline,
+                    enabled = !busy,
+                    destructive = true,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { confirmDeleteApple = true }
+            }
+        }
         }
 
         // --- Health Connect (native Android health data) ---
+        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_health_connect_be6bca3e),
             icon = Icons.Filled.MonitorHeart,
             subtitle = "Pull steps, heart rate, HRV, sleep, SpO₂, weight and workouts straight from " +
                 "Android's Health Connect. No file needed. On-device; it never overwrites richer " +
                 "WHOOP data, and writes nothing unless you opt in to sharing back below.",
-            headerActions = {
-                IconAction(Icons.Filled.FileUpload, !busy && hcReadTypes.isNotEmpty()) { startHealthConnect() }
-            },
         ) {
             val hasHc = (hcDays ?: 0) > 0 || (hcWorkouts ?: 0) > 0
             if (hasHc) {
-                StateRow(
-                    pillTitle = uiString(R.string.l10n_data_sources_screen_imported_434eb26f),
-                    pillTone = StrandTone.Accent,
-                    countPrimary = hcDays?.let { "$it days" } ?: "—",
-                    countSecondary = hcWorkouts?.let { "$it workouts" } ?: "Counting…",
+                StatePill(title = uiString(R.string.l10n_data_sources_screen_imported_434eb26f), tone = StrandTone.Accent, showsDot = true)
+                CountLine(
+                    primary = hcDays?.let { "$it days" } ?: "—",
+                    secondary = hcWorkouts?.let { "$it workouts" } ?: "Counting…",
                 )
             }
             if (healthConnectAvailable) {
@@ -560,24 +671,16 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                     },
                     routesAwaitingConsent = routesAwaitingConsent,
                     onOpenHealthConnect = { openHealthConnectSettings() },
-                    includeOpenSettingsButton = false,
                 )
                 // How far back the import reads, above the button that starts it. Remembered, because
                 // the periodic auto-sync has no screen to ask from and must use the same answer.
-                Row(
+                ImportDepthChooser(enabled = !busy)
+                BackupButton(
+                    label = uiString(R.string.l10n_data_sources_screen_import_from_health_connect_35d55e21),
+                    icon = Icons.Filled.FileUpload,
+                    enabled = !busy && hcReadTypes.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        uiString(R.string.health_connect_open_settings),
-                        style = NoopType.footnote,
-                        color = Palette.accent,
-                        modifier = Modifier.clickable { openHealthConnectSettings() },
-                    )
-                    ImportDepthChooser(enabled = !busy)
-                }
-
+                ) { startHealthConnect() }
                 hcNote?.let {
                     Text(it, style = NoopType.footnote, color = Palette.statusWarning,
                          modifier = Modifier.fillMaxWidth())
@@ -622,13 +725,37 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                 // Auto-sync: pull new Health Connect data when you open NOOP, if it's been longer than
                 // the chosen interval — no manual taps. On-open only (no background worker): it avoids a
                 // sensitive background-health permission and is reliable, and opening the app is enough.
-                ToggleRow(
-                    uiString(R.string.l10n_data_sources_screen_auto_sync_periodically_5f3041e8),
-                    uiString(R.string.l10n_data_sources_screen_re_pull_new_health_connect_data_3e9c3914),
-                    hcAutoSync
-                ) { on ->
-                    vm.setHcAutoSync(on)
-                    if (on) startHealthConnect()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(uiString(R.string.l10n_data_sources_screen_auto_sync_periodically_5f3041e8), style = NoopType.subhead, color = Palette.textPrimary)
+                        Text(
+                            uiString(R.string.l10n_data_sources_screen_re_pull_new_health_connect_data_3e9c3914),
+                            style = NoopType.footnote,
+                            color = Palette.textTertiary,
+                        )
+                    }
+                    Switch(
+                        checked = hcAutoSync,
+                        onCheckedChange = { on ->
+                            vm.setHcAutoSync(on)
+                            // Ensure permissions (and an immediate first sync) when turning it on.
+                            if (on) startHealthConnect()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Palette.surfaceBase,
+                            checkedTrackColor = Palette.accent,
+                            uncheckedThumbColor = Palette.textSecondary,
+                            uncheckedTrackColor = Palette.surfaceInset,
+                            uncheckedBorderColor = Palette.hairline,
+                        ),
+                        modifier = Modifier.semantics {
+                            contentDescription = uiString(R.string.l10n_data_sources_screen_auto_sync_health_connect_periodically_6f3f4d92)
+                        },
+                    )
                 }
                 if (hcAutoSync) {
                     Row(
@@ -637,12 +764,12 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(uiString(R.string.l10n_data_sources_screen_every_3560d90b), style = NoopType.footnote, color = Palette.textSecondary)
-                        Spacer(Modifier.weight(1f))
-                        ForgeSegmented(
-                            listOf("6h", "12h", "24h"),
-                            listOf(6, 12, 24).indexOf(hcSyncHours).coerceAtLeast(0),
-                            Modifier.width(120.dp)
-                        ) { vm.setHcSyncHours(listOf(6, 12, 24)[it]) }
+                        SegmentedPillControl(
+                            items = listOf(6, 12, 24),
+                            selection = hcSyncHours,
+                            label = { "${it}h" },
+                            onSelect = { vm.setHcSyncHours(it) },
+                        )
                     }
                     Text(
                         uiString(
@@ -656,13 +783,37 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                 }
 
                 // Writeback: the inverse direction. Opt-in, default OFF, computed metrics only.
-                ToggleRow(
-                    uiString(R.string.l10n_data_sources_screen_share_back_to_health_connect_1d578f4a),
-                    uiString(R.string.l10n_data_sources_screen_write_the_metrics_noop_computes_from_439940c2),
-                    hcWriteback
-                ) { on ->
-                    vm.setHcWriteback(on)
-                    if (on) startWriteback()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(uiString(R.string.l10n_data_sources_screen_share_back_to_health_connect_1d578f4a), style = NoopType.subhead, color = Palette.textPrimary)
+                        Text(
+                            uiString(R.string.l10n_data_sources_screen_write_the_metrics_noop_computes_from_439940c2),
+                            style = NoopType.footnote,
+                            color = Palette.textTertiary,
+                        )
+                    }
+                    Switch(
+                        checked = hcWriteback,
+                        onCheckedChange = { on ->
+                            vm.setHcWriteback(on)
+                            // Ensure write permissions (and an immediate first write) when turning on.
+                            if (on) startWriteback()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Palette.surfaceBase,
+                            checkedTrackColor = Palette.accent,
+                            uncheckedThumbColor = Palette.textSecondary,
+                            uncheckedTrackColor = Palette.surfaceInset,
+                            uncheckedBorderColor = Palette.hairline,
+                        ),
+                        modifier = Modifier.semantics {
+                            contentDescription = uiString(R.string.l10n_data_sources_screen_share_computed_metrics_back_to_health_c11f5d70)
+                        },
+                    )
                 }
                 // #660: surface the last writeback OUTCOME so a silently-failing share (revoked
                 // permission, provider error) is visible instead of a healthy-looking toggle. Only
@@ -693,8 +844,10 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                 RoadmapNote("Health Connect isn't set up on this device. Install it from Google Play, then return here to import.")
             }
         }
+        }
 
         // --- Nutrition CSV (calories / macros / body weight) ---
+        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_nutrition_csv_1c1315d9),
             icon = Icons.Filled.Restaurant,
@@ -702,45 +855,58 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
             subtitle = "Import daily calories, protein, carbs, fat and body weight from a " +
                 "nutrition CSV: a MyFitnessPal or Cronometer export, or any spreadsheet " +
                 "with a date column plus those values. Meal-level rows are summed per day.",
-            headerActions = {
-                IconAction(Icons.Filled.FileUpload, !busy) { nutritionImportLauncher.launch(arrayOf("*/*")) }
-            },
         ) {
             val hasNutrition = (nutritionDays ?: 0) > 0 || (nutritionWeighIns ?: 0) > 0
-            StateRow(
-                pillTitle = if (hasNutrition) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
-                pillTone = if (hasNutrition) StrandTone.Accent else StrandTone.Neutral,
-                countPrimary = nutritionDays?.let { "$it days logged" } ?: "—",
-                countSecondary = nutritionWeighIns?.let { "$it weigh-ins" } ?: "Counting…",
+            StatePill(
+                title = if (hasNutrition) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
+                tone = if (hasNutrition) StrandTone.Accent else StrandTone.Neutral,
+                showsDot = true,
             )
-
+            CountLine(
+                primary = nutritionDays?.let { "$it days logged" } ?: "—",
+                secondary = nutritionWeighIns?.let { "$it weigh-ins" } ?: "Counting…",
+            )
+            BackupButton(
+                label = uiString(R.string.l10n_data_sources_screen_import_nutrition_csv_2c748273),
+                icon = Icons.Filled.FileUpload,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { nutritionImportLauncher.launch(arrayOf("*/*")) }
+        }
         }
 
         // --- Xiaomi Mi Band (Mi Fitness on-device DB) — #35 ---
+        item {
         SourceCard(
-            title = "Xiaomi Smart Band (Mi Band)",
+            title = uiString(R.string.l10n_data_sources_screen_xiaomi_mi_band_edeab3bc),
             icon = Icons.Filled.Watch,
-            tint = Palette.metricAmber,
-            subtitle = "Import your Mi Band history (steps, heart rate, resting HR, sleep stages, " +
-                "SpO₂, stress and sleep score) straight from the Mi Fitness app. On your Android: " +
-                "open the Mi Fitness folder in a file manager, copy or compress it, then choose " +
-                "the file here. Fully offline; no Xiaomi account or Bluetooth needed. " +
-                "Smart Band 8/9/10.",
-            headerActions = {
-                IconAction(Icons.Filled.FileUpload, !busy) { xiaomiImportLauncher.launch(arrayOf("*/*")) }
-            },
+            tint = Palette.metricPurple,
+            subtitle = "Import a Mi Band / Smart Band 8, 9 or 10's full history (steps, heart rate, " +
+                "resting HR, sleep stages, SpO₂, stress and sleep score) straight from the Mi Fitness " +
+                "app's on-device database. Fully offline; no Xiaomi account or Bluetooth. Export the Mi " +
+                "Fitness folder (or its .db / a .zip of it) from your phone and choose it here.",
         ) {
             val hasXiaomi = (xiaomiDays ?: 0) > 0
-            StateRow(
-                pillTitle = if (hasXiaomi) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
-                pillTone = if (hasXiaomi) StrandTone.Accent else StrandTone.Neutral,
-                countPrimary = xiaomiDays?.let { "$it days imported" } ?: "—",
-                countSecondary = if (xiaomiDays == null) "Counting…" else "Mi Band / Smart Band 8 · 9 · 10",
+            StatePill(
+                title = if (hasXiaomi) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
+                tone = if (hasXiaomi) StrandTone.Accent else StrandTone.Neutral,
+                showsDot = true,
             )
-
+            CountLine(
+                primary = xiaomiDays?.let { "$it days imported" } ?: "—",
+                secondary = if (xiaomiDays == null) "Counting…" else "Mi Band / Smart Band 8 · 9 · 10",
+            )
+            BackupButton(
+                label = uiString(R.string.l10n_data_sources_screen_import_mi_band_export_e587801c),
+                icon = Icons.Filled.FileUpload,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { xiaomiImportLauncher.launch(arrayOf("*/*")) }
+        }
         }
 
         // --- Lifting log (Hevy CSV / Liftosaur JSON) ---
+        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_lifting_log_hevy_liftosaur_11df48df),
             icon = Icons.Filled.FitnessCenter,
@@ -749,20 +915,28 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                 "JSON export. Each workout becomes a Strength session with a training-volume " +
                 "estimate (weight × reps). It's a volume figure, not a measured strain, so it never " +
                 "changes your Effort.",
-            headerActions = {
-                IconAction(Icons.Filled.FileUpload, !busy) { liftingImportLauncher.launch(arrayOf("*/*")) }
-            },
         ) {
             val hasLifting = (liftingWorkouts ?: 0) > 0
-            StateRow(
-                pillTitle = if (hasLifting) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
-                pillTone = if (hasLifting) StrandTone.Accent else StrandTone.Neutral,
-                countPrimary = liftingWorkouts?.let { "$it workouts" } ?: "—",
-                countSecondary = "volume load shown per session",
+            StatePill(
+                title = if (hasLifting) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
+                tone = if (hasLifting) StrandTone.Accent else StrandTone.Neutral,
+                showsDot = true,
             )
+            CountLine(
+                primary = liftingWorkouts?.let { "$it workouts" } ?: "—",
+                secondary = "volume load shown per session",
+            )
+            BackupButton(
+                label = uiString(R.string.l10n_data_sources_screen_import_lifting_log_8fac7b68),
+                icon = Icons.Filled.FileUpload,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { liftingImportLauncher.launch(arrayOf("*/*")) }
+        }
         }
 
         // --- Workout file (GPX / TCX / FIT) — any brand, on-device ---
+        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_workout_file_gpx_tcx_fit_5469c068),
             icon = Icons.Filled.Map,
@@ -770,20 +944,28 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
             subtitle = "Import a single exported workout file from any brand (Garmin, Coros, Suunto, " +
                 "Wahoo, Polar, Strava, Apple) straight off your phone. GPS route, distance, heart rate " +
                 "and calories come in where the file has them. Fully offline; nothing leaves your phone.",
-            headerActions = {
-                IconAction(Icons.Filled.FileUpload, !busy) { activityFileImportLauncher.launch(arrayOf("*/*")) }
-            },
         ) {
             val hasFiles = (activityFiles ?: 0) > 0
-            StateRow(
-                pillTitle = if (hasFiles) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
-                pillTone = if (hasFiles) StrandTone.Accent else StrandTone.Neutral,
-                countPrimary = activityFiles?.let { "$it workouts" } ?: "—",
-                countSecondary = "GPX · TCX · FIT (one workout per file)",
+            StatePill(
+                title = if (hasFiles) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
+                tone = if (hasFiles) StrandTone.Accent else StrandTone.Neutral,
+                showsDot = true,
             )
+            CountLine(
+                primary = activityFiles?.let { "$it workouts" } ?: "—",
+                secondary = "GPX · TCX · FIT (one workout per file)",
+            )
+            BackupButton(
+                label = uiString(R.string.l10n_data_sources_screen_import_workout_file_a3a28e06),
+                icon = Icons.Filled.FileUpload,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { activityFileImportLauncher.launch(arrayOf("*/*")) }
+        }
         }
 
         // --- Oura / Fitbit / Garmin own-data export — on-device ---
+        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_oura_fitbit_garmin_export_7b21682f),
             icon = Icons.Filled.Watch,
@@ -793,20 +975,28 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                 "(Oura: Account → Export Data; Fitbit: Google Takeout; Garmin: Export Your Data), then " +
                 "choose the file here. Fully offline; nothing leaves your phone. Each brand's own " +
                 "readiness or sleep score is kept for reference only. Your scores stay yours.",
-            headerActions = {
-                IconAction(Icons.Filled.FileUpload, !busy) { wearableImportLauncher.launch(arrayOf("*/*")) }
-            },
         ) {
             val hasDays = (wearableDays ?: 0) > 0
-            StateRow(
-                pillTitle = if (hasDays) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
-                pillTone = if (hasDays) StrandTone.Accent else StrandTone.Neutral,
-                countPrimary = wearableDays?.let { "$it day metrics" } ?: "—",
-                countSecondary = "Oura JSON · Fitbit Takeout · Garmin GDPR (daily metrics + sleep)",
+            StatePill(
+                title = if (hasDays) uiString(R.string.cx_imported) else uiString(R.string.cx_nothing_imported),
+                tone = if (hasDays) StrandTone.Accent else StrandTone.Neutral,
+                showsDot = true,
             )
+            CountLine(
+                primary = wearableDays?.let { "$it day metrics" } ?: "—",
+                secondary = "Oura JSON · Fitbit Takeout · Garmin GDPR (daily metrics + sleep)",
+            )
+            BackupButton(
+                label = uiString(R.string.l10n_data_sources_screen_import_wearable_export_0545c430),
+                icon = Icons.Filled.FileUpload,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { wearableImportLauncher.launch(arrayOf("*/*")) }
+        }
         }
 
         // --- Broadcast heart rate (NOOP as a standard BLE HR peripheral) ---
+        item {
         SourceCard(
             title = uiString(R.string.l10n_data_sources_screen_broadcast_hr_from_this_phone_10e5605c),
             icon = Icons.Filled.MonitorHeart,
@@ -821,12 +1011,10 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                 val (label, tone) =
                     if (hrBroadcastAdvertising) "Broadcasting" to StrandTone.Positive
                     else "Starting…" to StrandTone.Warning
-                StateRow(
-                    pillTitle = label,
-                    pillTone = tone,
-                    pillPulsing = !hrBroadcastAdvertising,
-                    countPrimary = if (hrBroadcastAdvertising) "Standard HR sensor (0x180D)" else "—",
-                    countSecondary = when {
+                StatePill(title = label, tone = tone, showsDot = true, pulsing = !hrBroadcastAdvertising)
+                CountLine(
+                    primary = if (hrBroadcastAdvertising) "Standard HR sensor (0x180D)" else "—",
+                    secondary = when {
                         hrBroadcastSubscribers > 0 ->
                             "$hrBroadcastSubscribers ${if (hrBroadcastSubscribers == 1) "device" else "devices"} reading"
                         live.heartRate != null -> "Sharing ${live.heartRate} bpm · waiting for a device"
@@ -841,12 +1029,37 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
             hrBroadcastStatus?.let { note ->
                 Text(note, style = NoopType.footnote, color = Palette.statusWarning)
             }
-            ToggleRow(
-                uiString(R.string.l10n_data_sources_screen_broadcast_hr_from_this_phone_10e5605c),
-                uiString(R.string.l10n_data_sources_screen_acts_as_a_standard_bluetooth_heart_f8d13439),
-                hrBroadcast
-            ) { on ->
-                if (on) requestAdvertise() else vm.setHrBroadcast(false)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(uiString(R.string.l10n_data_sources_screen_broadcast_hr_from_this_phone_10e5605c), style = NoopType.subhead, color = Palette.textPrimary)
+                    Text(
+                        uiString(R.string.l10n_data_sources_screen_acts_as_a_standard_bluetooth_heart_f8d13439),
+                        style = NoopType.footnote,
+                        color = Palette.textTertiary,
+                    )
+                }
+                Switch(
+                    checked = hrBroadcast,
+                    onCheckedChange = { on ->
+                        // Turning ON requests BLUETOOTH_ADVERTISE first (the VM flips on once granted);
+                        // turning OFF stops the peripheral immediately.
+                        if (on) requestAdvertise() else vm.setHrBroadcast(false)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Palette.surfaceBase,
+                        checkedTrackColor = Palette.accent,
+                        uncheckedThumbColor = Palette.textSecondary,
+                        uncheckedTrackColor = Palette.surfaceInset,
+                        uncheckedBorderColor = Palette.hairline,
+                    ),
+                    modifier = Modifier.semantics {
+                        contentDescription = uiString(R.string.l10n_data_sources_screen_broadcast_heart_rate_as_a_bluetooth_6a44fdb4)
+                    },
+                )
             }
 
             // #573: leaving broadcast on keeps the radio advertising continuously, which drains the
@@ -873,76 +1086,13 @@ fun DataSourcesScreen(vm: AppViewModel, onBack: (() -> Unit)? = null) {
                 }
             }
         }
-
-        // --- Live WHOOP strap over BLE ---
-        SourceCard(
-            title = uiString(R.string.l10n_data_sources_screen_whoop_strap_live_ble_217f7df6),
-            icon = Icons.Filled.Bluetooth,
-            subtitle = uiString(R.string.data_sources_whoop_live_subtitle),
-        ) {
-            val (label, tone) = when {
-                // encryptedBond, not bonded — see strapStatusTitle. A 5/MG streaming over the open
-                // profile has bonded == true with no pairing at all, and after #1635 hello suppression it
-                // stays there for good rather than passing through.
-                //
-                // "Live HR" reads a little wide here: bonded means REACHABLE, not currently streaming. It
-                // survives the stream stopping (take the strap off mid-link and it stays true), and the
-                // unbonded offload probe is a second way in — it sets bonded on a strap that answered a
-                // command without ever having sent an HR reading. Both are the same state: reachable over
-                // the open profile, never encrypted.
-                live.encryptedBond -> "Bonded, streaming." to StrandTone.Positive
-                live.bonded -> "Live HR (not fully paired)" to StrandTone.Warning
-                live.connected -> "Connected, pairing…" to StrandTone.Warning
-                else -> "Not connected. Open Live to pair." to StrandTone.Critical
-            }
-            StatePill(title = label, tone = tone, showsDot = true, pulsing = live.connected && !live.bonded)
-            val strapBroadcastTitle = uiString(R.string.raw_diag_broadcast_hr)
-            val strapBroadcastDescription = uiString(R.string.data_sources_band_broadcast_description)
-            ToggleRow(
-                strapBroadcastTitle,
-                strapBroadcastDescription,
-                strapHrBroadcast
-            ) { enabled ->
-                strapHrBroadcast = enabled
-                puffinExperiment.broadcastHr = enabled
-                vm.ble.setBroadcastHr(enabled)
-            }
-            // What the STRAP says, never what the switch above says. The two are different facts and this
-            // is the one that matters: the flag lives on the strap and survives a reinstall, a new phone,
-            // or an off that never reached it, so a switch reading off is no evidence at all.
-            val strapSharing by vm.ble.strapSharingOn.collectAsStateWithLifecycle()
-            Text(
-                when (strapSharing) {
-                    true -> uiString(R.string.strap_sharing_status_on)
-                    false -> uiString(R.string.strap_sharing_status_off)
-                    null -> uiString(R.string.strap_sharing_status_unknown)
-                },
-                style = NoopType.footnote,
-                color = if (strapSharing == true) Palette.statusWarning else Palette.textTertiary,
-            )
-            // Hidden only once the strap itself has said it is not sharing. While that is unknown the
-            // button stays, because "we have not asked" is the state a stranded strap sits in and the one
-            // where a wearer most needs something to press.
-            if (strapSharing != false) {
-                // Deliberately NOT followed by a read: the write runs its own 121 read-back and
-                // finishBroadcastHrWrite records the state from it. A second read here would put two
-                // requests for the same key on the wire at once, and each handler would take the first
-                // reply as the answer to its own.
-                NoopButton(
-                    uiString(R.string.strap_sharing_stop_button),
-                    kind = NoopButtonKind.Secondary,
-                    onClick = { vm.ble.stopStrapSharingOnStrap() },
-                )
-                Text(
-                    uiString(R.string.strap_sharing_stop_caption),
-                    style = NoopType.footnote,
-                    color = Palette.textTertiary,
-                )
-            }
         }
 
+        // The live strap card sits last in the classic look and first under the Forge Settings (iOS draws it first there).
+        if (!forgeLook) liveStrapItem()
+
         // Keep the final control clear of the app and system navigation bars on shorter phones.
-        Spacer(Modifier.height(96.dp))
+        item { Spacer(Modifier.height(96.dp)) }
 
     }
 
@@ -997,114 +1147,60 @@ private fun SourceCard(
     title: String,
     icon: ImageVector,
     subtitle: String,
-    tint: Color = Forge.colors.accent,
-    headerActions: @Composable () -> Unit = {},
+    tint: Color = Palette.accent,
     content: @Composable () -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth()) {
-        SettingsCard(title = title, blurb = subtitle, icon = null, tint = tint) {
+    // A frosted, domain-tinted card: a tinted source glyph chip + title, the explainer line, then
+    // the source's status pill + connect/import action(s). Replaces the old flat surface.
+    // Under the Forge Settings (iOS `card(...)` in the Forge skin): no tint on the card, a solid 40 dp tile in the source's
+    // colour with the glyph on it, and the title in the semibold subhead. The classic look keeps its frosted tint.
+    val forge = LocalHostedChrome.current != null
+    NoopCard(padding = 18.dp, tint = if (forge) null else tint) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (forge) 40.dp else 30.dp)
+                        .clip(RoundedCornerShape(if (forge) 11.dp else 9.dp))
+                        .background(if (forge) tint else tint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = if (forge) Color.White else tint,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Text(
+                    title,
+                    style = if (forge) NoopType.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else NoopType.headline,
+                    color = Palette.textPrimary,
+                )
+            }
+            Text(subtitle, style = NoopType.subhead, color = Palette.textSecondary)
             content()
         }
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            headerActions()
-        }
     }
 }
-
-@Composable
-private fun IconAction(
-    icon: ImageVector,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Forge.colors.accent.copy(alpha = 0.15f))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = Forge.colors.accent,
-            modifier = Modifier.size(16.dp),
-        )
-    }
-}
-
-@Composable
-private fun IconActionDestructive(
-    icon: ImageVector,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Palette.statusCritical.copy(alpha = 0.15f))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = Palette.statusCritical,
-            modifier = Modifier.size(16.dp),
-        )
-    }
-}
-
-
 
 // MARK: - "N days · N workouts stored" footnote line (mirrors the macOS counts line)
 
 @Composable
 private fun CountLine(primary: String, secondary: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(primary, style = Forge.type.caption, color = Forge.colors.textSecondary)
-        Text("  ·  ", style = Forge.type.footnote, color = Forge.colors.textTertiary)
-        Text(secondary, style = Forge.type.footnote, color = Forge.colors.textTertiary)
-    }
-}
-
-// MARK: - State pill + count inline (pill left, count right)
-
-@Composable
-private fun StateRow(
-    pillTitle: String,
-    pillTone: StrandTone,
-    pillShowsDot: Boolean = true,
-    pillPulsing: Boolean = false,
-    countPrimary: String?,
-    countSecondary: String? = null,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        StatePill(title = pillTitle, tone = pillTone, showsDot = pillShowsDot, pulsing = pillPulsing)
-        Spacer(Modifier.width(64.dp))
-        if (countPrimary != null) {
-            Text(
-                text = "$countPrimary  ·  ${countSecondary ?: ""}",
-                style = Forge.type.footnote,
-                color = Forge.colors.textSecondary,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        Text(primary, style = NoopType.captionNumber, color = Palette.textSecondary)
+        Text("  ·  ", style = NoopType.footnote, color = Palette.textTertiary)
+        Text(secondary, style = NoopType.footnote, color = Palette.textTertiary)
     }
 }
 
 @Composable
 private fun RoadmapNote(text: String) {
-    Text(text, style = Forge.type.footnote, color = Forge.colors.textTertiary)
+    Text(text, style = NoopType.footnote, color = Palette.textTertiary)
 }
 
 // MARK: - Backup action button (matches the accent fill used by CoachPrimaryButton)
@@ -1118,52 +1214,13 @@ private fun BackupButton(
     destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
+    // The iOS card buttons (`NoopButtonStyle(.primary)` / `.destructive`): a filled button, no rim.
     NoopButton(
         text = label, leadingIcon = icon,
-        kind = if (destructive) NoopButtonKind.Destructive else NoopButtonKind.Primary,
+        // iOS draws the import buttons as secondary buttons in the Forge skin (`importButtonKind`).
+        kind = if (destructive) NoopButtonKind.Destructive else if (LocalHostedChrome.current != null) NoopButtonKind.Secondary else NoopButtonKind.Primary,
         fullWidth = true, enabled = enabled, modifier = modifier, onClick = onClick,
     )
-}
-
-// Smaller button variant for import/remove pairs
-@Composable
-private fun SmallBackupButton(
-    label: String,
-    icon: ImageVector,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    destructive: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val fill = if (destructive) Palette.statusCritical else Forge.colors.accent
-    val text = Color.White
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier = modifier
-            .height(40.dp)
-            .clip(shape)
-            .background(fill)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = text,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = label,
-                style = Forge.type.caption,
-                color = text,
-                maxLines = 1,
-            )
-        }
-    }
 }
 
 /**

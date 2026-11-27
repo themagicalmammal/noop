@@ -149,6 +149,8 @@ private sealed interface TrainingPage {
     data object Schedule : TrainingPage
     data object Starters : TrainingPage
     data class Detail(val session: CoreTraining.Session) : TrainingPage
+    /** The page of a workout just saved in the logger, as iOS shows its summary after the finish. */
+    data class Saved(val id: String) : TrainingPage
     data object Muscles : TrainingPage
     data object Load : TrainingPage
     data object Strength : TrainingPage
@@ -290,7 +292,8 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
                 StartChip(stringResource(R.string.nav_breathe), Icons.Rounded.Air) { page = TrainingPage.Breathe }
             }
             // Today's routine from the plan, ready to start, as iOS's `todayPlan`.
-            val todayIds = s.week.firstOrNull { it.isToday }?.routineIds.orEmpty()
+            // Only what is still to do: a routine already run today no longer offers its Start.
+            val todayIds = s.week.firstOrNull { it.isToday }?.openRoutineIds.orEmpty()
             val planned = s.routines.firstOrNull { it.id in todayIds }
             if (planned != null) TrainingPlannedToday(planned, onStart = { start(listOf(planned.id)) }, onAsk = askCoach)
             else if (askCoach != null) {
@@ -466,6 +469,8 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
             page = if (returnToPlan && open != TrainingPage.PlanLibrary) TrainingPage.PlanLibrary else null
             if (page == null) returnToPlan = false
             reload()
+            // The week's head counts the app's workout list, which a session saved on a page here changes.
+            viewModel.loadWorkouts()
         }
         ForgeOverlayPage(onDismiss = close) {
             ForgeSceneBackdrop(ForgeBackdrop.Canvas) {
@@ -487,7 +492,9 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
                             scope.launch { core(context) { CoreTraining.duplicateRoutine(r.id, title) }; reload() }
                         })
                     }
+                    is TrainingPage.Saved -> ForgeTrainingSessionDetailPage(open.id, onClose = close)
                     TrainingPage.Session -> ForgeTrainingSession(s?.exercises.orEmpty(), onClose = close,
+                        onSaved = { id -> page = TrainingPage.Saved(id); reload(); viewModel.loadWorkouts() },
                         onStrapBuzz = { viewModel.buzz(3, RestTimerPrefs.STRAP_BUZZ) },
                         strap = remember(viewModel) { StrapTapHost(claim = { viewModel.strapDoubleTapOverride = it },
                                              confirm = { viewModel.buzz(1) }, log = viewModel::strapLog) })
@@ -950,7 +957,7 @@ private fun ScheduleEditor(routines: List<CoreTraining.Routine>, onClose: () -> 
                               contentPadding = ForgeMetrics.space2) {
                         routines.forEachIndexed { i, routine ->
                             Box(Modifier.padding(horizontal = ForgeMetrics.space2)) {
-                                ToggleRow(routine.title, null, routine.id in schedule[day].orEmpty()) { enabled ->
+                                ForgeToggleRow(routine.title, null, routine.id in schedule[day].orEmpty()) { enabled ->
                                     val ids = schedule[day].orEmpty()
                                     schedule[day] = if (enabled) (ids + routine.id).distinct() else ids - routine.id
                                 }
@@ -1002,6 +1009,7 @@ private fun StarterPlans(onClose: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose: () -> Unit,
+                                 onSaved: (String) -> Unit = { onClose() },
                                  onStrapBuzz: () -> Unit = {}, strap: StrapTapHost? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1048,8 +1056,10 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
             .externalLog("Training: a change did not take — no draft, or the store refused the write")
     }
     // Ticking a set off starts its rest: the exercise's own, or the warm-up rest after a warm-up.
-    fun startRest(exercise: CoreTraining.DraftExercise, set: CoreTraining.DraftSet) {
-        val seconds = if (set.warmup) exercise.warmupRestSeconds else exercise.restSeconds
+    fun startRest(exercise: CoreTraining.DraftExercise, set: CoreTraining.DraftSet, restPause: Boolean = false) {
+        // A rest-pause set rests for the short pause set under Settings › Training, not the exercise's own rest.
+        val seconds = if (restPause) TrainingStepPrefs.restPauseSeconds(context)
+                      else if (set.warmup) exercise.warmupRestSeconds else exercise.restSeconds
         rest = if (seconds > 0) RunningRest(set.id, System.currentTimeMillis() + seconds * 1000L) else null
     }
 
@@ -1075,7 +1085,8 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
                 draft = after
                 after.exercises.forEach { e ->
                     e.sets.firstOrNull { set -> set.done && before?.exercises?.firstOrNull { it.id == e.id }
-                        ?.sets?.firstOrNull { it.id == set.id }?.done == false }?.let { startRest(e, it) }
+                        ?.sets?.firstOrNull { it.id == set.id }?.done == false }
+                        ?.let { startRest(e, it, restPause = step.segment == "restPause") }
                 }
                 host.log("Strength session: double-tap completed the next set")
             }
@@ -1121,11 +1132,14 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
     val setIds = d?.exercises?.flatMap { e -> e.sets.map { it.id } }
     var previous by remember { mutableStateOf<Map<String, CoreTraining.PreviousSet>>(emptyMap()) }
     LaunchedEffect(setIds) {
-        if (setIds != null) previous = withContext(Dispatchers.IO) { CoreTraining.previousSets(dismissedTrainingWorkouts(context)) }
+        if (setIds != null) previous = withContext(Dispatchers.IO) {
+            CoreTraining.previousSets(dismissedTrainingWorkouts(context), effortScale)
+        }
     }
     var restRequest by remember { mutableStateOf<CoreTraining.DraftExercise?>(null) }
     var noteRequest by remember { mutableStateOf<CoreTraining.DraftExercise?>(null) }
     var confirmingDiscard by remember { mutableStateOf(false) }
+    var confirmingPartial by remember { mutableStateOf(false) }
     /**
      * What the draft held when a finish was attempted, which is all this screen can attribute about one.
      * It names the sets rather than the outcome, so a log line carrying it says why a refusal was right
@@ -1151,11 +1165,15 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
      */
     suspend fun finishWorkout(rpe: Double?) {
         val shape = draftShape()
-        val outcome = core(context) { CoreTraining.finish(rpe) } ?: CoreTraining.Finish.NO_CORE
+        val finished = core(context) { CoreTraining.finishSession(rpe) }
+        val outcome = finished?.outcome ?: CoreTraining.Finish.NO_CORE
         val ble = (context.applicationContext as NoopApplication).ble
         if (outcome == CoreTraining.Finish.SAVED) {
             ble.externalLog("Training: workout saved — $shape")
-            onClose()
+            // Every reader of the store reads again, the goal cards included: without it the tab kept "no workouts
+            // this week" and the goal at 0/4 after a saved session (emulator walk-through 2026-11-27).
+            com.noop.core.CoreShadow.noteDataChanged()
+            finished?.sessionId?.let(onSaved) ?: onClose()
             return
         }
         finishing = false
@@ -1179,7 +1197,9 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
      */
     fun requestFinish() {
         if (draft?.exercises?.any { e -> e.sets.any { it.done } } == true) {
-            finishing = true
+            // As iOS: open sets are said before the rating, since only ticked ones are saved.
+            if (draft?.exercises?.any { e -> e.sets.any { !it.done } } == true) confirmingPartial = true
+            else finishing = true
             return
         }
         finishProblem = CoreTraining.Finish.NO_COMPLETED_WORK
@@ -1345,6 +1365,14 @@ private fun ForgeTrainingSession(exercises: List<CoreTraining.Exercise>, onClose
         NoteDialog(definitions[exercise.exerciseId]?.title.orEmpty(), exercise.note.orEmpty(),
                    onSave = { text -> change { CoreTraining.exerciseNote(exercise.id, text) } },
                    onDismiss = { noteRequest = null })
+    }
+    if (confirmingPartial) {
+        AlertDialog(onDismissRequest = { confirmingPartial = false },
+            title = { Text(stringResource(R.string.forge_lg_incomplete_q)) },
+            text = { Text(stringResource(R.string.forge_lg_incomplete_msg)) },
+            confirmButton = { TextButton(onClick = { confirmingPartial = false; finishing = true }) {
+                Text(stringResource(R.string.forge_lg_save_completed)) } },
+            dismissButton = { TextButton(onClick = { confirmingPartial = false }) { Text(stringResource(R.string.forge_lg_keep)) } })
     }
     if (confirmingDiscard && d != null) {
         AlertDialog(onDismissRequest = { confirmingDiscard = false },

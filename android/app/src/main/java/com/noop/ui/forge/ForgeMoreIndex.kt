@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -272,7 +271,6 @@ fun MoreIndexSections(nav: MoreNavigator, onOpenSettings: () -> Unit,
     LaunchedEffect(ForgeDesign.focusSearch) {
         if (ForgeDesign.focusSearch) { ForgeDesign.focusSearch = false; runCatching { searchFocus.requestFocus() } }
     }
-    Spacer(Modifier.height(ForgeMetrics.space2))
     SearchField(query, Modifier.focusRequester(searchFocus)) { query = it }
     if (query.isNotBlank()) {
         val q = query.trim()
@@ -281,10 +279,9 @@ fun MoreIndexSections(nav: MoreNavigator, onOpenSettings: () -> Unit,
         }
         // Metrics first, then screens, then settings pages, as iOS's one search lists them.
         val metrics = com.noop.ui.exploreMetricHits(q)
-        val pages = HUB_GROUPS.flatMap { it.second }.filter { p ->
-            (listOf(context.getString(p.titleRes), context.getString(p.subtitleRes)) + SETTINGS_SEARCH_WORDS[p].orEmpty())
-                .any { it.contains(q, ignoreCase = true) }
-        }
+        // iOS lists up to six Settings sections, each by its own name with "Settings" under it; here the page it
+        // lives on is the caption, since a tap opens that page.
+        val pages = matchingSettingsEntries(q) { context.getString(it) }.take(6)
         if (hits.isEmpty() && pages.isEmpty() && metrics.isEmpty()) {
             Text(stringResource(R.string.forge_more_no_results), style = Forge.type.subhead,
                  color = Forge.sceneInk.secondary, modifier = Modifier.padding(ForgeMetrics.space2))
@@ -310,11 +307,11 @@ fun MoreIndexSections(nav: MoreNavigator, onOpenSettings: () -> Unit,
         if (pages.isNotEmpty()) {
             SectionHeader(stringResource(R.string.nav_settings))
             ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 0.dp) {
-                pages.forEachIndexed { i, p ->
-                    HubRow(p.icon, p.tint(), stringResource(p.titleRes), stringResource(p.subtitleRes)) {
+                pages.forEachIndexed { i, e ->
+                    HubRow(e.page.icon, e.page.tint(), stringResource(e.titleRes), stringResource(e.page.titleRes)) {
                         dismissKeyboard()
                         SearchRecents.remember(context, q)
-                        onOpenSettingsPage(p)
+                        onOpenSettingsPage(e.page)
                     }
                     if (i < pages.lastIndex) HubDivider()
                 }
@@ -452,7 +449,7 @@ private fun SearchField(query: String, modifier: Modifier = Modifier, onChange: 
 }
 
 @Composable
-internal fun categoryTint(c: MoreCategory): Color = when (c) {
+private fun categoryTint(c: MoreCategory): Color = when (c) {
     MoreCategory.Analysis -> ForgeTokens.Color.systemPurple.resolve()
     MoreCategory.HealthBody -> ForgeTokens.Color.systemRed.resolve()
     MoreCategory.Tools -> ForgeTokens.Color.systemCyan.resolve()
@@ -543,7 +540,7 @@ private fun MoreDestination(dest: MoreDest, viewModel: AppViewModel, onBack: () 
         if (breakdown) ChargeBreakdownHost(viewModel, onDismiss = { breakdown = false })
         return
     }
-    if (dest == MoreDest.Workouts) {
+    if (dest == MoreDest.Workouts && ForgeDesign.preview) {
         ForgeWorkoutsPage(viewModel, onBack)
         return
     }
@@ -574,17 +571,11 @@ private fun MoreDestination(dest: MoreDest, viewModel: AppViewModel, onBack: () 
 
 /** The coach chat with its history and plan book a tap away, as the chat header offers them on iOS. */
 @Composable
-internal fun ForgeCoachDestination(title: String, onBack: () -> Unit, onOpen: (MoreDest) -> Unit, padStatusBars: Boolean = true, isActive: Boolean = true) {
+internal fun ForgeCoachDestination(title: String, onBack: () -> Unit, onOpen: (MoreDest) -> Unit) {
     val vm = viewModel<CoachViewModel>()
     var sub by remember { mutableStateOf<String?>(null) }
     var draftId by remember { mutableStateOf<String?>(null) }
-    androidx.activity.compose.BackHandler {
-        if (sub != null) {
-            sub = if (sub == "identity" || sub == "memory" || sub == "info") "settings" else null
-        } else {
-            onBack()
-        }
-    }
+    androidx.activity.compose.BackHandler(enabled = sub != null) { sub = null }
     when (sub) {
         "history" -> ForgeCoachHistoryPage(onBack = { sub = null }, onPicked = { vm.showCoreConversation(); sub = null })
         "plan" -> ForgeCoachPlanPage(onBack = { sub = null })
@@ -593,22 +584,14 @@ internal fun ForgeCoachDestination(title: String, onBack: () -> Unit, onOpen: (M
         "reviewRoutine" -> RoutineReviewPage(onClose = { sub = null })
         "reviewWorkout" -> WorkoutReviewPage(onClose = { sub = null })
         "reviewGoal" -> draftId?.let { GoalDraftReviewPage(it, onClose = { sub = null }) }
-        "settings" -> Hosted(stringResource(R.string.coach_settings), { sub = null }) {
-            CoachSettingsScreen(vm, onOpenIdentity = { sub = "identity" }, onOpenMemory = { sub = "memory" },
-                                onOpenInfo = { sub = "info" }, onOpenGoals = { sub = "goals" })
-        }
-        "identity" -> Hosted(stringResource(R.string.coach_identity), { sub = "settings" }) { CoachIdentityEditor(vm) }
-        "memory" -> Hosted(stringResource(R.string.coach_memory), { sub = "settings" }) { com.noop.ui.CoachMemoryPage() }
-        "info" -> Hosted(vm.info.collectAsStateWithLifecycle().value?.infoTitle.orEmpty(), { sub = "settings" }) {
-            com.noop.ui.CoachInfoPage(vm)
-        }
+        "settings" -> CoachSettingsPages(stringResource(R.string.coach_settings), { sub = null }, headPage = null)
         // As the iOS chat: only a way back up here; the plan book sits in the chat's own header row and the
         // history in its overflow menu.
-        else -> Hosted("", null, padStatusBars = padStatusBars) {
+        else -> Hosted("", onBack) {
             CoachScreen(vm, onGoalOnboarding = { sub = "onboarding" },
                         onReviewDraft = { kind, id -> if (kind == "goal") { draftId = id; sub = "reviewGoal" } else sub = "review" + kind.replaceFirstChar { it.uppercase() } }, onOpenSettings = { sub = "settings" }, onOpenPlan = { sub = "plan" },
                         onOpenHistory = { sub = "history" }, onOpenBreathe = { onOpen(MoreDest.Breathe) },
-                        onOpenLive = { onOpen(MoreDest.Live) }, onOpenGoals = { sub = "goals" }, isActive = isActive)
+                        onOpenLive = { onOpen(MoreDest.Live) }, onOpenGoals = { sub = "goals" })
         }
     }
 }

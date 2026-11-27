@@ -187,6 +187,8 @@ class MainActivity : ComponentActivity() {
         // launch-critical setup so a 100MB+ whole-DB zip can never block app startup. Cheap (two prefs
         // reads) when the feature is off, which is the default.
         runCatching { BackupSync.reschedule(applicationContext) }
+        // The automatic Hevy import: re-arm the worker on the chosen interval (cancelled when off or no key).
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { HevyAutoImportScheduler.reschedule(applicationContext) } }
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching { BackupSync.catchUpIfDue(applicationContext) }
         }
@@ -955,6 +957,16 @@ object NoopPrefs {
 
     fun setHcHrFrontier(context: Context, tsSec: Long) {
         of(context).edit().putLong(KEY_HC_HR_FRONTIER, tsSec).apply()
+    }
+
+    /** When the Health Connect writeback last wrote every record of its window (`HealthExportLedger`). Kept out
+     *  of backups on purpose: a restored phone has an empty Health Connect and must write everything once. */
+    const val KEY_HC_FULL_WRITE_AT = "noop.hcFullWriteAtMs"
+
+    fun hcFullWriteAtMs(context: Context): Long = of(context).getLong(KEY_HC_FULL_WRITE_AT, 0L)
+
+    fun setHcFullWriteAtMs(context: Context, atMs: Long) {
+        of(context).edit().putLong(KEY_HC_FULL_WRITE_AT, atMs).apply()
     }
 
     /** Smart alarm: arm the strap's firmware alarm to buzz at a wake time. Default off; default time 07:00. */

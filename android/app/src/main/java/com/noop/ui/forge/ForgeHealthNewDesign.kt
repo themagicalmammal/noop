@@ -13,35 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.Thermostat
-import androidx.compose.material.icons.rounded.DirectionsRun
-import androidx.compose.material.icons.rounded.MonitorWeight
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Timeline
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.Spa
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.ShowChart
-import androidx.compose.material.icons.rounded.FitnessCenter
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.AccessibilityNew
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Mood
-import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.ShowChart
@@ -56,38 +29,28 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Accessibility
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -100,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import com.noop.R
 import kotlin.math.roundToInt
 import com.noop.core.CoreRead
-import com.noop.core.CoreCache
 import com.noop.data.DailyMetric
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -118,10 +80,10 @@ import java.util.Locale
 internal enum class FocusArea(val titleRes: Int, val subRes: Int, val icon: ImageVector, val dests: List<MoreDest>) {
     Fitness(R.string.forge_hf_fitness, R.string.forge_hf_fitness_sub, Icons.Rounded.DirectionsRun,
             listOf(MoreDest.Cardio, MoreDest.Strength, MoreDest.TrainingLoad, MoreDest.Workouts)),
-    Sleep(R.string.forge_hf_sleep, R.string.forge_hf_sleep_sub, Icons.Rounded.WbTwilight, emptyList()),
+    Sleep(R.string.forge_hf_sleep, R.string.forge_hf_sleep_sub, Icons.Rounded.Bedtime, emptyList()),
     Vitals(R.string.forge_hf_vitals, R.string.forge_hf_vitals_sub, Icons.Rounded.Favorite,
            listOf(MoreDest.Health, MoreDest.Ecg, MoreDest.BeatRhythm, MoreDest.Live)),
-    Body(R.string.forge_hf_body, R.string.forge_hf_body_sub, Icons.Rounded.Person,
+    Body(R.string.forge_hf_body, R.string.forge_hf_body_sub, Icons.Rounded.Accessibility,
          listOf(MoreDest.Body, MoreDest.Food, MoreDest.Energy, MoreDest.Biomarkers)),
     Mind(R.string.forge_hf_mind, R.string.forge_hf_mind_sub, Icons.Rounded.Psychology,
          listOf(MoreDest.Stress, MoreDest.Breathe, MoreDest.Insights, MoreDest.Journal)),
@@ -133,38 +95,10 @@ internal enum class FocusArea(val titleRes: Int, val subRes: Int, val icon: Imag
     fun tint(): Color = when (this) {
         Fitness -> Forge.colors.effort
         Sleep -> Forge.colors.rest
-        Vitals -> Forge.colors.charge
-        Body -> ForgeTokens.Color.systemPurple.resolve()
+        Vitals -> Forge.colors.heart
+        Body -> Forge.colors.charge
         Mind -> ForgeTokens.Color.systemTeal.resolve()
         More -> Forge.colors.accent
-    }
-}
-
-
-/** A rounded-square gradient icon for focus areas, sized down from the old circle. */
-@Composable
-internal fun FocusGradientIcon(area: FocusArea, size: Dp) {
-    val (top, bottom) = when (area) {
-        FocusArea.Fitness -> Color(0xFFF7A86B) to Color(0xFFE8702A)
-        FocusArea.Sleep -> Color(0xFF1C2150) to Color(0xFF0B0D26)
-        FocusArea.Vitals -> Color(0xFFE85D75) to Color(0xFFC93A5A)
-        FocusArea.Body -> Color(0xFF9B5FBF) to Color(0xFF6B3FA0)
-        FocusArea.Mind -> Color(0xFF5BA3E5) to Color(0xFF2E86C9)
-        FocusArea.More -> Color(0xFF4ECDC4) to Color(0xFF2B9E9E)
-    }
-    val glyphTint = if (area == FocusArea.Sleep) Color(0xFFC9C8FF) else Color.White
-    Box(
-        modifier = Modifier
-            .size(size)
-            .background(Brush.verticalGradient(listOf(top, bottom)), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = area.icon,
-            contentDescription = null,
-            tint = glyphTint,
-            modifier = Modifier.size((size.value * 0.55f).dp),
-        )
     }
 }
 
@@ -177,15 +111,16 @@ internal fun HealthFocusGrid(onOpen: (FocusArea) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
                 pair.forEach { area ->
                     val tint = area.tint()
-                    ForgeCard(Modifier.weight(1f).heightIn(min = 100.dp).clickable(role = Role.Button) { onOpen(area) }, contentPadding = 12.dp) {
-                        Column(Modifier.fillMaxWidth()) {
-                            FocusGradientIcon(area, 36.dp)
-                            Spacer(Modifier.height(8.dp))
-                            Text(stringResource(area.titleRes), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                                 color = colors.text, maxLines = 2)
-                            Spacer(Modifier.height(4.dp))
-                            Text(stringResource(area.subRes), style = Forge.type.caption, color = colors.textSecondary, maxLines = 2)
+                    ForgeCard(Modifier.weight(1f).heightIn(min = 112.dp).clickable(role = Role.Button) { onOpen(area) }) {
+                        // The symbol on its colour, as iOS's focus tiles and Apple Health's categories (owner, 2026-11-25).
+                        Box(Modifier.size(40.dp).background(tint, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(area.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                         }
+                        Spacer(Modifier.height(ForgeMetrics.space3))
+                        Text(stringResource(area.titleRes), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                             color = colors.text, maxLines = 2)
+                        Text(stringResource(area.subRes), style = Forge.type.caption, color = colors.textSecondary, maxLines = 2)
                     }
                 }
             }
@@ -195,35 +130,6 @@ internal fun HealthFocusGrid(onOpen: (FocusArea) -> Unit) {
 
 /** One measure on a focus page: its series key and preferred source, as iOS's `ForgeFocusArea.metrics`. */
 internal data class FocusMeasure(val key: String, val source: String, val titleRes: Int, val unit: String, val decimals: Int)
-
-/** The icon for a focus-page measure, as iOS's `ForgeVitalTile.symbol`: each measure carries its own, so the
- * tiles read as different things rather than one area's symbol stamped on every tile. */
-internal fun measureIcon(key: String): androidx.compose.ui.graphics.vector.ImageVector = when (key) {
-    "hrv" -> Icons.Rounded.MonitorHeart
-    "rhr", "avg_hr" -> Icons.Rounded.Favorite
-    "spo2", "spo2raw" -> Icons.Rounded.WaterDrop
-    "resp_rate" -> Icons.Rounded.Air
-    "skin_temp" -> Icons.Rounded.Thermostat
-    "vo2max_est" -> Icons.Rounded.DirectionsRun
-    "weight" -> Icons.Rounded.MonitorWeight
-    "stress" -> Icons.Rounded.Psychology
-    "steps" -> Icons.Rounded.DirectionsWalk
-    "sleep_performance", "sleep_total_min" -> Icons.Rounded.Bedtime
-    "sleep_consistency" -> Icons.Rounded.Timeline
-    "sleep_debt_min" -> Icons.Rounded.Alarm
-    "restorative_min" -> Icons.Rounded.Spa
-    "sleep_efficiency" -> Icons.Rounded.Shield
-    "hr_zones13_min" -> Icons.Rounded.ShowChart
-    "strength_min" -> Icons.Rounded.FitnessCenter
-    "strain" -> Icons.Rounded.Bolt
-    "body_fat" -> Icons.Rounded.MonitorWeight
-    "lean_mass" -> Icons.Rounded.AccessibilityNew
-    "calories_in" -> Icons.Rounded.LocalFireDepartment
-    "active_kcal" -> Icons.Rounded.LocalFireDepartment
-    "mood" -> Icons.Rounded.Mood
-    "fitness_age" -> Icons.Rounded.HourglassBottom
-    else -> Icons.Rounded.MonitorHeart
-}
 
 /** One entry under a focus page's tiles: a page or a tab, as iOS's `FocusLink`. */
 private data class FocusLink(val titleRes: Int, val subRes: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -273,37 +179,35 @@ private fun focusLinks(area: FocusArea, context: android.content.Context): List<
     val red = ForgeTokens.Color.systemRed.resolve(); val pink = ForgeTokens.Color.systemPink.resolve()
     val teal = ForgeTokens.Color.systemTeal.resolve(); val orange = ForgeTokens.Color.systemOrange.resolve()
     val blue = ForgeTokens.Color.systemBlue.resolve(); val yellow = ForgeTokens.Color.systemYellow.resolve()
-    val indigo = ForgeTokens.Color.systemIndigo.resolve(); val purple = ForgeTokens.Color.systemPurple.resolve()
-    val brown = ForgeTokens.Color.systemBrown.resolve()
     val I = androidx.compose.material.icons.Icons.Rounded
     return when (area) {
         FocusArea.Fitness -> listOf(FocusLink(R.string.forge_fl_cardio, R.string.forge_fl_cardio_sub, I.DirectionsRun, c.effort, MoreDest.Cardio),
-            FocusLink(R.string.forge_fl_strength, R.string.forge_fl_strength_sub, Icons.Rounded.FitnessCenter, c.rest, MoreDest.Strength),
-            FocusLink(R.string.forge_fl_load, R.string.forge_fl_load_sub, Icons.Rounded.BarChart, c.effort, MoreDest.TrainingLoad),
-            FocusLink(R.string.forge_fl_workouts, R.string.forge_fl_workouts_sub, Icons.Rounded.CalendarMonth, c.effort, MoreDest.Workouts))
+            FocusLink(R.string.forge_fl_strength, R.string.forge_fl_strength_sub, androidx.compose.material.icons.Icons.Rounded.FitnessCenter, c.rest, MoreDest.Strength),
+            FocusLink(R.string.forge_fl_load, R.string.forge_fl_load_sub, androidx.compose.material.icons.Icons.Rounded.BarChart, c.effort, MoreDest.TrainingLoad),
+            FocusLink(R.string.forge_fl_workouts, R.string.forge_fl_workouts_sub, androidx.compose.material.icons.Icons.Rounded.CalendarMonth, c.effort, MoreDest.Workouts))
         FocusArea.Sleep -> listOf(FocusLink(R.string.forge_fl_sleep, R.string.forge_fl_sleep_sub, I.Bedtime, c.rest, action = "sleep"),
-            FocusLink(R.string.forge_fl_alarm, R.string.forge_fl_alarm_sub, Icons.Rounded.Alarm, c.rest, MoreDest.Alarms))
-        FocusArea.Vitals -> listOf(FocusLink(R.string.forge_fl_hr, R.string.forge_fl_hr_sub, Icons.Rounded.MonitorHeart, red, MoreDest.Health),
+            FocusLink(R.string.forge_fl_alarm, R.string.forge_fl_alarm_sub, androidx.compose.material.icons.Icons.Rounded.Alarm, c.rest, MoreDest.Alarms))
+        FocusArea.Vitals -> listOf(FocusLink(R.string.forge_fl_hr, R.string.forge_fl_hr_sub, androidx.compose.material.icons.Icons.Rounded.MonitorHeart, red, MoreDest.Health),
             FocusLink(R.string.forge_fl_ecg, R.string.forge_fl_ecg_sub, I.Favorite, pink, MoreDest.Ecg),
-            FocusLink(R.string.forge_fl_rhythm, R.string.forge_fl_rhythm_sub, Icons.Rounded.GraphicEq, pink, MoreDest.BeatRhythm))
-        FocusArea.Body -> listOfNotNull(FocusLink(R.string.forge_fl_weight, R.string.forge_fl_weight_sub, Icons.Rounded.MonitorWeight, indigo, MoreDest.Body),
+            FocusLink(R.string.forge_fl_rhythm, R.string.forge_fl_rhythm_sub, androidx.compose.material.icons.Icons.Rounded.GraphicEq, pink, MoreDest.BeatRhythm))
+        FocusArea.Body -> listOfNotNull(FocusLink(R.string.forge_fl_weight, R.string.forge_fl_weight_sub, androidx.compose.material.icons.Icons.Rounded.MonitorWeight, blue, MoreDest.Body),
             FocusLink(R.string.forge_fl_body, R.string.forge_fl_body_sub, I.Accessibility, teal, MoreDest.Body),
-            FocusLink(R.string.forge_fl_energy, R.string.forge_fl_energy_sub, Icons.Rounded.LocalFireDepartment, orange, MoreDest.Energy),
-            FocusLink(R.string.forge_fl_records, R.string.forge_fl_records_sub, Icons.Rounded.Science, purple, MoreDest.Biomarkers),
-            FocusLink(R.string.forge_fl_cycle, R.string.forge_fl_cycle_sub, Icons.Rounded.WaterDrop, c.cyclePeriod, action = "cycle")
+            FocusLink(R.string.forge_fl_energy, R.string.forge_fl_energy_sub, androidx.compose.material.icons.Icons.Rounded.LocalFireDepartment, orange, MoreDest.Energy),
+            FocusLink(R.string.forge_fl_records, R.string.forge_fl_records_sub, androidx.compose.material.icons.Icons.Rounded.Science, c.accent, MoreDest.Biomarkers),
+            FocusLink(R.string.forge_fl_cycle, R.string.forge_fl_cycle_sub, androidx.compose.material.icons.Icons.Rounded.WaterDrop, pink, action = "cycle")
                 .takeIf { com.noop.ui.NoopPrefs.cycleTracking(context) })
-        FocusArea.Mind -> listOf(FocusLink(R.string.forge_fl_stress, R.string.forge_fl_stress_sub, Icons.Rounded.Bolt, orange, MoreDest.Stress),
-            FocusLink(R.string.forge_fl_breathe, R.string.forge_fl_breathe_sub, Icons.Rounded.Air, teal, MoreDest.Breathe),
-            FocusLink(R.string.forge_fl_works, R.string.forge_fl_works_sub, Icons.Rounded.Lightbulb, yellow, MoreDest.Insights),
-            FocusLink(R.string.forge_fl_journal, R.string.forge_fl_journal_sub, Icons.Rounded.Book, brown, MoreDest.Journal),
-            FocusLink(R.string.forge_fl_momentum, R.string.forge_fl_momentum_sub, Icons.Rounded.Bolt, orange, MoreDest.Momentum))
+        FocusArea.Mind -> listOf(FocusLink(R.string.forge_fl_stress, R.string.forge_fl_stress_sub, androidx.compose.material.icons.Icons.Rounded.Bolt, orange, MoreDest.Stress),
+            FocusLink(R.string.forge_fl_breathe, R.string.forge_fl_breathe_sub, androidx.compose.material.icons.Icons.Rounded.Air, teal, MoreDest.Breathe),
+            FocusLink(R.string.forge_fl_works, R.string.forge_fl_works_sub, androidx.compose.material.icons.Icons.Rounded.Lightbulb, yellow, MoreDest.Insights),
+            FocusLink(R.string.forge_fl_journal, R.string.forge_fl_journal_sub, androidx.compose.material.icons.Icons.Rounded.Book, c.effort, MoreDest.Journal),
+            FocusLink(R.string.forge_fl_momentum, R.string.forge_fl_momentum_sub, androidx.compose.material.icons.Icons.Rounded.Bolt, orange, MoreDest.Momentum))
         FocusArea.More -> listOfNotNull(
-            FocusLink(R.string.forge_fl_ageless_sub, R.string.forge_fl_ageless_sub, Icons.Rounded.HourglassBottom, c.charge, MoreDest.AgeLess)
+            FocusLink(R.string.forge_fl_ageless_sub, R.string.forge_fl_ageless_sub, androidx.compose.material.icons.Icons.Rounded.HourglassBottom, c.charge, MoreDest.AgeLess)
                 .takeIf { MoreDest.AgeLess.shown(context) },
-            FocusLink(R.string.forge_fl_trends, R.string.forge_fl_trends_sub, Icons.Rounded.ShowChart, c.charge, action = "trends"),
+            FocusLink(R.string.forge_fl_trends, R.string.forge_fl_trends_sub, androidx.compose.material.icons.Icons.Rounded.ShowChart, c.charge, action = "trends"),
             FocusLink(R.string.forge_fl_all, R.string.forge_fl_all_sub, I.GridView, blue, MoreDest.Explore),
-            FocusLink(R.string.forge_fl_compare, R.string.forge_fl_compare_sub, Icons.Rounded.CompareArrows, blue, MoreDest.Compare),
-            FocusLink(R.string.forge_fl_rhythm_age, R.string.forge_fl_rhythm_age_sub, Icons.Rounded.WbTwilight, c.charge, MoreDest.RhythmAge)
+            FocusLink(R.string.forge_fl_compare, R.string.forge_fl_compare_sub, androidx.compose.material.icons.Icons.Rounded.CompareArrows, blue, MoreDest.Compare),
+            FocusLink(R.string.forge_fl_rhythm_age, R.string.forge_fl_rhythm_age_sub, androidx.compose.material.icons.Icons.Rounded.WbTwilight, c.charge, MoreDest.RhythmAge)
                 .takeIf { MoreDest.RhythmAge.shown(context) })
     }
 }
@@ -320,9 +224,6 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
     val colors = Forge.colors
     val tint = area.tint()
     val noData = stringResource(R.string.forge_no_data)
-    val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val trackedRev = remember { mutableStateOf(coreRevision) }
-    SideEffect { trackedRev.value = coreRevision }
     val series by produceState(emptyList<Pair<FocusMeasure, List<Double>>>(), area) {
         value = withContext(Dispatchers.IO) {
             val today = LocalDate.now()
@@ -331,7 +232,7 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
             area.measures().mapNotNull { m ->
                 if (m.key in seen) return@mapNotNull null
                 // Steps from the core's one steps reader and the wearer's chosen source (`StepsSource`), as Today reads.
-                val points = if (m.key == "steps") runCatching { CoreCache.series(CoreRead.Metric.Steps, from, to, trackedRev.value).map { it.value } }
+                val points = if (m.key == "steps") runCatching { CoreRead.open(context); CoreRead.series(CoreRead.Metric.Steps, from, to).map { it.value } }
                         .getOrDefault(emptyList())
                     else runCatching { viewModel.repo.resolvedSeries(m.key, m.source, from, to, strapDeviceId = viewModel.activeStrapId).points }
                         .getOrDefault(emptyList()).map { it.value }.filter { it.isFinite() }
@@ -349,18 +250,7 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
         }
     }
     SettingsColumn {
-        Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space2), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.forge_settings_back),
-                         tint = Forge.sceneInk.text)
-                }
-            }
-            Spacer(Modifier.width(ForgeMetrics.space2))
-            Text(stringResource(area.titleRes), style = Forge.type.title1, color = Forge.sceneInk.text,
-                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            FocusGradientIcon(area, 28.dp)
-        }
+        PageTitle(stringResource(area.titleRes), onBack)
         data class FocusTile(val key: String?, val label: String, val value: String, val unit: String, val values: List<Double>)
         val tiles = series.map { (m, v) -> FocusTile(m.key, stringResource(m.titleRes), focusValue(v.last(), m), focusUnit(m), v.takeLast(30)) } +
             (if (energy.isNotEmpty()) listOf(FocusTile("energy", stringResource(R.string.forge_fm_energy),
@@ -371,7 +261,7 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
                     pair.forEach { t ->
                         val key = t.key
                         val values = t.values
-                        MetricTile(measureIcon(t.key ?: "hrv"), tint, t.label, t.value, t.unit.ifEmpty { null }, noData,
+                        MetricTile(area.icon, tint, t.label, t.value, t.unit.ifEmpty { null }, noData,
                                    Modifier.weight(1f).clickable(role = Role.Button) {
                                        // A measure with a page of its own opens it, as iOS opens `MetricDetailView`.
                                        val vital = key?.let(CATALOG_VITAL_PAGES::get)
@@ -398,7 +288,7 @@ internal fun FocusAreaPage(area: FocusArea, viewModel: com.noop.ui.AppViewModel,
                 }
             }
         }
-        Spacer(Modifier.height(ForgeMetrics.space3))
+        Spacer(Modifier.height(ForgeMetrics.space6))
     }
 }
 
@@ -409,13 +299,11 @@ internal fun HealthWeekInRings(days: List<DailyMetric>, onOpen: () -> Unit) {
     val colors = Forge.colors
     val week = days.takeLast(7)
     val coreRevision by com.noop.core.CoreShadow.dataRevision.collectAsState()
-    val trackedRev = remember { mutableStateOf(coreRevision) }
-    SideEffect { trackedRev.value = coreRevision }
-    val rest by produceState(emptyMap<String, Double>(), week.firstOrNull()?.day) {
+    val rest by produceState(emptyMap<String, Double>(), week.firstOrNull()?.day, coreRevision) {
         val from = week.firstOrNull()?.day ?: return@produceState
         value = withContext(Dispatchers.IO) {
             CoreRead.open(context)
-            CoreCache.series(CoreRead.Metric.Rest, from, week.last().day, trackedRev.value).associate { it.day to it.value }
+            CoreRead.series(CoreRead.Metric.Rest, from, week.last().day).associate { it.day to it.value }
         }
     }
     if (week.isEmpty()) return
@@ -446,7 +334,7 @@ private fun MiniRings(charge: Double?, effort: Double?, rest: Double?) {
         listOf(charge to colors.charge, effort to colors.effort, rest to colors.rest).forEachIndexed { i, (v, c) ->
             val inset = w / 2 + i * (w + 1.dp.toPx())
             val arc = Size(size.width - inset * 2, size.height - inset * 2)
-            drawArc(c.copy(alpha = 0.2f), 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(w))
+            drawArc(c.copy(alpha = 0.18f), 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(w))
             val f = ((v ?: 0.0) / 100).coerceIn(0.0, 1.0).toFloat()
             if (f > 0f) drawArc(c, -90f, 360f * f, false, Offset(inset, inset), arc, style = Stroke(w, cap = StrokeCap.Round))
         }

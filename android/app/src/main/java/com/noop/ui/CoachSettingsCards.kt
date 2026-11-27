@@ -1,9 +1,5 @@
 package com.noop.ui
 
-import com.noop.ui.forge.Forge
-import com.noop.ui.forge.ForgeMetrics
-import com.noop.ui.forge.ForgeCard
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,13 +33,16 @@ import com.noop.R
 import com.noop.core.CoreCoach
 import org.json.JSONObject
 
+/** Which half of [CoachSharedSettingsCards] to draw: the coaching cards, the privacy cards, or both. */
+internal enum class CoachSharedPart { All, Coaching, Privacy }
+
 /**
  * The coaching and data-access cards of the iOS coach settings (`CoachSettingsView`'s Coaching and Privacy & data
  * pages): coaching style, reply length, proactive messages, emoji, summarising past chats, the privacy level and
  * each data-access purpose. Every value lives in the shared coach; every label comes from the iOS catalogue.
  */
 @Composable
-internal fun CoachSharedSettingsCards(vm: CoachViewModel) {
+internal fun CoachSharedSettingsCards(vm: CoachViewModel, part: CoachSharedPart = CoachSharedPart.All) {
     val settings by vm.coachSettings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadCoachSettings() }
     val s = settings ?: return
@@ -50,23 +50,25 @@ internal fun CoachSharedSettingsCards(vm: CoachViewModel) {
     val l = s.labels
 
     // Quick presets (`presetBar`): one tap sets style, voice, emoji, proactive messages and reply length.
-    if (s.presets.isNotEmpty()) ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+    val coaching = part != CoachSharedPart.Privacy
+    val privacy = part != CoachSharedPart.Coaching
+    if (coaching && s.presets.isNotEmpty()) NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(l["presets"].orEmpty(), style = Forge.type.subhead, color = Forge.colors.text)
-            Text(l["presetsDetail"].orEmpty(), style = Forge.type.footnote, color = Forge.colors.textSecondary)
+            Text(l["presets"].orEmpty(), style = NoopType.subhead, color = Palette.textPrimary)
+            Text(l["presetsDetail"].orEmpty(), style = NoopType.footnote, color = Palette.textSecondary)
             s.presets.forEach { p ->
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { set("preset", p.id) }
                         .padding(vertical = 4.dp)) {
-                    Text(p.label, style = Forge.type.subhead, color = Forge.colors.text)
-                    Text(p.detail, style = Forge.type.footnote, color = Forge.colors.textSecondary)
+                    Text(p.label, style = NoopType.subhead, color = Palette.textPrimary)
+                    Text(p.detail, style = NoopType.footnote, color = Palette.textSecondary)
                 }
             }
         }
     }
-    ChoiceCard(uiString(R.string.coach_settings_style), s.personas, s.persona) { set("persona", it) }
-    ChoiceCard(uiString(R.string.coach_settings_length), s.verbosities, s.verbosity) { set("verbosity", it) }
-    ChoiceCard(uiString(R.string.coach_settings_proactive), s.proactives, s.proactive) { set("proactive", it) }
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+    if (coaching) ChoiceCard(uiString(R.string.coach_settings_style), s.personas, s.persona) { set("persona", it) }
+    if (coaching) ChoiceCard(uiString(R.string.coach_settings_length), s.verbosities, s.verbosity) { set("verbosity", it) }
+    if (coaching) ChoiceCard(uiString(R.string.coach_settings_proactive), s.proactives, s.proactive) { set("proactive", it) }
+    if (coaching) NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ToggleRow(uiString(R.string.coach_settings_emoji), null, s.emoji) { set("emoji", it) }
             ToggleRow(uiString(R.string.coach_settings_summarise), s.autoSummarizeDetail, s.autoSummarize) {
@@ -74,7 +76,7 @@ internal fun CoachSharedSettingsCards(vm: CoachViewModel) {
             }
         }
     }
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+    if (privacy) NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Overline(uiString(R.string.coach_settings_privacy_level))
             Segmented(s.accessModes, s.accessMode) { set("accessMode", it) }
@@ -94,7 +96,7 @@ internal fun CoachTodayCard(vm: CoachViewModel) {
     if (!BottomBarStyleStore.coachEnabled) return
     var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(CoachTodayPrefs.shown(context)) }
     var avatar by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(CoachTodayPrefs.avatar(context)) }
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ToggleRow(s.labels["today"].orEmpty(), s.labels["todayDetail"], shown) { shown = it; CoachTodayPrefs.setShown(context, it) }
             if (shown) ToggleRow(s.labels["todayAvatar"].orEmpty(), s.labels["todayAvatarDetail"], avatar) {
@@ -115,11 +117,11 @@ private fun CoachEntryCard(labels: Map<String, String>) {
     CoachTodayPrefs.version // read, so a change made here draws the card again
     val floating = CoachTodayPrefs.floating(context)
     val corner = CoachTodayPrefs.corner(context)
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(labels["entry"].orEmpty(), style = Forge.type.subhead, color = Forge.colors.text)
-                Text(labels["entryDetail"].orEmpty(), style = Forge.type.footnote, color = Forge.colors.textSecondary)
+                Text(labels["entry"].orEmpty(), style = NoopType.subhead, color = Palette.textPrimary)
+                Text(labels["entryDetail"].orEmpty(), style = NoopType.footnote, color = Palette.textSecondary)
             }
             ToggleRow(labels["banner"].orEmpty(), labels["bannerDetail"], CoachTodayPrefs.banner(context)) {
                 CoachTodayPrefs.setBanner(context, it)
@@ -134,19 +136,19 @@ private fun CoachEntryCard(labels: Map<String, String>) {
                         val on = c == corner
                         Box(
                             Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                                .background(if (on) Forge.colors.accent else Forge.colors.inset)
+                                .background(if (on) Palette.accent else Palette.surfaceInset)
                                 .clickable { CoachTodayPrefs.setCorner(context, c) }
                                 .padding(vertical = 9.dp)
                                 .semantics { this.selected = on },
                             contentAlignment = Alignment.Center,
                         ) {
                             androidx.compose.material3.Icon(cornerIcon(c), contentDescription = labels["corner.$c"],
-                                tint = if (on) Color.White else Forge.colors.textSecondary)
+                                tint = if (on) Color.White else Palette.textSecondary)
                         }
                     }
                 }
                 val cornerKey = if (corner == "custom") "dragged" else "pinned.$corner"
-                Text(labels[cornerKey].orEmpty(), style = Forge.type.footnote, color = Forge.colors.textSecondary)
+                Text(labels[cornerKey].orEmpty(), style = NoopType.footnote, color = Palette.textSecondary)
                 ToggleRow(labels["lock"].orEmpty(), labels["lockDetail"], CoachTodayPrefs.locked(context)) {
                     CoachTodayPrefs.setLocked(context, it)
                 }
@@ -170,7 +172,7 @@ internal fun CoachFeatureCard(vm: CoachViewModel) {
     val s = settings ?: return
     val context = androidx.compose.ui.platform.LocalContext.current
     val on = BottomBarStyleStore.coachEnabled
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
         ToggleRow(s.labels["feature"].orEmpty(), s.labels[if (on) "featureOn" else "featureOff"], on) {
             vm.setCoachFeature(context, it)
         }
@@ -186,11 +188,11 @@ internal fun CoachBackgroundModelsCard(vm: CoachViewModel) {
     val settings by vm.coachSettings.collectAsStateWithLifecycle()
     val s = settings ?: return
     val l = s.labels
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(l["models"].orEmpty(), style = Forge.type.subhead, color = Forge.colors.text)
-                Text(l["modelsDetail"].orEmpty(), style = Forge.type.footnote, color = Forge.colors.textSecondary)
+                Text(l["models"].orEmpty(), style = NoopType.subhead, color = Palette.textPrimary)
+                Text(l["modelsDetail"].orEmpty(), style = NoopType.footnote, color = Palette.textSecondary)
             }
             RoleModelField(l["summary"], l["summaryDetail"], s.memoryModel, null) {
                 vm.updateCoachSettings(JSONObject().put("memoryModel", it))
@@ -209,11 +211,11 @@ internal fun CoachBackgroundModelsCard(vm: CoachViewModel) {
 private fun RoleModelField(title: String?, caption: String?, value: String, emptyLabel: String?, onSave: (String) -> Unit) {
     var draft by androidx.compose.runtime.saveable.rememberSaveable(value) { androidx.compose.runtime.mutableStateOf(value) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title.orEmpty(), style = Forge.type.subhead, color = Forge.colors.text)
-        Text(caption.orEmpty(), style = Forge.type.footnote, color = Forge.colors.textSecondary)
+        Text(title.orEmpty(), style = NoopType.subhead, color = Palette.textPrimary)
+        Text(caption.orEmpty(), style = NoopType.footnote, color = Palette.textSecondary)
         androidx.compose.material3.OutlinedTextField(
             value = draft, onValueChange = { draft = it }, singleLine = true, colors = noopFieldColors(),
-            placeholder = emptyLabel?.let { { Text(it, color = Forge.colors.textTertiary) } },
+            placeholder = emptyLabel?.let { { Text(it, color = Palette.textTertiary) } },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (draft != value) onSave(draft.trim()) }),
             modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && draft != value) onSave(draft.trim()) },
@@ -227,17 +229,17 @@ internal fun CoachUsageCard(vm: CoachViewModel) {
     val settings by vm.coachSettings.collectAsStateWithLifecycle()
     val s = settings ?: return
     if (s.usage.isEmpty()) return
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(s.labels["usage"].orEmpty(), style = Forge.type.subhead, color = Forge.colors.text)
+            Text(s.labels["usage"].orEmpty(), style = NoopType.subhead, color = Palette.textPrimary)
             s.usage.forEach { u ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(u.title, style = Forge.type.caption, color = Forge.colors.textTertiary)
-                    Text(u.line, style = Forge.type.footnote, color = Forge.colors.textSecondary)
-                    u.detail?.let { Text(it, style = Forge.type.footnote, color = Forge.colors.textTertiary) }
+                    Text(u.title, style = NoopType.caption, color = Palette.textTertiary)
+                    Text(u.line, style = NoopType.footnote, color = Palette.textSecondary)
+                    u.detail?.let { Text(it, style = NoopType.footnote, color = Palette.textTertiary) }
                 }
             }
-            Text(s.labels["usageNote"].orEmpty(), style = Forge.type.caption, color = Forge.colors.textSecondary)
+            Text(s.labels["usageNote"].orEmpty(), style = NoopType.caption, color = Palette.textSecondary)
         }
     }
 }
@@ -245,12 +247,12 @@ internal fun CoachUsageCard(vm: CoachViewModel) {
 /** A segmented choice with the selected option's one-line explanation under it. */
 @Composable
 private fun ChoiceCard(title: String, choices: List<CoreCoach.Choice>, selected: String, onPick: (String) -> Unit) {
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 14.dp) {
+    NoopCard(padding = 14.dp, tint = Palette.chargeColor) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Overline(title)
             Segmented(choices, selected, onPick)
             choices.firstOrNull { it.id == selected }?.detail?.takeIf { it.isNotEmpty() }?.let {
-                Text(it, style = Forge.type.footnote, color = Forge.colors.textSecondary)
+                Text(it, style = NoopType.footnote, color = Palette.textSecondary)
             }
         }
     }
@@ -258,19 +260,19 @@ private fun ChoiceCard(title: String, choices: List<CoreCoach.Choice>, selected:
 
 @Composable
 private fun Segmented(choices: List<CoreCoach.Choice>, selected: String, onPick: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Forge.colors.inset).padding(3.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surfaceInset).padding(3.dp)) {
         choices.forEach { c ->
             val on = c.id == selected
             Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                    .background(if (on) Forge.colors.surface else Color.Transparent)
+                    .background(if (on) Palette.surfaceRaised else Color.Transparent)
                     .clickable { onPick(c.id) }
                     .padding(vertical = 8.dp, horizontal = 4.dp)
                     .semantics { this.selected = on },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(c.label, style = Forge.type.subhead, textAlign = TextAlign.Center, maxLines = 2,
-                     color = if (on) Forge.colors.text else Forge.colors.textSecondary)
+                Text(c.label, style = NoopType.subhead, textAlign = TextAlign.Center, maxLines = 2,
+                     color = if (on) Palette.textPrimary else Palette.textSecondary)
             }
         }
     }
@@ -280,9 +282,9 @@ private fun Segmented(choices: List<CoreCoach.Choice>, selected: String, onPick:
 private fun ToggleRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = Forge.type.subhead, color = Forge.colors.text)
-            if (!detail.isNullOrEmpty()) Text(detail, style = Forge.type.footnote, color = Forge.colors.textSecondary)
+            Text(title, style = NoopType.subhead, color = Palette.textPrimary)
+            if (!detail.isNullOrEmpty()) Text(detail, style = NoopType.footnote, color = Palette.textSecondary)
         }
-        ToggleCheckbox(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

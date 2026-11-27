@@ -156,6 +156,9 @@ public enum CoreCall {
         // The Roadmap page needs no store and no session: it reads two files from the repository.
         if op.hasPrefix("project."), let answer = await CoreProject.run(op, args) { return answer }
         if op.hasPrefix("donation."), let answer = await CoreDonation.run(op, args) { return answer }
+        if op.hasPrefix("analysis."), let answer = await CoreAnalysisMaintenance.run(op, args) { return answer }
+        if op.hasPrefix("storage."), let answer = await CoreStorage.run(op, args) { return answer }
+        if op.hasPrefix("about."), let answer = CoreAcknowledgements.run(op, args) { return answer }
         func string(_ k: String) -> String { args[k] as? String ?? "" }
         func int(_ k: String, _ fallback: Int) -> Int { (args[k] as? NSNumber)?.intValue ?? fallback }
         func ok(_ done: Bool) -> String { done ? #"{"ok":true}"# : #"{"ok":false}"# }
@@ -345,6 +348,16 @@ public enum CoreCall {
             do { try await CoreHevyClient(key: string("key")).verify(); return ok(true) }
             catch let error as HevyImportError { return CoreRead.json(["error": error.rawValue]) }
             catch { return #"{"error":"network"}"# }
+        case "hevy.autoImport":
+            // Whether the automatic import is due (`HevyAutoImport`): Kotlin's worker wakes on the chosen period and
+            // asks, so a pull by hand a moment earlier is not repeated. Pure policy, answered without the store.
+            struct AutoImport: Encodable { let interval: String; let seconds: Int?; let due: Bool; let nextDue: Int? }
+            let interval = HevyAutoImport.interval(args["interval"] as? String)
+            let now = int("now", Int(Date().timeIntervalSince1970))
+            let last = ((args["lastRun"] as? NSNumber)?.intValue).flatMap { $0 > 0 ? $0 : nil }
+            return CoreRead.json(AutoImport(interval: interval.rawValue, seconds: interval.seconds,
+                                            due: HevyAutoImport.isDue(lastRun: last, now: now, interval: interval),
+                                            nextDue: HevyAutoImport.nextDue(lastRun: last, now: now, interval: interval)))
         case "hevy.syncStatus": return CoreRead.json(await CoreHevy.shared.read())
         case "hevy.cancelSync": return CoreRead.json(await CoreHevy.shared.cancel(id: string("id")))
         case "hevy.stopSync":
@@ -356,6 +369,10 @@ public enum CoreCall {
         // The pull gesture's rules: pure policy, answered before the store is needed, because a wearer
         // can pull on a phone whose store has not opened yet.
         if let answer = CoreSourceRefresh.run(op, args) { return answer }
+        // The Profile page's facts (maximum heart rate, the VO₂max hint, the zone editor) need no open session.
+        if op.hasPrefix("profile."), let answer = await CoreProfile.run(op, args) { return answer }
+        // The alert settings' decisions (Training Load alert, heart-rate ceiling) are pure too.
+        if op.hasPrefix("alerts."), let answer = CoreAlerts.run(op, args) { return answer }
         guard let (store, _) = ShadowSession.storeAndPath, let reader = ShadowSession.reader else {
             return #"{"error":"noStore"}"#
         }
@@ -496,9 +513,14 @@ public enum CoreCall {
             return CoreRead.json(await CoreGoals.changeMotivation(store: store, seen: args["seen"] as? [String] ?? [],
                                                                   enabled: args["enabled"] as? Bool))
         case "goals.notices":
-            let host = CoreGoalNotices.Host(kinds: args["kinds"] as? [String] ?? [], quiet: args["quiet"] as? Bool ?? false,
+            var host = CoreGoalNotices.Host(kinds: args["kinds"] as? [String] ?? [], quiet: args["quiet"] as? Bool ?? false,
                 eveningMinute: int("eveningMinute", 19 * 60), workoutInProgress: args["workoutInProgress"] as? Bool ?? false,
                 appIsActive: args["appIsActive"] as? Bool ?? false, state: args["noticeState"] as? String)
+            host.periodKinds = args["periodKinds"] as? [String] ?? []
+            host.firstWeekday = int("firstWeekday", 2)
+            host.quietEnabled = args["quietEnabled"] as? Bool ?? false
+            host.quietStartMinutes = int("quietStartMinutes", 22 * 60)
+            host.quietEndMinutes = int("quietEndMinutes", 7 * 60)
             do {
                 return CoreRead.json(try await CoreGoalNotices.evaluate(reader: reader, settings: CoreGoalEnergy.settings(args),
                                                                         host: host))
@@ -531,6 +553,9 @@ public enum CoreCall {
             guard let kg = (args["kg"] as? NSNumber)?.doubleValue else { return #"{"error":"invalid"}"# }
             let epoch = (args["takenAt"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970
             return ok(await CoreBody.logWeight(store: store, kg: kg, at: Date(timeIntervalSince1970: epoch), note: args["note"] as? String))
+        case "health.planExports": return await CoreHealthExport.plan(store: store, args: args)
+        case "health.commitExports": return await CoreHealthExport.commit(store: store, args: args)
+        case "health.invalidateExports": return await CoreHealthExport.invalidate(store: store, args: args)
         case "body.deleteWeight":
             return ok(await CoreBody.deleteWeight(store: store, id: string("id")))
         case "energy.plan":
@@ -565,9 +590,12 @@ public enum CoreCall {
             return CoreRead.json(["value": await CoreRead.liveEffort(
                 reader: reader, hrMaxOverride: (args["hrMaxOverride"] as? NSNumber)?.intValue ?? 0,
                 age: (args["age"] as? NSNumber)?.intValue ?? 0,
-                restingHr: (args["restingHr"] as? NSNumber)?.intValue,
                 storedEffort: (args["storedEffort"] as? NSNumber)?.doubleValue,
                 mode: DayCycleMode.persisted(args["dayCycleMode"] as? String))])
+        case "read.effortRestingHR":
+            // The resting heart rate Effort is scored against on a day (`StoreReader.effortRestingHR`), for a
+            // workout Android scores itself (a saved session, a strap-filled row).
+            return CoreRead.json(["value": await reader.effortRestingHR(day: string("day"))])
         case "read.hasAnyDay":
             // The first-run question, as one boolean: "is there any day at all" (`CoreRead.hasAnyDay`).
             return CoreRead.json(["any": await CoreRead.hasAnyDay(reader: reader)])
@@ -939,7 +967,8 @@ public enum CoreCall {
                                                                dismissedWorkoutSpans: dismissed))
         case "training.previousSets":
             return CoreRead.json(await CoreTraining.previousSets(store: store, reader: reader,
-                                                                 dismissedWorkoutSpans: args["dismissedWorkouts"] as? [String] ?? []))
+                                                                 dismissedWorkoutSpans: args["dismissedWorkouts"] as? [String] ?? [],
+                                                                 effortScale: args["effortScale"] as? String ?? "off"))
         case "training.draftFigures":
             return CoreRead.json(await CoreTraining.draftFigures(store: store))
         case "training.strapStep":
@@ -950,8 +979,10 @@ public enum CoreCall {
         case "training.finishDraft":
             let rpe = (args["sessionRPE"] as? NSNumber)?.doubleValue
             let finished = await CoreTraining.finishDraft(store: store, sessionRPE: rpe)
-            struct Wire: Encodable { let saved: Bool; let reason: String }
-            return CoreRead.json(Wire(saved: finished.workout != nil, reason: finished.outcome.rawValue))
+            // The saved session's id in the history's spelling, so the logger can open its page right away.
+            struct Wire: Encodable { let saved: Bool; let reason: String; let sessionId: String? }
+            return CoreRead.json(Wire(saved: finished.workout != nil, reason: finished.outcome.rawValue,
+                                      sessionId: finished.workout.map { NativeTrainingProjection.projectedId($0.id) }))
         default:
             return #"{"error":"unknownOp"}"#
         }

@@ -1,9 +1,6 @@
 package com.noop.ui
 
 import com.noop.R
-import com.noop.ui.forge.Forge
-import com.noop.ui.forge.ForgeCard
-import com.noop.ui.forge.ForgeMetrics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +25,8 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,8 +73,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
-import com.noop.ui.forge.SettingsColumn
-import com.noop.ui.forge.PageTitle
+
+/**
+ * The cards of [TestCentreScreen] one at a time, for the Forge Test Centre page (`ForgeSettingsTestCentre.kt`), which
+ * opens each behind its own row. A null section is the whole classic screen.
+ */
+enum class TestCentreSection { Modes, Protocol, Diagnostics, Export, Experimental }
 
 /**
  * Settings -> Test Centre (spec section 7), the Android twin of TestCentreView. Four sections: domain
@@ -85,7 +88,7 @@ import com.noop.ui.forge.PageTitle
  * scheduled-export / experimental controls on the same bindings the Settings cards use. No em-dash.
  */
 @Composable
-fun TestCentreScreen(vm: AppViewModel, onBack: (() -> Unit)? = null, onOpenGroundTruthCollector: () -> Unit = {}) {
+fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = {}, section: TestCentreSection? = null) {
     val context = LocalContext.current
     val testCentre = remember { TestCentre.from(context) }
     // CAPTURE-D: a UI scope to emit the data-volume line off the toggle-on path (a store read, so it can't
@@ -138,8 +141,9 @@ fun TestCentreScreen(vm: AppViewModel, onBack: (() -> Unit)? = null, onOpenGroun
     // survives a navigation away. The mode flag stays on (the user's test is still active); the monitor
     // resumes next time this screen is shown. This keeps the perpetual-callback contract: a callback
     // exists only while the Test Centre is on screen with the Display mode on.
+    val showModes = section == null || section == TestCentreSection.Modes
     DisposableEffect(Unit) {
-        if (testCentre.active(TestDomain.DISPLAY)) {
+        if (showModes && testCentre.active(TestDomain.DISPLAY)) {
             // CAPTURE-D (#797): wire the data-volume provider so the monitor can emit ONE `dataVolume` line
             // read STRAIGHT from the store (not the reactive caches), against the registry's active strap id.
             DisplayPerformanceMonitor.dataVolumeProvider = { vm.repo.dataVolumeSnapshot(vm.activeStrapId) }
@@ -152,15 +156,17 @@ fun TestCentreScreen(vm: AppViewModel, onBack: (() -> Unit)? = null, onOpenGroun
     // CAPTURE-D: emit the data-volume line once when the Display mode is active on entry. Kept off the
     // (non-suspend) DisposableEffect: the read hits the store, so it runs from a coroutine.
     LaunchedEffect(Unit) {
-        if (testCentre.active(TestDomain.DISPLAY)) DisplayPerformanceMonitor.emitDataVolume()
+        if (showModes && testCentre.active(TestDomain.DISPLAY)) DisplayPerformanceMonitor.emitDataVolume()
     }
 
-    SettingsColumn {
-        PageTitle(uiString(R.string.l10n_test_centre_screen_test_centre_37b36828), onBack)
-        Text("Turn on a test for the thing that's wrong, wear the strap, then tap Report. Everything stays on this phone.",
-             style = Forge.type.subhead, color = Forge.colors.textSecondary)
+    ScreenScaffold(
+        title = uiString(R.string.l10n_test_centre_screen_test_centre_37b36828),
+        subtitle = if (section == null) {
+            "Turn on a test for the thing that's wrong, wear the strap, then tap Share. Everything stays on this phone."
+        } else null,
+    ) {
         // --- Section 1: Domain test modes ---
-        SettingsSectionTC(
+        if (showModes) SettingsSectionTC(
             icon = Icons.Filled.BugReport,
             title = uiString(R.string.l10n_test_centre_screen_test_modes_e21f1d3c),
             blurb = "Each test logs extra detail for one part of the app while you wear the strap, then bundles it for a bug report.",
@@ -231,9 +237,9 @@ fun TestCentreScreen(vm: AppViewModel, onBack: (() -> Unit)? = null, onOpenGroun
         }
 
         // --- Section 2: Diagnostic tools ---
-        DiagnosticToolsCard(vm)
+        if (section == null || section == TestCentreSection.Diagnostics) DiagnosticToolsCard(vm)
 
-        SettingsSectionTC(
+        if (section == null) SettingsSectionTC(
             icon = Icons.AutoMirrored.Filled.DirectionsWalk,
             title = stringResource(R.string.ground_truth_title),
             blurb = stringResource(R.string.ground_truth_test_centre_desc),
@@ -252,7 +258,7 @@ fun TestCentreScreen(vm: AppViewModel, onBack: (() -> Unit)? = null, onOpenGroun
             )
         }
 
-        if (is5MG) {
+        if (is5MG && (section == null || section == TestCentreSection.Protocol)) {
             SettingsSectionTC(
                 icon = Icons.Filled.Science,
                 title = stringResource(R.string.raw_diag_title),
@@ -476,7 +482,7 @@ fun TestCentreScreen(vm: AppViewModel, onBack: (() -> Unit)? = null, onOpenGroun
         }
 
         // --- Section 3: Export and auto-export ---
-        ExportCard(
+        if (section == null || section == TestCentreSection.Export) ExportCard(
             vm = vm,
             onReport = {
                 // Launched (#1002): buildPending is now suspend (storage probe reads the store).
@@ -485,7 +491,7 @@ fun TestCentreScreen(vm: AppViewModel, onBack: (() -> Unit)? = null, onOpenGroun
         )
 
         // --- Section 4: Experimental algorithms ---
-        ExperimentalAlgorithmsCard(vm)
+        if (section == null || section == TestCentreSection.Experimental) ExperimentalAlgorithmsCard(vm)
     }
 
     pendingReport?.let { p ->
@@ -539,7 +545,7 @@ private fun DeveloperToggleRow(
             Text(title, style = NoopType.subhead, color = Palette.textPrimary)
             Text(detail, style = NoopType.caption, color = Palette.textSecondary)
         }
-        ToggleCheckbox(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -679,9 +685,10 @@ private fun TestModeRow(
                     color = Palette.textSecondary,
                 )
             }
-            ToggleCheckbox(
+            Switch(
                 checked = on,
                 onCheckedChange = { on = it; onToggle(it) },
+                colors = settingsSwitchColors(),
             )
         }
         Text(mode.blurb, style = NoopType.footnote, color = Palette.textTertiary)
@@ -948,10 +955,11 @@ private fun DiagnosticToolsCard(vm: AppViewModel) {
                         color = Palette.textTertiary,
                     )
                 }
-                ToggleCheckbox(
+                Switch(
                     checked = debugLogging,
                     onCheckedChange = { debugLogging = it; vm.setDebugLogging(it) },
-                    )
+                    colors = settingsSwitchColors(),
+                )
             }
             // #polar-debug: only shown when a Polar strap is paired (polarIdentity != null). The subtitle is
             // the model auto-detected from the paired record; the toggle also writes it to the strap log on
@@ -1089,14 +1097,15 @@ private fun ExportCard(vm: AppViewModel, onReport: () -> Unit) {
                         style = NoopType.footnote, color = Palette.textTertiary,
                     )
                 }
-                ToggleCheckbox(
+                Switch(
                     checked = enabled,
                     onCheckedChange = {
                         enabled = it
                         settings.enabled = it
                         DebugExportScheduler.reschedule(context)
                     },
-                    )
+                    colors = settingsSwitchColors(),
+                )
             }
             if (enabled) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1305,13 +1314,14 @@ private fun ToggleRowTC(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(title, style = Forge.type.subhead, color = Forge.colors.text, modifier = Modifier.weight(1f))
-            ToggleCheckbox(
+            Text(title, style = NoopType.subhead, color = Palette.textPrimary, modifier = Modifier.weight(1f))
+            Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                colors = settingsSwitchColors(),
             )
         }
-        Text(description, style = Forge.type.footnote, color = Forge.colors.textTertiary)
+        Text(description, style = NoopType.footnote, color = Palette.textTertiary)
     }
 }
 
@@ -1372,25 +1382,32 @@ private fun SettingsSectionTC(
     blurb: String,
     content: @Composable () -> Unit,
 ) {
-    ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 20.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space4)) {
+    NoopCard(padding = 20.dp, tint = Palette.accent) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Overline("Test Centre", color = Forge.colors.textTertiary)
+                Overline("Test Centre")
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     androidx.compose.material3.Icon(
-                        icon, contentDescription = null, tint = Forge.colors.accent,
+                        icon, contentDescription = null, tint = Palette.accent,
                         modifier = Modifier.size(18.dp),
                     )
-                    Text(title, style = Forge.type.title2, color = Forge.colors.text)
+                    Text(title, style = NoopType.title2, color = Palette.textPrimary)
                 }
             }
-            Text(blurb, style = Forge.type.subhead, color = Forge.colors.textSecondary)
+            Text(blurb, style = NoopType.subhead, color = Palette.textSecondary)
             content()
         }
     }
 }
 
-
+@Composable
+private fun settingsSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = Palette.surfaceBase,
+    checkedTrackColor = Palette.accent,
+    uncheckedThumbColor = Palette.textSecondary,
+    uncheckedTrackColor = Palette.surfaceInset,
+    uncheckedBorderColor = Palette.hairline,
+)
