@@ -141,7 +141,9 @@ internal data class TodayWidget(
         Tonight("tonight"), WeekPlan("weekPlan"), Breathe("breathe"), Strap("strap"), NextSession("nextSession"), WhatWorks("whatWorks"),
         Changes("changes"), Water("water"), CoachNote("coachNote"), AgeLess("ageless"), DietGoal("dietGoal"),
         /** The day's eating against its goal, with the macros (owner, 2026-11-18). */
-        Nutrition("nutrition");
+        Nutrition("nutrition"),
+        /** Today's heart rate since midnight, with last night's sleep and the day's workouts (iOS `dayHeart`, #58). */
+        DayHeart("dayHeart");
         companion object { fun of(raw: String?) = entries.firstOrNull { it.raw == raw } }
     }
 
@@ -429,6 +431,7 @@ internal object TodayWidgets {
 @Composable
 internal fun ForgeTodayWidgetArea(model: TodayModel?, viewModel: AppViewModel, width: ForgeWidth, editing: Boolean,
                                   onEditing: (Boolean) -> Unit, onOpenTrainingLoad: () -> Unit, onOpenSleep: () -> Unit = {},
+                                  onOpenWeight: () -> Unit = {},
                                   onOpenAlarms: () -> Unit = {}, onOpenTraining: () -> Unit = {},
                                   onOpenBreathe: () -> Unit = {}, onOpenStrap: () -> Unit = {},
                                   onOpenInsights: () -> Unit = {}, onOpenTrends: () -> Unit = {},
@@ -660,7 +663,7 @@ internal fun ForgeTodayWidgetArea(model: TodayModel?, viewModel: AppViewModel, w
                                                                      dense = columns > 2, Modifier.fillMaxSize(),
                                                                      detailed = w.size == TodayWidget.Size.Medium,
                                                                      wide = w.size == TodayWidget.Size.Wide,
-                                                                     onOpenSleep = onOpenSleep) { open = it }
+                                                                     onOpenSleep = onOpenSleep, onOpenWeight = onOpenWeight) { open = it }
                             TodayWidget.Kind.TrainingLoad -> TodayTrainingLoadForge(onOpenTrainingLoad)
                             TodayWidget.Kind.Goals -> TodayGoals()
                             TodayWidget.Kind.Energy -> TodayEnergy(w.compactSize)
@@ -685,6 +688,7 @@ internal fun ForgeTodayWidgetArea(model: TodayModel?, viewModel: AppViewModel, w
                                 else AgeLessTile(dense = columns > 2, modifier = Modifier.fillMaxSize(), onOpen = onOpenAgeLess, detailed = w.size == TodayWidget.Size.Medium)
                             TodayWidget.Kind.CoachNote -> CoachNoteCard()
                             TodayWidget.Kind.DietGoal -> TodayDietGoalCard(onOpenFood)
+                            TodayWidget.Kind.DayHeart -> DayHeartWideCard(viewModel)
                         }
                     }
                 } }
@@ -780,7 +784,7 @@ private fun skinLead(history: CoreTile.History?): KeyTile? {
 private fun MeasureTile(key: String?, keyTiles: KeyTiles, sleepMinutes: Double?, sleepTrend: List<Double>,
                         factSeries: Map<String, CoreTile.History>, today: String, noData: String,
                         dense: Boolean, modifier: Modifier, detailed: Boolean = false, wide: Boolean = false,
-                        onOpenSleep: () -> Unit = {}, onOpen: (CoreRead.Metric) -> Unit) {
+                        onOpenSleep: () -> Unit = {}, onOpenWeight: () -> Unit = {}, onOpen: (CoreRead.Metric) -> Unit) {
     // The row-wide form, and its two named exceptions (2026-11-18). For sleep and stress thirty days is
     // the weaker answer, so each shows the card this app already draws for it: a choice of card, not a
     // second way of drawing the same thing.
@@ -823,9 +827,20 @@ private fun MeasureTile(key: String?, keyTiles: KeyTiles, sleepMinutes: Double?,
     // The measure's own fact first; the usual-and-range line stays for the measures whose fact is not
     // built yet, so nothing loses what it already said.
     val facts = if (detailed) rememberFactsLine(key, factSeries[key], today, t.unit.orEmpty()) else null
+    // Weight over two columns says what lies ahead, as iOS: the next date with its expected weight, else the trend's
+    // weekly change, both worded by the weight page from its one snapshot.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Read on every draw, as iOS does: a date added on the weight page shows the moment Today is back.
+    val weightLine = if (detailed && metric == KeyMetric.WEIGHT) {
+        com.noop.widget.WeightWidgets.stored(context)?.let { p ->
+            p.events.firstOrNull()?.let { "${it.name}: ${it.expected ?: "—"} ${p.unit}" } ?: p.rateLine
+        }
+    } else null
     ForgeTodayTile(metric.icon, metric.tileTint(), metric.tileLabel(), t.value, t.unit.orEmpty(),
-                   if (detailed) (facts ?: change?.summary?.let { summaryLine(it, t.unit.orEmpty()) }) else null, noData, dense,
-                   modifier.then(t.opens?.let { m -> Modifier.clickable { onOpen(m) } } ?: Modifier),
+                   if (detailed) (weightLine ?: facts ?: change?.summary?.let { summaryLine(it, t.unit.orEmpty()) }) else null, noData, dense,
+                   // Weight opens its own page (trend, forecast, dates, reports), as on iOS.
+                   modifier.then(if (metric == KeyMetric.WEIGHT) Modifier.clickable { onOpenWeight() }
+                                 else t.opens?.let { m -> Modifier.clickable { onOpen(m) } } ?: Modifier),
                    delta = change?.text, deltaTone = change?.tone, trend = spark?.takeLast(30))
 }
 
@@ -1446,6 +1461,7 @@ private fun WidgetGallery(cycleOn: Boolean, onAdd: (TodayWidget) -> Unit, onClos
                 Entry(Icons.Rounded.WaterDrop, stringResource(R.string.forge_g_hydration), stringResource(R.string.forge_g_hydration_sub), w(TodayWidget.Kind.Water)),
                 Entry(Icons.Rounded.Favorite, stringResource(R.string.forge_g_live), stringResource(R.string.forge_g_live_sub), w(TodayWidget.Kind.LiveHeart)),
                 Entry(Icons.Rounded.MonitorHeart, stringResource(R.string.forge_g_live), stringResource(R.string.forge_g_live_wide_sub), w(TodayWidget.Kind.LiveHeart, wide = true)),
+                Entry(Icons.Rounded.Favorite, stringResource(R.string.forge_day_heart_title), stringResource(R.string.forge_g_day_heart_sub), w(TodayWidget.Kind.DayHeart)),
             )
             GalleryHeading(stringResource(R.string.forge_g_cards))
             ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 0.dp) {

@@ -1300,15 +1300,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Throttled + no-op without a placed widget; never let a Glance hiccup kill the collector.
                 runCatching {
                     val live = ble.state.value
-                    // #911: resolve the widget anchor through the SHARED `widgetAnchorRow`, the SAME
-                    // selector the background-service producer (WhoopConnectionService) uses, so the two
-                    // producers can never drift. It anchors on today's logical-day row (rolls at 04:00,
-                    // #304 carve-out) and, when today isn't scored yet, carries over the freshest
-                    // STRICTLY-PRIOR scored day for the recovery-derived fields so the widget doesn't blank
-                    // right after the rollover and never re-surfaces a stale scored row AS today. Only the
-                    // widget reads the anchor here (the notification's honest-null contract lives in the
-                    // service), keeping the two symmetric.
-                    val anchorRow = widgetAnchorRow(days, logicalKey, localKey)
+                    // #911: resolve BOTH widget rows through the SHARED `widgetRows`, the same selector the
+                    // background-service producer (WhoopConnectionService) uses, so the two producers can
+                    // never drift. Charge may carry the freshest STRICTLY-PRIOR scored day while today is
+                    // unscored; Rest (Schlaf) and Effort (Belastung) MUST come from today's own row — they are
+                    // today's accumulation, and last night's numbers there are a false statement.
+                    val rows = widgetRows(days, logicalKey, localKey)
                     // #2040: today's stress curve for the stress widget. Do not even fingerprint the
                     // day's HR when nobody has placed one; scoring is the only expensive widget field.
                     // Null also leaves whatever curve is already stored alone, so a newly placed widget
@@ -1321,11 +1318,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     WidgetSnapshotStore.push(
                         appContext,
                         WidgetSnapshot(
-                            recoveryPct = anchorRow?.recovery?.roundToInt(),
-                            // Rest = the sleep_performance composite from THIS row's banked stage figures
-                            // (pure, honest-null until last night is scored); Effort = the 0–100 strain. (#516)
-                            restPct = anchorRow?.let { RestScorer.restFromDaily(it, restTraits.value)?.roundToInt() },
-                            effortPct = anchorRow?.strain?.roundToInt(),
+                            recoveryPct = rows.recoveryRow?.recovery?.roundToInt(),
+                            // Rest = the sleep_performance composite from TODAY's banked stage figures and
+                            // Effort = TODAY's 0–100 strain, never the carried Charge row's. (#516)
+                            restPct = rows.metricRow?.let { RestScorer.restFromDaily(it, restTraits.value)?.roundToInt() },
+                            effortPct = rows.metricRow?.strain?.roundToInt(),
                             heartRate = live.heartRate,
                             // The ACTIVE device's charge (#2075): a ring reports its own and does not
                             // funnel into live.batteryPct, so publishing that put the strap's number on
@@ -2244,10 +2241,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun editSleepNight(blocks: List<com.noop.core.CoreRead.Night.Block>,
                                newStartTs: Long, newEndTs: Long,
                                method: String, motionAwareWake: Boolean,
-                               relocating: Boolean = false): com.noop.core.CoreSleepEdit.Answer {
+                               relocating: Boolean = false, recipe: String = "standard"): com.noop.core.CoreSleepEdit.Answer {
         val answer = withContext(Dispatchers.IO) {
             com.noop.core.CoreSleepEdit.editTimes(blocks, newStartTs, newEndTs, activeStrapId,
-                                                  method, motionAwareWake, allowRelocation = relocating)
+                                                  method, motionAwareWake, allowRelocation = relocating,
+                                                  recipe = recipe)
         }
         finishSleepChange("Sleep edit", blocks.size, "${clockForLog(newStartTs)} → ${clockForLog(newEndTs)}",
                           answer)
@@ -3598,6 +3596,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun setEffortStrengthBonus(enabled: Boolean) {
         com.noop.core.CoreFeatures.setEffortStrengthBonus(appContext, enabled)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                com.noop.core.CoreShadow.ensureStarted(appContext, deviceId)
+                val experiment = PuffinExperiment.from(appContext)
+                val profile = currentProfile()
+                com.noop.core.CoreShadow.analyze(
+                    profile.age.toInt(), profile.sex, profile.weightKg, profile.heightCm,
+                    profileStore.hrMaxOverride, effortBanister = NoopPrefs.banisterEffort(appContext),
+                    sleepStagerV2 = experiment.experimentalSleepV2,
+                    motionAwareWake = experiment.motionAwareWake,
+                    deepHrvWindow = UnitPrefs.hrvWindow(appContext) == HrvWindow.DEEP_SLEEP,
+                    dayCycleMode = NoopPrefs.dayCycleMode(appContext).persistedValue,
+                    healthspan = com.noop.core.CoreFeatures.healthspan(appContext),
+                    rhythmAge = com.noop.core.CoreFeatures.rhythmAge(appContext),
+                    extras = com.noop.core.CoreShadow.extras(appContext, profileStore,
+                        dismissedSleep = repository.dismissedSleeps(deviceId).map { it.startTs to it.endTs },
+                        dismissedWorkouts = repository.dismissedDetectedUnion(deviceId).map { it.startTs to it.endTs },
+                        spo2CandidateDisplay = NoopPrefs.spo2CandidateDisplay(appContext),
+                        historyRescore = true))
+                com.noop.core.CoreShadow.awaitQueuedAnalysis()
+            }
+            rescoreAfterEdit()
+        }
+    }
+
+    /** Lab "Sleep stages (test)": stage V2-family nights with [recipe] and restage the whole history, as iOS does on
+     *  the flip; the recipe re-keys every day, so nothing is reused. */
+    fun setSleepStagingRecipe(recipe: String) {
+        PuffinExperiment.from(appContext).sleepStagingRecipe = recipe
+        NoopPrefs.setAnalyzeWatermark(appContext, "")
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 com.noop.core.CoreShadow.ensureStarted(appContext, deviceId)

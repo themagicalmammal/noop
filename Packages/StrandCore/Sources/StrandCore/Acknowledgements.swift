@@ -70,7 +70,7 @@ public enum Acknowledgements {
     /// adopts someone's work.
     public static let contributors: [Contributor] = [
         Contributor(handle: "@UtkuDenizAltiok", work: "Deleted-nights list, sync reminder, SDNN guard, wind-down sleep need, skin temperature once and in your unit, translations"),
-        Contributor(handle: "@ayiskakov", work: "Offload data-loss fixes, Bluetooth power-off teardown, deep-sleep onset hold, delete versus re-score"),
+        Contributor(handle: "@ayiskakov", work: "Offload data-loss fixes, Bluetooth power-off teardown, deep-sleep onset hold, delete versus re-score, trained sleep-stage model (Lab)"),
         Contributor(handle: "@kavemang", work: "Sleep marks through Shortcuts, DST tests, gravity witness, workout edits shown before the rescore"),
         Contributor(handle: "@Iskrata", work: "Absolute skin temperature on import, beat-to-beat intervals and nightly vitals in Apple Health"),
         Contributor(handle: "@gdorgian", work: "Liquid clocks stand down when still, a short last sleep stretch is kept"),
@@ -80,6 +80,9 @@ public enum Acknowledgements {
         Contributor(handle: "@goodgord", work: "No sleep merge across a data gap"),
         Contributor(handle: "@spidervirus", work: "No startup zero heart rate"),
         Contributor(handle: "@rome6", work: "One guarded runner for the Health Connect import, with a named outcome"),
+        Contributor(handle: "@59n", work: "One HRV value per night when the history is rebuilt in Apple Health"),
+        Contributor(handle: "@sondrealf", work: "The whole day's heart rate as a Today card"),
+        Contributor(handle: "@pilleuspulcher-blip", work: "Widgets that show today's Rest and Effort"),
         Contributor(handle: "@fadkeprasad", work: "Power-saving cadence for automatic syncs"),
         Contributor(handle: "@paradix86", work: "Italian WHOOP exports"),
         Contributor(handle: "@msff", work: "Mac menu-bar redraws"),

@@ -79,6 +79,12 @@ fun ForgeRoot(viewModel: AppViewModel) {
             LocalForgeOpenSearch provides (if (ForgeDesign.preview) ({ searchOpen = true }) else null),
             LocalForgeCovered provides LocalForgeCovered.current) {
         ForgeShell { tab, padding, width ->
+            // A weight widget's tap: Today pushes the weight page, so the shell moves there first.
+            val openWeight by com.noop.widget.WeightNavigation.open.collectAsState()
+            val selectForWeight = LocalForgeTabSelect.current
+            androidx.compose.runtime.LaunchedEffect(openWeight, tab) {
+                if (openWeight && tab != ForgeTab.Today) selectForWeight(ForgeTab.Today)
+            }
             when (tab) {
                 // The new design has one Today whatever the dashboard style, as iOS; the classic page jumps to tabs
                 // the new design does not have.
