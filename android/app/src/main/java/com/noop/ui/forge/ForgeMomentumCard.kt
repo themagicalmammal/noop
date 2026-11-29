@@ -1,5 +1,6 @@
 package com.noop.ui.forge
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Hotel
+import androidx.compose.material.icons.rounded.Hiking
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.SportsScore
+import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -50,7 +59,7 @@ internal val MOMENTUM_DESTINATIONS = setOf("goalJourney", "plan", "liveSession",
 @Composable
 internal fun MomentumMessageCard(message: CoreMomentum.Message, compact: Boolean = false,
                                  onOpen: (() -> Unit)? = null, onHide: (() -> Unit)? = null,
-                                 onDestination: ((String) -> Unit)? = null) {
+                                 onDestination: ((String) -> Unit)? = null, onAskCoach: (() -> Unit)? = null) {
     val colors = Forge.colors
     val tint = when (message.tone) {
         "positive" -> colors.charge
@@ -66,6 +75,13 @@ internal fun MomentumMessageCard(message: CoreMomentum.Message, compact: Boolean
     ForgeCard(Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)) {
         Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
             Row(verticalAlignment = Alignment.Top) {
+                // The kind's own symbol on its tone, as iOS draws the row (`MomentumSymbol` on the tinted tile).
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(40.dp).background(if (message.tone == "neutral") colors.accent else tint,
+                        androidx.compose.foundation.shape.RoundedCornerShape(11.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(momentumIcon(message.kind), contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(20.dp)) }
+                Spacer(Modifier.width(ForgeMetrics.space3))
                 Text(message.headline, style = Forge.type.headline, color = colors.text,
                      modifier = Modifier.weight(1f).semantics { heading() })
                 if (onHide != null) IconButton(onClick = onHide, modifier = Modifier.size(ForgeMetrics.minHitTarget)) {
@@ -91,29 +107,52 @@ internal fun MomentumMessageCard(message: CoreMomentum.Message, compact: Boolean
                         Text(message.actionTitle, style = Forge.type.headline, color = tint)
                     }
                 }
+                if (onAskCoach != null) {
+                    TextButton(onClick = onAskCoach, modifier = Modifier.heightIn(min = ForgeMetrics.minHitTarget)) {
+                        Text(stringResource(R.string.forge_ask_coach), style = Forge.type.subhead, color = colors.accent)
+                    }
+                }
             }
         }
     }
 }
 
-/** The kind's symbol, after iOS `MomentumSymbol`, with the nearest Material icon. */
-private fun momentumIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
+/**
+ * The kind's symbol, after iOS `MomentumSymbol` (reviewed one kind at a time on 2026-11-28): every kind its own,
+ * the nearest Material icon to the SF Symbol iOS draws.
+ */
+internal fun momentumIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
     "statusOverride" -> Icons.Rounded.PauseCircle
     "calibrating" -> Icons.Rounded.Speed
-    "planDeviation", "weeklyTrainingGoal" -> Icons.Rounded.Event
-    "milestone" -> Icons.Rounded.Flag
+    "planDeviation" -> Icons.Rounded.EventBusy
+    "weeklyTrainingGoal" -> Icons.Rounded.EventAvailable
+    "milestone" -> Icons.Rounded.SportsScore
     "weightMilestone" -> Icons.Rounded.MonitorWeight
-    "restDayNeeded", "healthAlert" -> Icons.Rounded.Warning
+    "restDayNeeded" -> Icons.Rounded.SelfImprovement
+    "recoveryRead" -> Icons.Rounded.Bolt
     "trainingSuggestion" -> Icons.Rounded.DirectionsRun
-    "stepGoal", "stepsBelowUsual" -> Icons.Rounded.DirectionsWalk
-    "sleepCatchUp", "bedtimeTarget" -> Icons.Rounded.Bedtime
+    "stepGoal" -> Icons.Rounded.DirectionsWalk
+    "stepsBelowUsual" -> Icons.Rounded.Hiking
+    "sleepCatchUp" -> Icons.Rounded.Hotel
     "streak" -> Icons.Rounded.LocalFireDepartment
     "hrvTrend" -> Icons.Rounded.ShowChart
+    "healthAlert" -> Icons.Rounded.Warning
+    "bedtimeTarget" -> Icons.Rounded.Bedtime
     "strapBattery" -> Icons.Rounded.Battery2Bar
     "cyclePhase" -> Icons.Rounded.WaterDrop
     "goalCheckIn" -> Icons.Rounded.TrackChanges
     else -> Icons.Rounded.FavoriteBorder
 }
+
+/** The kind's symbol, or null for a key that is not a Momentum kind. */
+internal fun momentumIconOrNull(kind: String): androidx.compose.ui.graphics.vector.ImageVector? =
+    if (kind in MOMENTUM_KINDS) momentumIcon(kind) else null
+
+private val MOMENTUM_KINDS = setOf(
+    "statusOverride", "calibrating", "planDeviation", "weeklyTrainingGoal", "milestone", "weightMilestone", "restDayNeeded",
+    "recoveryRead", "trainingSuggestion", "stepGoal", "stepsBelowUsual", "sleepCatchUp", "streak", "hrvTrend", "healthAlert",
+    "bedtimeTarget", "strapBattery", "cyclePhase", "goalCheckIn",
+)
 
 /**
  * Today's compact Momentum card as iOS draws it (`MomentumCard.compactBody`): the kind's symbol, MOMENTUM, "All" with

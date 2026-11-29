@@ -69,6 +69,8 @@ fun ForgeRoot(viewModel: AppViewModel) {
                 val suggestions = coachPageSuggestions(context, page.kind)
                 coachScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.noop.core.CoreCoach.page(page.kind, page.day, suggestions) }
             }
+            // The tour's coach step (`HelpTour`) is done once the coach has been opened.
+            coachScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.noop.core.CoreHelpTour.mark("coach", true) }
             coachOpen = true
         } else null
     ForgeOverlayHost {
@@ -84,6 +86,15 @@ fun ForgeRoot(viewModel: AppViewModel) {
             val selectForWeight = LocalForgeTabSelect.current
             androidx.compose.runtime.LaunchedEffect(openWeight, tab) {
                 if (openWeight && tab != ForgeTab.Today) selectForWeight(ForgeTab.Today)
+            }
+            // A help topic's "Show me" (guide page, coach, tips): what covers Today closes and Today opens the place.
+            val helpTarget = ForgeHelpRequest.target
+            androidx.compose.runtime.LaunchedEffect(helpTarget) {
+                if (helpTarget == null) return@LaunchedEffect
+                moreOpen = false
+                settingsOpen = false
+                coachOpen = false
+                if (tab != ForgeTab.Today) selectForWeight(ForgeTab.Today)
             }
             when (tab) {
                 // The new design has one Today whatever the dashboard style, as iOS; the classic page jumps to tabs

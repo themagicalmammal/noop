@@ -1096,6 +1096,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // #577 — surface the strap's smart-alarm wake as a local notification too (iOS AppModel.postSmartAlarm
         // twin), so a pocketed phone doesn't miss the wrist buzz. Self-gates on the wrist-alerts master.
         ble.onSmartAlarmFired = { com.noop.notif.SmartAlarmNotifier.onFired(appContext) }
+        // A dropped alarm write (busy GATT stack) reconciles again, bounded per link in the client.
+        ble.onAlarmWriteDropped = { reconcileStrapAlarm() }
         // Smooth HR from each LiveState emission, and re-arm the strap's firmware alarm whenever it
         // (re)bonds. A smart-alarm time changed while the strap was away never reached it — the send
         // is gated on bond — so the strap kept the OLD time and fired at it (#59). Gated on enabled so
@@ -1233,6 +1235,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // the persisted edge replaced, and reinstating it would bring the cold start back.
                 // A loading/error emission with fewer than 14 days cannot establish a real clear.
                 if (days.size >= 14) IllnessAlertNotifier.onEvaluated(appContext, _healthAlert.value)
+                // Training Load plan, phase 2, Q22 rule 1: a raised illness alert turns the morning advice to rest.
+                com.noop.core.TrainingGuidancePrefs.illnessRaised = _healthAlert.value != null
+                com.noop.notif.MorningAdviceNotifier.postIfDue(appContext)
                 // Morning recap (#517) — opt-in, default OFF. Once today's row carries a banked night
                 // (totalSleepMin != null), post a one-per-day Charge + Rest recap. recovery == Charge;
                 // Rest is recomputed from the night's totals via RestScorer (the same single source of
@@ -1258,7 +1263,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         context = appContext,
                         day = todayRow.day,
                         dayStrain21 = todayRow.strain?.let { UnitFormatter.effortValue(it, EffortScale.WHOOP) },
-                        target21 = optimalStrainRange(todayRow.recovery)?.low,
+                        // Today's band as the morning advice capped it (Training Load plan, Q14).
+                        target21 = (kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            com.noop.core.CoreTrainingGuidance.adviceOfDay()?.band21Low
+                        } ?: optimalStrainRange(todayRow.recovery)?.low),
                     )
                 }
                 // Parity plan 2.3: the goal notifications iOS sends after each goals refresh (a goal reached, a
@@ -1306,6 +1314,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // unscored; Rest (Schlaf) and Effort (Belastung) MUST come from today's own row — they are
                     // today's accumulation, and last night's numbers there are a false statement.
                     val rows = widgetRows(days, logicalKey, localKey)
+                    // Today's rings as Today shows them (`TodayScores`); the Room rows only when there is no core.
+                    val rings = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.noop.ui.TodayScores.current(appContext) }
                     // #2040: today's stress curve for the stress widget. Do not even fingerprint the
                     // day's HR when nobody has placed one; scoring is the only expensive widget field.
                     // Null also leaves whatever curve is already stored alone, so a newly placed widget
@@ -1318,11 +1328,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     WidgetSnapshotStore.push(
                         appContext,
                         WidgetSnapshot(
-                            recoveryPct = rows.recoveryRow?.recovery?.roundToInt(),
+                            recoveryPct = rings?.charge?.roundToInt() ?: rows.recoveryRow?.recovery?.roundToInt(),
                             // Rest = the sleep_performance composite from TODAY's banked stage figures and
                             // Effort = TODAY's 0–100 strain, never the carried Charge row's. (#516)
-                            restPct = rows.metricRow?.let { RestScorer.restFromDaily(it, restTraits.value)?.roundToInt() },
-                            effortPct = rows.metricRow?.strain?.roundToInt(),
+                            restPct = if (rings != null) rings.rest?.roundToInt()
+                                      else rows.metricRow?.let { RestScorer.restFromDaily(it, restTraits.value)?.roundToInt() },
+                            effortPct = if (rings != null) rings.effort?.roundToInt() else rows.metricRow?.strain?.roundToInt(),
                             heartRate = live.heartRate,
                             // The ACTIVE device's charge (#2075): a ring reports its own and does not
                             // funnel into live.batteryPct, so publishing that put the strap's number on
@@ -2602,23 +2613,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // A session with no scored strain still gets a summary (duration + HR), but without an Effort line.
         val scale = UnitPrefs.effortScale(appContext)
         val durMin = ((row.durationS ?: (row.endTs - row.startTs).toDouble()) / 60.0).roundToInt()
-        val (title, body) = if (row.strain != null) {
-            ScheduledReportPolicy.workoutCopy(
-                sportLabel = WorkoutEditing.displaySport(row.sport),
-                effortDisplay = UnitFormatter.effortDisplay(row.strain, scale),
-                effortMaxLabel = UnitFormatter.effortScaleMax(scale),
-                durationLabel = ScheduledReportPolicy.durationLabel(durMin),
-                avgHr = row.avgHr,
-            )
-        } else {
-            // No strain: a leaner summary that still tells the user the session landed.
-            val pieces = buildList {
-                add(ScheduledReportPolicy.durationLabel(durMin))
-                row.avgHr?.let { add("avg $it bpm") }
-            }
-            "Workout logged: ${WorkoutEditing.displaySport(row.sport)}" to
-                (pieces.joinToString(" · ") + ". Summarised after your strap synced.")
-        }
+        // No strain: a leaner summary (no Effort piece) that still tells the user the session landed.
+        val text = com.noop.notif.NotifText.of(appContext)
+        val (title, body) = ScheduledReportPolicy.workoutCopy(
+            sportLabel = WorkoutEditing.localizedSport(row.sport),
+            effortDisplay = row.strain?.let { UnitFormatter.effortDisplay(it, scale) },
+            effortMaxLabel = UnitFormatter.effortScaleMax(scale),
+            durationLabel = ScheduledReportPolicy.durationLabel(durMin, text),
+            avgHr = row.avgHr,
+            text = text,
+        )
         ScheduledReportNotifier.onWorkout(appContext, row.startTs, title, body)
     }
 

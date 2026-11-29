@@ -39,6 +39,13 @@ enum ForgeColor {
     static let trainingAccent = dyn(0x248A3D, 0x30D158)
     /// Text on the training accent: white on the darker light-mode green, black on the bright dark-mode one.
     static let onTrainingAccent = dyn(0xFFFFFF, 0x000000)
+    /// Nutrition's action colour, a warm sand like the oats and almonds of its picture: the app's blue read as
+    /// foreign on the page, and yellow is the fat ring's (owner, 2026-11-28). Text on it is dark in both
+    /// appearances. Android's Forge palette (`FoodInk.actionSand`) carries the same values.
+    static let nutritionAccent = dyn(0xE6D5B8, 0xE3CFA8)
+    static let onNutritionAccent = dyn(0x3A2A14, 0x2A1E0C)
+    /// The same sand as text or tint on a card, dark enough to read on white.
+    static let nutritionInk = dyn(0x7A5A2A, 0xE3CFA8)
     /// Training's data colour beside the green: OpenGym's teal for strength (volume, muscles, routines).
     /// Controls stay green; data and pictures take their own matched colours, Effort and energy orange.
     static let trainingData = dyn(0x0E8AA3, 0x40C8E0)
@@ -323,6 +330,9 @@ struct ForgeCardSurface: View {
 struct ForgeCardModifier: ViewModifier {
     var radius: CGFloat = 26
     var padding: CGFloat = 16
+    /// A wash of this colour from the top edge, drawn in the card's own shape so it reaches every edge and follows
+    /// the corners (the Today card's advice colour, owner 2026-11-28).
+    var wash: Color? = nil
     /// The redesign's glass when no Card transparency was ever chosen.
     static let defaultGlassPercent = 78
     @AppStorage(CardAppearancePrefs.opacityKey) private var opacityPercent = ForgeCardModifier.defaultGlassPercent
@@ -341,6 +351,10 @@ struct ForgeCardModifier: ViewModifier {
             .background {
                 ZStack {
                     shape.fill(ForgeColor.card.opacity(opacity))
+                    if let wash {
+                        shape.fill(LinearGradient(colors: [wash.opacity(0.22), wash.opacity(0)],
+                                                  startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.6)))
+                    }
                 }
                 .shadow(color: .black.opacity(light ? 0.07 : 0), radius: 14, x: 0, y: 5)
             }
@@ -364,8 +378,8 @@ enum ForgeOpacity {
 }
 
 extension View {
-    func forgeCard(radius: CGFloat = ForgeRadius.card, padding: CGFloat = 16) -> some View {
-        modifier(ForgeCardModifier(radius: radius, padding: padding))
+    func forgeCard(radius: CGFloat = ForgeRadius.card, padding: CGFloat = 16, wash: Color? = nil) -> some View {
+        modifier(ForgeCardModifier(radius: radius, padding: padding, wash: wash))
     }
 
     /// Small round or capsule glass control (header buttons, chips over a sky).
@@ -376,34 +390,117 @@ extension View {
 
 // MARK: - Header
 
+/// The strap's ring in a page header, on the same glass as its neighbours, and only while it needs attention (owner
+/// 2026-11-28: `StrapBatteryDisplayState.needsAttention`). Otherwise it takes no room at all.
+struct ForgeHeaderBattery: View {
+    @EnvironmentObject private var live: LiveState
+
+    var body: some View {
+        if DashboardBatteryButton.state(live).needsAttention(hoursRemaining: live.batteryEstimate?.hoursRemaining) {
+            DashboardBatteryButton(size: 36, plainGround: true, showsPercent: false, percentInside: true)
+                .forgeGlassCapsule()
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+/// The round control of a page header (owner 2026-11-28: one style for all of them): a symbol on the glass circle the
+/// other controls use, or on the accent for the one control that leads (the coach). 36 points inside a 44-point target.
+struct ForgeHeaderIcon: View {
+    let symbol: String
+    var prominent = false
+    /// Glows while there is something new behind it (the bell with unread notifications).
+    var glowing = false
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 16, weight: .semibold))
+            // White on its ground, whichever ground it is (owner 2026-11-28): glass at rest, the accent for the coach,
+            // the whole circle in the warm glow while something new waits.
+            .foregroundStyle(prominent || glowing ? ForgeColor.onAccent : ForgeColor.text)
+            .frame(width: 36, height: 36)
+            .background {
+                if glowing { Circle().fill(Self.glow) } else if prominent { Circle().fill(ForgeColor.accent) }
+            }
+            .modifier(ForgeHeaderGlass(enabled: !prominent && !glowing))
+            .shadow(color: glowing ? Self.glow.opacity(0.9) : .clear, radius: glowing ? 10 : 0)
+            .modifier(ForgeHeaderPulse(active: glowing))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    /// A warm glow: the accent is blue and vanished against the sky the header sits on.
+    static let glow = StrandPalette.metricAmber
+}
+
+/// The glow breathing slowly while it holds; still under Reduce Motion, Low Power Mode and "Reduce motion in
+/// NOOP" (`NoopMotionState`), as every looping animation in the app.
+private struct ForgeHeaderPulse: ViewModifier {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var motion = NoopMotionState.shared
+    @State private var bright = false
+
+    private var still: Bool { motion.poseStill(reduceMotion) }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(active && !still && bright ? 0.82 : 1)
+            .onAppear { start() }
+            .onChange(of: active) { _, _ in start() }
+            .onChange(of: still) { _, _ in start() }
+    }
+
+    private func start() {
+        guard active, !still else { bright = false; return }
+        withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { bright = true }
+    }
+}
+
+private struct ForgeHeaderGlass: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.forgeGlassCapsule() } else { content }
+    }
+}
+
 /// A tab's header in one row: the title with the date beside it, the strap's ring, optional extra buttons and
 /// the profile. One row leaves the height to the page. The date gives way first when space runs out.
 struct ForgeLargeHeader<Trailing: View>: View {
     let title: LocalizedStringKey
     var subtitle: String? = nil
+    /// Today's header (owner 2026-11-28): the date and the wearer's status on a line of their own under the title,
+    /// the status tappable (`ForgeStatusChip`).
+    var showsStatus = false
     let onProfile: () -> Void
     @ViewBuilder var trailing: () -> Trailing
     @EnvironmentObject private var profile: ProfileStore
 
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    titleText
-                    Text(subtitle ?? Date().formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(AppLanguage.activeLocale)))
-                        .font(.system(.footnote, design: .rounded, weight: .medium))
-                        .foregroundStyle(ForgeColor.text.opacity(0.75))
-                        .lineLimit(1)
+            if showsStatus {
+                VStack(alignment: .leading, spacing: 2) {
+                    titleText.legibleOnPhoto()
+                    HStack(spacing: 6) {
+                        dateText.legibleOnPhoto()
+                        ForgeStatusChip()
+                    }
                 }
-                titleText
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        titleText
+                        dateText
+                    }
+                    titleText
+                }
+                .legibleOnPhoto()
             }
-            .legibleOnPhoto()
             Spacer(minLength: 8)
-            // The level INSIDE the ring (owner, 2026-11-19), so the strap and the profile are the same
-            // size and the header reads as two round controls rather than a pill and a photo.
-            DashboardBatteryButton(size: 32, showsPercent: false, percentInside: true)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+            // Only while it needs attention (owner 2026-11-28): a strap that is not connected or will not last the
+            // night. The level inside the ring, the size of the other controls.
+            ForgeHeaderBattery()
             trailing()
             Button(action: onProfile) {
                 ProfileAvatarView(imageData: profile.avatarImageData, size: 32, fallbackTint: ForgeColor.accent)
@@ -414,6 +511,13 @@ struct ForgeLargeHeader<Trailing: View>: View {
         }
         .padding(.leading, 20)
         .padding(.trailing, 12)
+    }
+
+    private var dateText: some View {
+        Text(subtitle ?? Date().formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(AppLanguage.activeLocale)))
+            .font(.system(.footnote, design: .rounded, weight: .medium))
+            .foregroundStyle(ForgeColor.text.opacity(0.75))
+            .lineLimit(1)
     }
 
     private var titleText: some View {
@@ -427,7 +531,7 @@ struct ForgeLargeHeader<Trailing: View>: View {
 
 extension ForgeLargeHeader where Trailing == EmptyView {
     init(title: LocalizedStringKey, subtitle: String? = nil, onProfile: @escaping () -> Void) {
-        self.init(title: title, subtitle: subtitle, onProfile: onProfile, trailing: { EmptyView() })
+        self.init(title: title, subtitle: subtitle, showsStatus: false, onProfile: onProfile, trailing: { EmptyView() })
     }
 }
 

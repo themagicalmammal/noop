@@ -24,6 +24,17 @@ internal fun hoursMinutes(minutes: Double): String {
 
 internal data class OptimalStrainRange(val low: Int, val high: Int)
 
+/**
+ * Today's band as the core's morning advice capped it (Training Load plan, Q14), set by `TrainingGuidanceHolder`
+ * whenever the guidance is read. The today readouts below prefer it, so the ring, the coupled view and the target
+ * notification name the band the advice gives; Charge's own band is the fallback before the advice exists.
+ */
+@Volatile internal var todayBandOverride: OptimalStrainRange? = null
+
+/** Today's optimal band: the advice's capped band, else Charge's. */
+internal fun todayOptimalStrainRange(recovery: Double?): OptimalStrainRange? =
+    if (recovery == null) null else todayBandOverride ?: optimalStrainRange(recovery)
+
 /** The pure recovery->optimal-strain band, or null when recovery is unknown. */
 internal fun optimalStrainRange(recovery: Double?): OptimalStrainRange? {
     val r = recovery ?: return null
@@ -32,4 +43,37 @@ internal fun optimalStrainRange(recovery: Double?): OptimalStrainRange? {
         r >= 34 -> OptimalStrainRange(10, 14)
         else -> OptimalStrainRange(4, 10)
     }
+}
+
+/**
+ * The optimal band's UPPER bound as a 0..1 fraction of the 0-21 axis, for the tube fill. 0 (an empty tube)
+ * when recovery is unknown, so the tube never fabricates a band the text is refusing to name.
+ *
+ * Twin of Swift CoupledView.optimalUpperFraction. Reads the upper bound rather than the midpoint because
+ * the tube shows how far up the axis the suggested band REACHES, which is what pairs with "14 to 18"
+ * printed above it.
+ */
+internal fun optimalUpperFraction(recovery: Double?): Double {
+    val band = todayOptimalStrainRange(recovery) ?: return 0.0
+    return (band.high.toDouble() / 21.0).coerceIn(0.0, 1.0)
+}
+
+/**
+ * The optimal strain band as a 0..1 fraction range of the 0-21 axis, for ring target arcs.
+ * null when recovery is unknown, so the caller renders no target zone.
+ *
+ * Sibling of [optimalUpperFraction], which returns only the upper bound for the tube fill.
+ * This returns the full band as a range, for the GlowRing target arc.
+ */
+internal fun optimalFractionRange(recovery: Double?): ClosedFloatingPointRange<Float>? {
+    val band = todayOptimalStrainRange(recovery) ?: return null
+    val low = (band.low.toDouble() / 21.0).coerceIn(0.0, 1.0).toFloat()
+    val high = (band.high.toDouble() / 21.0).coerceIn(0.0, 1.0).toFloat()
+    return low..high
+}
+
+/** The optimal band as display text ("14 to 18" / the no-data token). Byte-identical to the Swift twin. */
+internal fun optimalStrainRangeText(recovery: Double?): String {
+    val band = todayOptimalStrainRange(recovery) ?: return COUPLED_NO_DATA
+    return "${band.low} to ${band.high}"
 }

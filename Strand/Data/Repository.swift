@@ -257,6 +257,10 @@ final class Repository: ObservableObject {
     /// data load on this so they reload when fresh strap data lands , `today?.day` alone is a stable
     /// date string within a day and would freeze e.g. the Today HR trend until the date rolls over.
     @Published private(set) var refreshSeq = 0
+    /// The names the wearer gave their strength sessions, keyed by `NativeTrainingProjection.titleKey`, re-read
+    /// after every refresh (`scheduleSessionTitlesRefresh`). Every screen that names a workout reads it through
+    /// `Repository.sessionName`, so the list, Today and the reports never call one session two things.
+    @Published var sessionTitles: [String: String] = [:]
     /// Explicit sleep edits can be older than the recent-row refresh window.
     @Published private(set) var sleepPresentationRevision = 0
 
@@ -424,6 +428,9 @@ final class Repository: ObservableObject {
     /// The Strength and Cardio lanes as Readiness reads them (`scheduleReadinessLoadContextRefresh`). Nil
     /// until the first read has finished; Readiness then shows no load signal rather than a guessed one.
     @Published var readinessLoadContext: ReadinessLoadContext?
+    /// Training Load phase 2: the morning advice, "enough?", the offers and the rating to ask for, read with the
+    /// lanes (`refreshTrainingGuidance`). Today, the Effort target, the Training tab and the coach show only this.
+    @Published var trainingGuidance: TrainingGuidanceReader.Snapshot?
     /// The in-flight lane read behind `readinessLoadContext`, and whether another was asked for meanwhile.
     var readinessLoadContextTask: Task<Void, Never>?
     var readinessLoadContextStale = false
@@ -861,6 +868,14 @@ final class Repository: ObservableObject {
     /// `yyyy-MM-dd` key for the logical day of `now` (see `logicalDay`).
     static func logicalDayKey(_ now: Date, rolloverHour: Int = logicalDayRolloverHour) -> String {
         localDayKey(logicalDay(now, rolloverHour: rolloverHour))
+    }
+
+    /// Whether a night that ended at `endTs` is "last night": it woke on today's logical day, the day its
+    /// stored row is keyed by. The newest stored night is not last night while the strap has not synced
+    /// the latest one, and calling it so contradicted Today's "no night measured" and the waiting banner
+    /// above it (design critique 2026-11-28). Twin of the Kotlin `isLastNight` in `LogicalDay.kt`.
+    static func isLastNight(endTs: Int, now: Date, rolloverHour: Int = logicalDayRolloverHour) -> Bool {
+        localDayKey(Date(timeIntervalSince1970: TimeInterval(endTs))) == logicalDayKey(now, rolloverHour: rolloverHour)
     }
 
     /// Start of the logical day (its real calendar midnight) for `now`, in `calendar`'s zone , the anchor
@@ -1501,6 +1516,7 @@ final class Repository: ObservableObject {
         // Readiness reads the Training Load lanes. They come from workouts and heart rate rather than the
         // daily rows, so they are re-read after the publish instead of holding it up.
         scheduleReadinessLoadContextRefresh()
+        scheduleSessionTitlesRefresh()
     }
 
     /// Per-source coverage counts for the Freshness Pipeline card. Pure over the rows already read.

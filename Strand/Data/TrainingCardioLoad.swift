@@ -3,6 +3,7 @@ import StrandAnalytics
 import WhoopProtocol
 import WhoopStore
 import StrandCore
+import StrandTraining
 
 /// The measured cardiovascular work attached to one canonical training session. TRIMP is additive;
 /// Effort is its familiar 0–100 presentation and must never be summed across sessions.
@@ -77,8 +78,58 @@ extension Repository {
                                                        tzOffsetSeconds: offset),
                 today: today, tzOffsetSeconds: offset)
         }.value
-        guard !Task.isCancelled, context != readinessLoadContext else { return }
-        readinessLoadContext = context
+        guard !Task.isCancelled else { return }
+        if context != readinessLoadContext { readinessLoadContext = context }
+        // The guidance reads the same sessions and loads, already priced with the repo's own memo.
+        await refreshTrainingGuidance(precomputed: .init(sessions: sessions, resolution: resolution,
+                                                         strength: await strengthRead))
+    }
+
+    /// The wearer's settings and models as the guidance reads them, the same options Android passes to
+    /// `training.guidance`.
+    func trainingGuidanceOptions() async -> TrainingGuidanceReader.Options {
+        let d = UserDefaults.standard
+        var o = TrainingGuidanceReader.Options(maxHR: cardioLoadMaxHR, sex: strainProfileSex)
+        o.dismissedWorkoutSpans = dismissedDetectedWorkoutSpans
+        o.chosenFocus = TrainingGuidancePrefs.chosenFocus(d)
+        o.pulseUnreliable = d.bool(forKey: TrainingGuidancePrefs.pulseUnreliableKey)
+        let age = Int(ProfileStore.persistedAnalyticsProfile.age)
+        o.age = age > 0 ? age : nil
+        let status = ActivityStatusStore.load().state
+        o.unwell = TrainingGuidancePrefs.illnessRaised || status == .sick || status == .injured
+        o.goals = await MainActor.run { TrainingGuidanceReader.focusGoals(CoachGoalStore.shared.activeGoals) }
+        if let plan = DietPlan.decode(d.string(forKey: DietPlan.storageKey)) {
+            o.dietDirection = TrainingGuidanceReader.dietDirection(plan.goal)
+            o.dietStartDay = plan.startDay
+        }
+        let today = Repository.localDayKey(Date())
+        o = await MainActor.run { [o] in
+            var filled = o
+            TrainingGuidanceReader.fillPlanned(&filled, today: today)
+            return filled
+        }
+        o.firstWeekday = (TrainingWeekStart(rawValue: d.string(forKey: "training.weekStartsOn") ?? "") ?? .monday) == .monday ? 2 : 1
+        // The weight trend is read in the core (`TrainingGuidanceReader.weightTrend`), the same on both platforms.
+        return o
+    }
+
+    /// Reads the guidance and publishes it. `precomputed` is the lanes' own read, when the caller just made it.
+    func refreshTrainingGuidance(precomputed: TrainingGuidanceReader.Precomputed? = nil) async {
+        guard let store = await storeHandle() else { return }
+        let options = await trainingGuidanceOptions()
+        let reader = storeReader(store)
+        var input = precomputed
+        if input == nil {
+            let lookback = TrainingGuidanceReader.lookbackDays
+            async let fused = trainingSessions(days: lookback)
+            async let strength = resolvedStrengthHistory(days: lookback)
+            let sessions = await fused.sessions
+            input = .init(sessions: sessions, resolution: await cardioLoads(for: sessions), strength: await strength)
+        }
+        let snapshot = await TrainingGuidanceReader.read(reader: reader, days: days, options: options, precomputed: input)
+        guard !Task.isCancelled else { return }
+        trainingGuidance = snapshot
+        MorningAdviceNotifier.postIfDue(snapshot)
     }
 
     /// The cardio lane's room today (`LaneOutlook.headroom`), read over exactly the history a reading

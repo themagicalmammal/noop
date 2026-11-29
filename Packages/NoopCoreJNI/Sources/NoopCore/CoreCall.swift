@@ -375,6 +375,9 @@ public enum CoreCall {
         if op.hasPrefix("profile."), let answer = await CoreProfile.run(op, args) { return answer }
         // The alert settings' decisions (Training Load alert, heart-rate ceiling) are pure too.
         if op.hasPrefix("alerts."), let answer = CoreAlerts.run(op, args) { return answer }
+        // The Sleep page's note while last night is not in yet, pure as well.
+        if op == "sleep.freshness" { return CoreSleepFreshness.run(args) }
+        if op == "workout.sportName" { return CoreRead.json(["name": CoreSportName.name(args["sport"] as? String ?? "")]) }
         guard let (store, _) = ShadowSession.storeAndPath, let reader = ShadowSession.reader else {
             return #"{"error":"noStore"}"#
         }
@@ -558,13 +561,24 @@ public enum CoreCall {
         case "body.logWeight":
             guard let kg = (args["kg"] as? NSNumber)?.doubleValue else { return #"{"error":"invalid"}"# }
             let epoch = (args["takenAt"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970
-            return ok(await CoreBody.logWeight(store: store, kg: kg, at: Date(timeIntervalSince1970: epoch), note: args["note"] as? String,
-                                               waterMark: (args["waterMark"] as? String).flatMap(BodyWeightRow.WaterMark.init(rawValue:))))
+            guard let row = await CoreBody.weighIn(store: store, kg: kg, at: Date(timeIntervalSince1970: epoch),
+                    note: args["note"] as? String, source: "manual",
+                    waterMark: (args["waterMark"] as? String).flatMap(BodyWeightRow.WaterMark.init(rawValue:)))
+            else { return ok(false) }
+            return CoreBody.written(repriceFrom: row.takenAt)
         case "health.planExports": return await CoreHealthExport.plan(store: store, args: args)
         case "health.commitExports": return await CoreHealthExport.commit(store: store, args: args)
         case "health.invalidateExports": return await CoreHealthExport.invalidate(store: store, args: args)
         case "body.deleteWeight":
-            return ok(await CoreBody.deleteWeight(store: store, id: string("id")))
+            let takenAt = (try? await store.bodyWeights(deviceId: WhoopStore.noopWeightSourceId))?
+                .first { $0.id == string("id") }?.takenAt
+            guard await CoreBody.deleteWeight(store: store, id: string("id")) else { return ok(false) }
+            return takenAt.map { CoreBody.written(repriceFrom: $0) } ?? ok(true)
+        case "energy.repriceFrom":
+            // The stored energy days from a changed weigh-in on, priced again with the weight series as it now is.
+            guard let from = (args["from"] as? NSNumber)?.intValue else { return #"{"error":"invalid"}"# }
+            return ok(await CoreGoalEnergy.reprice(reader: reader, settings: CoreGoalEnergy.settings(args),
+                                                   coveringStart: from))
         case "energy.scale":
             // The scale's look at the strap (`ScaleCorrectionUpdate`): the evaluated state to store, and what to show.
             let settings = CoreGoalEnergy.settings(args)
@@ -690,9 +704,17 @@ public enum CoreCall {
             return CoreRead.json(CoreRead.OptionalValue(value: value))
         case "export.route":
             return await CoreRouteExport.run(args, reader: reader)
+        case "widgets.fitness":
+            // The ten fitness widgets' numbers, read as the iPhone's `FitnessWidgetPublisher` reads them.
+            return await CoreWidgets.fitness(args, reader: reader)
         case "read.workouts":
             return CoreRead.json(await CoreRead.workouts(days: (args["days"] as? Int) ?? 4000,
                                                          dismissed: args["dismissedWorkouts"] as? [String] ?? [], reader: reader))
+        case "read.sessionTitles":
+            // The names the wearer gave their strength sessions, keyed "source|startTs", so the Workouts
+            // lists show "Push day" where the row's sport reads "Strength Training" (as Apple's lists).
+            let now = Int(Date().timeIntervalSince1970)
+            return CoreRead.json(await reader.sessionTitles(from: int("from", now - 91 * 86_400), to: int("to", now)))
         case "sleep.debt":
             return CoreRead.json(await CoreSleepDebt.read(reader: reader))
         case "sleep.nightFacts":
@@ -829,8 +851,52 @@ public enum CoreCall {
             struct Out: Encodable { let admitted: [Admitted]; let log: String }
             return CoreRead.json(Out(admitted: result.admitted.map { Admitted(key: $0.candidate.key, at: $0.at.timeIntervalSince1970) },
                                      log: encoded))
+        case "help.topics":
+            // The How it works page: the shared help source, filtered by the search field (`HelpCatalog`).
+            return CoreRead.json(CoreHelp.topics(query: string("query")))
+        case "today.firstWeek":
+            // The line at the top of Today in the first week (`FirstWeekLine`).
+            return CoreRead.json(await CoreHelp.firstWeek(reader: reader))
+        case "onboarding.packages":
+            return CoreRead.json(CoreOnboarding.packages())
+        case "onboarding.tiles":
+            // The tiles the ranked picks propose (`OnboardingPackage.tiles`); `save` keeps the picks.
+            return CoreRead.json(CoreOnboarding.tiles(picked: args["picked"] as? [String] ?? [],
+                                                      save: args["save"] as? Bool ?? false))
+        case "onboarding.heartLine":
+            return CoreRead.json(["text": CoreOnboarding.heartLine(int("bpm", 0))])
+        case "tour.current":
+            // The tour step to show on Today (`HelpTour`), or null.
+            return CoreRead.json(["step": CoreHelp.tourCurrent(coachAvailable: args["coach"] as? Bool ?? false)])
+        case "tour.mark":
+            HelpTopic(rawValue: string("topic")).map { HelpTour.mark($0, coachAvailable: args["coach"] as? Bool ?? false) }
+            return ok(true)
+        case "tour.start":
+            HelpTour.start(); return ok(true)
+        case "tour.skip":
+            HelpTour.skip(); return ok(true)
+        case "tips.next":
+            // One tip a day about a place on screen (`HelpTips`), or null.
+            return CoreRead.json(["tip": CoreHelp.tip(visible: args["visible"] as? [String] ?? [], dayKey: LogicalDay.key(Date()))])
+        case "tips.dismiss":
+            HelpTopic(rawValue: string("topic")).map { HelpTips.dismiss($0) }
+            return ok(true)
+        case "tips.enabled":
+            if let on = args["set"] as? Bool { HelpTips.setEnabled(on) }
+            return CoreRead.json(["enabled": HelpTips.isEnabled()])
+        case "today.firstWeekDismiss":
+            FirstWeekLine.dismissRecap(); return ok(true)
+        case "looks.list":
+            return CoreRead.json(CoreOnboarding.looks())
+        case "help.split":
+            // A coach reply without its "Show me" marker, and the topic that marker names.
+            return CoreRead.json(CoreHelp.split(string("text")))
         case "momentum.snooze":
             return CoreRead.json(["snoozed": await CoreMomentum.snooze(kind: string("kind"), snoozedRaw: string("snoozed"))])
+        case "momentum.tileHidden":
+            // The kinds put away from Today's Momentum tile for today (`MomentumResolver.tileHiddenKey`, the snooze's
+            // format, hiding nothing on the page).
+            return CoreRead.json(["kinds": await MainActor.run { MomentumResolver.snoozedKinds(string("raw")).sorted() }])
         case "goals.toggleAction":
             return CoreRead.json(await CoreGoals.toggleAction(store: store, actionId: string("actionId"), day: string("day")))
         case "training.snapshot":
@@ -911,6 +977,14 @@ public enum CoreCall {
         case "today.setActivity":
             return ok(CoreTodayStatus.setActivity(state: string("state"), duration: string("duration"),
                                                   customUntil: (args["until"] as? NSNumber)?.intValue))
+        case "training.guidance":
+            return CoreRead.json(await CoreTrainingGuidance.read(args, store: store, reader: reader))
+        case "training.adviceOfDay":
+            return CoreRead.json(await CoreTrainingGuidance.adviceOfDay())
+        case "training.goalReadings":
+            return CoreRead.json(await CoreTrainingGuidance.goalReadings(args, store: store, reader: reader))
+        case "training.instruments":
+            return CoreRead.json(await CoreTrainingGuidance.instruments(args, store: store, reader: reader))
         case "training.load":
             let maxHR = (args["maxHR"] as? NSNumber)?.doubleValue ?? Double(StrainScorer.defaultMaxHR())
             return CoreRead.json(await CoreTrainingLoad.read(reader: reader, maxHR: maxHR, sex: string("sex"),

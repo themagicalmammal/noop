@@ -18,6 +18,15 @@ public enum ActivitySuggestions {
     static func dataThroughCursor(_ deviceId: String) -> String { "activityCandidates.dataThrough:" + deviceId }
     /// Share of a suggestion a logged workout must cover for the suggestion to count as logged.
     public static let loggedCoverage = 0.5
+    /// A heart-rate span this close to a walk the wearer already settled (answered or logged) belongs to that
+    /// walk: the stretch before or after it the step track did not reach (real data 2026-11-28).
+    public static let besideWalkSeconds = 10 * 60
+    /// The most of such a span that may lie outside the walk for it still to be the walk's edge. A longer one, a
+    /// run straight after a walk for instance, is its own activity and is asked about.
+    public static let walkEdgeSeconds = 20 * 60
+    /// How long an open suggestion stays in the inbox. Nobody remembers last week's unlabelled twenty minutes;
+    /// asking about them only fills the inbox (owner 2026-11-28: "ganz viele alte Aktivitätenerkennung").
+    public static let inboxOpenDays = 3
 
     public enum State: Equatable, Sendable {
         case open
@@ -39,6 +48,9 @@ public enum ActivitySuggestions {
         public let asks: Bool
         /// Newest minute of data the suggestion was computed against; nil before a refresh recorded one.
         public let dataThrough: Int?
+        /// `ActivityCandidates.Candidate.strapStepsMissing`: a walk the strap has no step data for, so its
+        /// times are a gap's bounds and a screen showing it must say so.
+        public let strapStepsMissing: Bool
 
         public var id: String { "\(track.rawValue):\(start)" }
         public var durationMinutes: Int { (end - start) / 60 }
@@ -59,16 +71,17 @@ public enum ActivitySuggestions {
     /// Every stored suggestion with its state. `legacyDismissed` are the spans the old Today card was told
     /// to forget; they stay forgotten. Walk suggestions are left out when walks are switched off.
     public static func resolve(candidates: [ActivityCandidateRow], answers: [ActivitySuggestionAnswer],
-                               workouts: [WorkoutRow], legacyDismissed: [Range<Int>] = [],
+                               workouts: [WorkoutRow], sessions: [Range<Int>] = [], legacyDismissed: [Range<Int>] = [],
                                settings: Settings, dataThrough: Int? = nil) -> [Suggestion] {
         let logged = workouts.filter { WorkoutSource.classify($0.source) != .detected && $0.endTs > $0.startTs }
-        return candidates.compactMap { row in
+            .map { $0.startTs..<$0.endTs } + sessions
+        let first = candidates.compactMap { row -> Suggestion? in
             guard let track = ActivityCandidates.Track(rawValue: row.track), row.endTs > row.startTs else { return nil }
             if track == .walk, !settings.walks { return nil }
             if legacyDismissed.contains(where: { $0.lowerBound < row.endTs && row.startTs < $0.upperBound }) { return nil }
             let length = Double(row.endTs - row.startTs)
             let covered = logged.contains { w in
-                Double(max(0, min(w.endTs, row.endTs) - max(w.startTs, row.startTs))) / length >= loggedCoverage
+                Double(max(0, min(w.upperBound, row.endTs) - max(w.lowerBound, row.startTs))) / length >= loggedCoverage
             }
             let state: State
             let own = self.answers(answers, track: track == .walk ? .walk : .heartRate, start: row.startTs, end: row.endTs)
@@ -83,8 +96,41 @@ public enum ActivitySuggestions {
             return Suggestion(track: track, start: row.startTs, end: row.endTs, avgBpm: row.avgBpm, load: row.load,
                               kinds: row.kinds.compactMap(ActivityDetectionScore.Kind.init(rawValue:)),
                               ruleVersion: row.ruleVersion, state: state, asks: candidate.asks(at: settings.level),
-                              dataThrough: dataThrough)
+                              dataThrough: dataThrough, strapStepsMissing: candidate.strapStepsMissing)
         }
+        // A heart-rate span right beside a walk the wearer already settled is that walk's edge, not a second
+        // activity: it follows the walk instead of asking again.
+        // Only a walk that is in the workouts (logged, or answered as a walk or sport, which saves one) counts, so
+        // "Already in your workouts" stays true; a walk answered as everyday or housework saved nothing.
+        let savedWalks = first.filter { s in
+            guard s.track == .walk else { return false }
+            switch s.state {
+            case .logged, .answered(.walk), .answered(.sport): return true
+            default: return false
+            }
+        }
+        return first.map { s in
+            guard s.track == .heartRate, s.state == .open,
+                  savedWalks.contains(where: { isWalkEdge(s, of: $0) })
+            else { return s }
+            return Suggestion(track: s.track, start: s.start, end: s.end, avgBpm: s.avgBpm, load: s.load, kinds: s.kinds,
+                              ruleVersion: s.ruleVersion, state: .logged, asks: s.asks, dataThrough: s.dataThrough,
+                              strapStepsMissing: s.strapStepsMissing)
+        }
+    }
+
+    /// Whether heart-rate span `s` is the edge of `walk`: it starts or ends within `besideWalkSeconds` of the walk,
+    /// and at most `walkEdgeSeconds` of it lies outside the walk.
+    static func isWalkEdge(_ s: Suggestion, of walk: Suggestion) -> Bool {
+        guard walk.start - besideWalkSeconds < s.end, s.start < walk.end + besideWalkSeconds else { return false }
+        let overlap = max(0, min(s.end, walk.end) - max(s.start, walk.start))
+        return (s.end - s.start) - overlap <= walkEdgeSeconds
+    }
+
+    /// Whether an open suggestion is still worth asking about: settled, above the wearer's level and from the last
+    /// `inboxOpenDays` days. The inbox, the Today prompt and the notification all ask through this one test.
+    static func isAskable(_ s: Suggestion, now: Int) -> Bool {
+        s.state == .open && s.asks && s.isSettled(now: now) && s.end > now - inboxOpenDays * 86_400
     }
 
     /// The answers a span resolves to: those of its track over the same stretch, not only those with its exact
@@ -94,17 +140,19 @@ public enum ActivitySuggestions {
         all.filter { $0.track == track && $0.candidateStartTs < end && $0.candidateEndTs > start }
     }
 
-    /// What the Today prompt and a notification ask about: open suggestions above the level that are settled,
+    /// What the Today prompt and a notification ask about: the askable ones (`isAskable`, the inbox's own test),
     /// newest first. `snoozed` are ids the wearer put off with "Later" in this launch.
     public static func toAsk(_ all: [Suggestion], now: Int, snoozed: Set<String> = []) -> [Suggestion] {
-        all.filter { $0.state == .open && $0.asks && $0.isSettled(now: now) && !snoozed.contains($0.id) }
+        all.filter { isAskable($0, now: now) && !snoozed.contains($0.id) }
             .sorted { $0.start > $1.start }
     }
 
     /// The inbox rows: the last `listDays` days, open first (newest first), then answered and logged ones.
     public static func inbox(_ all: [Suggestion], now: Int) -> [Suggestion] {
         let recent = all.filter { $0.end > now - listDays * 86_400 && $0.isSettled(now: now) }
-        let open = recent.filter { $0.state == .open }.sorted { $0.start > $1.start }
+        // Open ones only while they are worth asking: above the wearer's level and from the last few days.
+        let open = recent.filter { isAskable($0, now: now) }
+            .sorted { $0.start > $1.start }
         let rest = recent.filter { $0.state != .open }.sorted { $0.start > $1.start }
         return open + rest
     }
@@ -167,6 +215,7 @@ public enum ActivitySuggestions {
                                                 from: readFrom, to: now + 1)
         let restingByDay = try await restingByDay(store: store, deviceId: deviceId, computedId: computedId,
                                                   from: dayKey(readFrom, calendar), to: dayKey(now, calendar))
+        let phoneSteps = await phoneStepHours(store: store, from: firstDay, to: now + 1)
 
         var found: [ActivityCandidates.Candidate] = []
         var day = firstDay
@@ -178,7 +227,8 @@ public enum ActivitySuggestions {
                 let dayMinutes = slice(minutes, day, next)
                 let everyday = ActivityCandidates.everydayHRR(history: slice(minutes, day - 14 * 86_400, day),
                                                               restingHR: rest, hrMax: hrMax)
-                found += ActivityCandidates.candidates(dayMinutes, restingHR: rest, hrMax: hrMax, everydayHRR: everyday)
+                found += ActivityCandidates.candidates(dayMinutes, restingHR: rest, hrMax: hrMax,
+                                                       everydayHRR: everyday, phoneStepHours: phoneSteps)
             }
             day = next
         }
@@ -202,7 +252,23 @@ public enum ActivitySuggestions {
         let everyday = ActivityCandidates.everydayHRR(history: slice(minutes, dayStart - 14 * 86_400, dayStart),
                                                       restingHR: rest, hrMax: hrMax)
         return ActivityCandidates.candidates(slice(minutes, dayStart, dayEnd), restingHR: rest, hrMax: hrMax,
-                                             everydayHRR: everyday)
+                                             everydayHRR: everyday,
+                                             phoneStepHours: await phoneStepHours(store: store, from: dayStart,
+                                                                                  to: dayEnd))
+    }
+
+    /// The PHONE's own hourly steps over the window, for the walks the strap never delivered. Read from both
+    /// sources a phone can carry them in, Apple Health on iOS and Health Connect on Android, taking the
+    /// larger of the two for an hour rather than their sum: a phone and a watch writing the same hour are
+    /// the same steps twice (#589). The core owns the rule, each platform only fills the table.
+    static func phoneStepHours(store: WhoopStore, from: Int, to: Int) async -> [Int: Int] {
+        var out: [Int: Int] = [:]
+        for id in [MetricResolver.appleHealthSource, MetricResolver.healthConnectSource] {
+            for row in (try? await store.appleStepHours(deviceId: id, fromTs: from, toTs: to)) ?? [] {
+                out[row.ts] = max(out[row.ts] ?? 0, row.steps)
+            }
+        }
+        return out
     }
 
     /// The stored row of a computed candidate.
@@ -261,7 +327,7 @@ public enum ActivitySuggestions {
     }
 
     public static func dayKey(_ ts: Int, _ calendar: Calendar) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: TimeInterval(ts)))
+        let c = calendar.gregorianForDayKeys.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: TimeInterval(ts)))
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }
