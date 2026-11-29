@@ -2783,8 +2783,20 @@ final class AppModel: ObservableObject {
         // (deviceId, day, key) through the repo's live store handle: no new Repository API, no schema
         // change. The UserDefaults timestamp list and confirming buzz above retain the existing path.
         Task { [weak self] in
-            guard let self, let store = await self.repo.storeHandle() else { return }
-            _ = try? await store.upsertMetricSeries([mark.metricPoint, mark.instantPoint], deviceId: self.repo.deviceId)
+            guard let self else { return }
+            // The buzz above already told the wearer the mark registered, and the UserDefaults list did
+            // keep it — but the Sleep screen reads this typed row, so when the store refuses it the mark
+            // is simply absent there. Saying so in the log is the only honest account available on this
+            // path, which has no screen of its own to correct (the Sleep screen's own button takes its
+            // confirmation back instead). Without the line the two accounts differ and nothing says why.
+            let stored: Bool
+            if let store = await self.repo.storeHandle() {
+                stored = (try? await store.upsertMetricSeries([mark.metricPoint, mark.instantPoint],
+                                                              deviceId: self.repo.deviceId)) != nil
+            } else {
+                stored = false
+            }
+            if !stored { self.live.append(log: "Sleep mark not stored") }
         }
     }
 
@@ -3113,6 +3125,8 @@ final class AppModel: ObservableObject {
 
         let result = IllnessSignalEngine.evaluate(inputs, context: context, firedLabels: labels)
         illnessSignal = result
+        // Training Load plan, phase 2, Q22 rule 1: a raised signal turns the morning advice to rest.
+        TrainingGuidancePrefs.illnessRaised = result.level == .raised
         // The amber banner payload reflects the raised / already-unwell levels only (the calmer levels
         // surface in the Health hub's Heads-Up card, never as a scary banner).
         switch result.level {
@@ -3142,7 +3156,9 @@ final class AppModel: ObservableObject {
         StrainTargetNotifier.onDayUpdate(
             day: row.day,
             dayStrain21: row.strain.map { UnitFormatter.effortValue($0, scale: .whoop) },
-            target21: CoupledView.optimalStrainRange(recovery: row.recovery)?.lowerBound,
+            // Today's band as the morning advice capped it (Training Load plan, Q14), the one the ring shows.
+            target21: ((row.day == Repository.localDayKey(Date()) ? TrainingGuidanceAdviceStore.todayBand21() : nil)
+                ?? CoupledView.optimalStrainRange(recovery: row.recovery))?.lowerBound,
             enabled: behavior.strainTargetNudge)
     }
 

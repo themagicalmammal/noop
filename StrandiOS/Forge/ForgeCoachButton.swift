@@ -13,15 +13,13 @@ struct ForgeCoachButton: View {
 
     var body: some View {
         if let openCoach {
-            Button(action: { openCoach(CoachEntryPage(kind: page, day: day, suggestions: Self.suggestions(for: page))) }) {
-                Image(systemName: "sparkles")
-                    .font(.system(.body, weight: .semibold))
-                    .foregroundStyle(ForgeColor.text)
-                    .frame(width: 36, height: 36)
-                    .forgeGlassCapsule()
-                    .overlay(alignment: .topTrailing) { ForgeCoachUnseenDot() }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            Button(action: {
+                HelpTour.mark(.coach)
+                openCoach(CoachEntryPage(kind: page, day: day, suggestions: Self.suggestions(for: page)))
+            }) {
+                // The one control in the header's row that leads, on the accent (owner 2026-11-28).
+                ForgeHeaderIcon(symbol: "sparkles", prominent: true)
+                    .overlay(alignment: .topTrailing) { ForgeCoachUnseenDot().padding(4) }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Coach"))

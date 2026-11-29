@@ -91,6 +91,9 @@ struct ForgeTrainingView: View {
                     }.id("forge-training-top")
                     VStack(alignment: .leading, spacing: 14) {
                         weekHero
+                        // Training Load plan, phase 2: today's advice with its offers (Q5, Q26); "enough?" sits in
+                        // "Your week" under the goals (Q33), so the week is told in one section, not three.
+                        if let guidance = repo.trainingGuidance { TrainingAdviceCard(guidance: guidance, showPlanned: false) }
                         startRow
                         todayPlan
                         yourWeek
@@ -177,8 +180,9 @@ struct ForgeTrainingView: View {
         return String(localized: "\(total / 60) h \(String(format: "%02d", total % 60)) min")
     }
 
-    /// Quick starts as in the prototype: start a session (the shared start sheet picks the activity),
-    /// the interval timer, or live heart rate.
+    /// Quick starts as in the prototype: start a session (the shared start sheet picks the activity), add
+    /// one that already happened, or live heart rate. The interval timer and breathing are in Tools below;
+    /// as chips too they made five buttons before the plan (design critique 2026-11-28).
     private var startRow: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
@@ -191,9 +195,7 @@ struct ForgeTrainingView: View {
                     chipLabel("Add workout", "plus")
                 }
                 .buttonStyle(.plain)
-                quickChip("Intervals", "timer", MoreDestination.intervals)
                 quickChip("Live", "heart.fill", MoreDestination.live)
-                quickChip("Breathe", "wind", MoreDestination.breathe)
             }
         }
         .scrollIndicators(.hidden)
@@ -230,11 +232,12 @@ struct ForgeTrainingView: View {
                     .font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(ForgeColor.trainingAccent)
                 HStack(spacing: 12) {
+                    // The list rows' one mark: the symbol alone in its colour (design review 2026-11-28).
                     Image(systemName: "dumbbell.fill")
-                        .font(.system(.subheadline, weight: .semibold))
+                        .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(ForgeColor.effort)
-                        .frame(width: 38, height: 38)
-                        .background(Circle().fill(ForgeColor.effort.opacity(ForgeOpacity.wash)))
+                        .frame(width: 28, height: 28)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(routine.title).font(.system(.body, weight: .semibold)).foregroundStyle(ForgeColor.text)
                         Text("\(routine.exercises.count) exercises").font(ForgeFont.caption).foregroundStyle(ForgeColor.secondary)
@@ -275,6 +278,8 @@ struct ForgeTrainingView: View {
         VStack(alignment: .leading, spacing: 8) {
             sectionHeader("Your week", link: "Goals", route: TabRoute.goals)
             GoalsContextCard(context: .training)
+            // Under the goals, as the plan decided (Q33): an own weekly goal comes first.
+            if let guidance = repo.trainingGuidance { TrainingEnoughCard(guidance: guidance) }
         }
     }
 
@@ -399,13 +404,15 @@ struct ForgeTrainingView: View {
     private func workoutRow(_ row: WorkoutRow) -> some View {
         let tint = AppleInspiredColors.role(forSport: row.sport).color
         return HStack(spacing: 12) {
-            WorkoutTypeIcon(workoutType: row.sport, size: 16, weight: .semibold, color: tint)
-                .frame(width: 38, height: 38)
-                .background(Circle().fill(tint.opacity(ForgeOpacity.wash)))
+            // The list rows' one mark: the sport's symbol alone in its colour (design review 2026-11-28).
+            WorkoutTypeIcon(workoutType: row.sport, size: 20, weight: .semibold, color: tint)
+                .frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 1) {
-                Text(WorkoutSource.localizedDisplaySport(row.sport))
-                    .font(.system(.callout, weight: .semibold)).foregroundStyle(ForgeColor.text).lineLimit(1)
-                Text(detail(row)).font(ForgeFont.caption).foregroundStyle(ForgeColor.secondary).lineLimit(1)
+                // Two lines each, so a long name or a distance is not cut ("Funktionelles Krafttraini…",
+                // "10,1…"), design critique 2026-11-28.
+                Text(Repository.sessionName(row, titles: repo.sessionTitles))
+                    .font(.system(.callout, weight: .semibold)).foregroundStyle(ForgeColor.text).lineLimit(2)
+                Text(detail(row)).font(ForgeFont.caption).foregroundStyle(ForgeColor.secondary).lineLimit(2)
             }
             Spacer(minLength: 8)
             if let strain = row.strain {
@@ -465,25 +472,26 @@ struct ForgeTrainingView: View {
                 }
             }
             .buttonStyle(LiquidPressStyle())
+            // The symbols alone in their colours, as the Health and Sleep rows (design critique 2026-11-28).
             ForgeGroup {
                 NavigationLink(value: TabRoute.trainingLoad) {
                     ForgeRow(systemImage: "chart.bar.fill", tint: .red, title: String(localized: "Training load"),
-                             subtitle: String(localized: "Both lanes against your usual"))
+                             subtitle: String(localized: "Both lanes against your usual"), plainMark: true)
                 }
-                ForgeRowDivider()
+                ForgeRowDivider(inset: 56)
                 NavigationLink(value: ForgeRoute.strength) {
                     ForgeRow(systemImage: "dumbbell.fill", tint: .orange, title: String(localized: "Strength"),
-                             subtitle: String(localized: "Exercises, volume and muscle groups"))
+                             subtitle: String(localized: "Exercises, volume and muscle groups"), plainMark: true)
                 }
-                ForgeRowDivider()
+                ForgeRowDivider(inset: 56)
                 NavigationLink(value: TabRoute.cardio) {
                     ForgeRow(systemImage: "figure.run", tint: .green, title: String(localized: "Cardio"),
-                             subtitle: String(localized: "Runs, rides, swims and rows"))
+                             subtitle: String(localized: "Runs, rides, swims and rows"), plainMark: true)
                 }
-                ForgeRowDivider()
+                ForgeRowDivider(inset: 56)
                 NavigationLink(value: TabRoute.goals) {
                     ForgeRow(systemImage: "flag.fill", tint: .blue, title: String(localized: "Goals"),
-                             subtitle: String(localized: "This week, this month, long term"))
+                             subtitle: String(localized: "This week, this month, long term"), plainMark: true)
                 }
             }
             .buttonStyle(.plain)
@@ -496,22 +504,22 @@ struct ForgeTrainingView: View {
             ForgeGroup {
                 NavigationLink(value: ForgeRoute.weekPlan) {
                     ForgeRow(systemImage: "calendar.day.timeline.left", tint: ForgeColor.trainingAccent, title: String(localized: "This week's plan"),
-                             subtitle: String(localized: "Done and planned, day by day"))
+                             subtitle: String(localized: "Done and planned, day by day"), plainMark: true)
                 }
-                ForgeRowDivider()
+                ForgeRowDivider(inset: 56)
                 NavigationLink(value: MoreDestination.training) {
                     ForgeRow(systemImage: "calendar", tint: ForgeColor.trainingAccent, title: String(localized: "Plan and library"),
-                             subtitle: String(localized: "Schedule, routines, imports, past sessions"))
+                             subtitle: String(localized: "Schedule, routines, imports, past sessions"), plainMark: true)
                 }
-                ForgeRowDivider()
+                ForgeRowDivider(inset: 56)
                 NavigationLink(value: MoreDestination.intervals) {
                     ForgeRow(systemImage: "timer", tint: .orange, title: String(localized: "Interval timer"),
-                             subtitle: String(localized: "Rounds and breaks"))
+                             subtitle: String(localized: "Rounds and breaks"), plainMark: true)
                 }
-                ForgeRowDivider()
+                ForgeRowDivider(inset: 56)
                 NavigationLink(value: MoreDestination.breathe) {
                     ForgeRow(systemImage: "wind", tint: .teal, title: String(localized: "Breathe"),
-                             subtitle: String(localized: "Guided breathing"))
+                             subtitle: String(localized: "Guided breathing"), plainMark: true)
                 }
             }
             .buttonStyle(.plain)

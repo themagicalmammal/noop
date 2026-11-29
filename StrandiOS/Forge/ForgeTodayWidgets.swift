@@ -117,6 +117,19 @@ struct ForgeTodayWidget: Codable, Hashable, Identifiable {
     }
 }
 
+extension ForgeTodayWidget {
+    /// The widget an onboarding tile places (`OnboardingTile`), or nil for a kind this build cannot draw.
+    init?(onboarding tile: OnboardingTile) {
+        guard let kind = Kind(rawValue: tile.widgetKind) else { return nil }
+        if kind == .measure {
+            guard let key = tile.measureKey, let source = tile.measureSource else { return nil }
+            self.init(kind: .measure, key: key, source: source)
+        } else {
+            self.init(kind: kind)
+        }
+    }
+}
+
 /// The wearer's widgets, oldest first, kept as JSON in UserDefaults.
 @MainActor
 final class ForgeTodayWidgetStore: ObservableObject {
@@ -171,6 +184,8 @@ final class ForgeTodayWidgetStore: ObservableObject {
     }
 
     func add(_ w: ForgeTodayWidget) { widgets.append(w); save() }
+    /// The onboarding's proposal, kept by the wearer, in place of whatever was placed before (round 7).
+    func replace(with list: [ForgeTodayWidget]) { widgets = list; save() }
     func remove(_ id: UUID) { widgets.removeAll { $0.id == id }; save() }
 
     /// A resizable widget to its next size: small, two columns, the whole row.
@@ -305,7 +320,7 @@ struct ForgeTodayWidgetArea: View {
     @AppStorage(KeyMetricPrefs.columnsKey) private var columnsRaw = 0
     @AppStorage(ForgeTodayWidgetStore.belowTimelineKey) private var belowTimeline = false
     @AppStorage(ForgeTodayWidgetStore.showsTimelineKey) private var showsTimeline = true
-    @AppStorage(HealthspanFeature.defaultsKey) private var healthspanEnabled = false
+    private var healthspanEnabled: Bool { HealthspanFeature.isEnabled }
     @AppStorage(AppModel.cycleAwarenessKey) private var cycleEnabled = false
     @EnvironmentObject private var profile: ProfileStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1004,38 +1019,33 @@ struct ForgeCoachNoteWidget: View {
     }
 }
 
-/// What matters most right now, from the Momentum feed. Opens the Momentum page.
+/// What matters right now, from the Momentum feed: every current row, each with its own symbol and its headline, so the
+/// tile says at a glance what there is (owner 2026-11-28; until then it showed the first row and "N more"). A row
+/// swiped to the left leaves the tile for today; the Momentum page, which the tile opens, keeps every row in full.
 struct ForgeMomentumWidget: View {
     @ObservedObject private var store = MomentumStore.shared
+    @AppStorage(MomentumResolver.tileHiddenKey) private var tileHiddenRaw = ""
 
     var body: some View {
-        // Momentum's own colour; a neutral message's grey tone made the picture look switched off.
-        let tint = StrandPalette.metricAmber
+        let hidden = MomentumResolver.snoozedKinds(tileHiddenRaw)
+        let rows = store.messages.filter { !hidden.contains($0.kind.rawValue) }
         ForgeWidgetCard(title: String(localized: "Momentum"), route: MoreDestination.momentum) {
-            if let first = store.messages.first {
-                HStack(alignment: .top, spacing: 12) {
-                    TrendsChangeSummary.categoryMark("bolt.horizontal.fill", tint: tint, size: 40)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(first.headline).font(.system(.headline)).foregroundStyle(ForgeColor.text)
-                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        if !first.detail.isEmpty {
-                            Text(first.detail).font(ForgeFont.caption).foregroundStyle(ForgeColor.secondary)
-                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(rows, id: \.kind) { m in
+                        MomentumSwipeToHide(onHide: {
+                            withAnimation(.snappy) {
+                                tileHiddenRaw = MomentumResolver.snoozing(m.kind, into: tileHiddenRaw)
+                            }
+                        }) {
+                            row(m)
                         }
                     }
-                    Spacer(minLength: 0)
                 }
-                // The card shows one message; say that there are more behind it, so the page is worth opening.
-                if store.messages.count > 1 {
-                    Text("\(store.messages.count - 1) more").font(ForgeFont.caption).foregroundStyle(ForgeColor.tertiary)
-                }
-                // A goal-type message carries its progress: draw it.
-                if let progress = first.progress {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ProgressView(value: min(1, max(0, progress.fraction))).tint(tint)
-                        Text(verbatim: progress.label).font(ForgeFont.caption).foregroundStyle(ForgeColor.secondary)
-                    }
-                }
+            } else if !store.messages.isEmpty {
+                // Every row put away from the tile today: they are still on the page.
+                Text("All seen for today. The Momentum page keeps them.")
+                    .font(ForgeFont.caption).foregroundStyle(ForgeColor.secondary)
             } else {
                 // "Nothing stands out" is a finding; it is only said once the feed was read with days behind it.
                 // Before that, or with no days at all, the card says which it is (owner, 2026-11-25).
@@ -1043,6 +1053,26 @@ struct ForgeMomentumWidget: View {
                     .font(ForgeFont.caption).foregroundStyle(ForgeColor.secondary)
             }
         }
+    }
+
+    /// One row: the kind's symbol on its tone (`MomentumSymbol`, the page's own), the headline, the figure beside it.
+    private func row(_ m: MomentumMessage) -> some View {
+        // Momentum's own colour for a row without a verdict; a neutral grey made the symbol look switched off.
+        let tint = m.tone == .neutral ? StrandPalette.metricAmber : MomentumTint.color(for: m.tone)
+        return HStack(alignment: .center, spacing: 12) {
+            TrendsChangeSummary.categoryMark(MomentumSymbol.name(for: m.kind), tint: tint, size: 32)
+            Text(m.headline)
+                .font(.system(.subheadline, weight: .medium))
+                .foregroundStyle(ForgeColor.text)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let delta = m.deltaText {
+                Text(delta).font(ForgeFont.caption.weight(.semibold)).foregroundStyle(ForgeColor.secondary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -1691,7 +1721,7 @@ struct ForgeLastWorkoutWidget: View {
                     .frame(width: 40, height: 40)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(WorkoutSource.localizedDisplaySport(row.sport))
+                    Text(Repository.sessionName(row, titles: repo.sessionTitles))
                         .font(.system(.headline)).foregroundStyle(ForgeColor.text).lineLimit(1)
                     Text(verbatim: LiquidTodayView.workoutDayText(start) + " "
                          + start.formatted(.dateTime.hour().minute().locale(AppLanguage.activeLocale))
@@ -1841,7 +1871,7 @@ struct ForgeWidgetGallery: View {
     @EnvironmentObject private var profile: ProfileStore
     @AppStorage(AppModel.cycleAwarenessKey) private var cycleEnabled = false
     @AppStorage(CoachFeaturePrefs.enabledKey) private var coachFeatureEnabled = false
-    @AppStorage(HealthspanFeature.defaultsKey) private var healthspanEnabled = false
+    private var healthspanEnabled: Bool { HealthspanFeature.isEnabled }
     @EnvironmentObject private var repo: Repository
     /// Whether anything has been eaten at all, which decides if the Nutrition tile is offered.
     @State private var foodLogged = false

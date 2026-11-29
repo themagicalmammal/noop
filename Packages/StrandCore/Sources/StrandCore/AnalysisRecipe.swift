@@ -284,7 +284,19 @@ public enum AnalysisRecipe {
     // almost whole instead of moving the value by 18 % (the owner was priced at 208.7 kg for six weeks after
     // weighing 205.6). The full rebuild prices every day's `activeKcalEst` and detected workouts again with
     // that weight; no weigh-in is rewritten, and daily weigh-ins resolve exactly as before.
-    public static let currentVersion = 38
+    // AI-39 (2026-11-28, fork, Training Load plan §8 Q20) stores each day's active minutes: minutes at 40 % of
+    // the heart-rate reserve and above, inside sessions by heart rate alone and outside them only where the
+    // strap counted steps in the same minute (`ActiveMinutes.day`, four `active_min_*` series under the
+    // computed id). "Enough?" reads them for the WHO weekly minutes. Its own number because AI-38 has shipped:
+    // the testing build of 2026-11-28 (`a4aa0ab71`) carries it. The full rebuild scores every day again, which
+    // writes the four series for the whole history; no stored input is rewritten.
+    // AI-39 also stages a night from heart rate when the NIGHT has no motion (written 2026-11-17 for #2890,
+    // merged 2026-11-28): the gate used to count gravity across the whole 54-hour read window, so a strap
+    // whose history offload stalled kept rows from the day before yesterday in the window while the night
+    // itself had none, and every following night scored as nothing at all (`SleepStager.nightMotionRows`).
+    // Nights that scored blank for that reason gain a heart-rate-staged night on the rebuild; a night with
+    // motion of its own is untouched. It rides on AI-39, which is in no release or testing build yet.
+    public static let currentVersion = 39
 
     /// The first recipe whose migration is the full rebuild. A store below it may still owe the legacy
     /// repairs of older recipes, which fix stored inputs rather than derive anything (`LegacyRepair`).
