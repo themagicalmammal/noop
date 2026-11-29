@@ -104,11 +104,21 @@ struct MomentumView: View {
                             .font(StrandFont.subhead.weight(.semibold))
                             .foregroundStyle(StrandPalette.textPrimary)
                             .multilineTextAlignment(.leading)
+                        // Whole, never cut to two lines (owner 2026-11-28): the row says all it has to say
+                        // without a tap, and what to do about it with it.
                         Text(m.detail)
                             .font(StrandFont.caption)
                             .foregroundStyle(StrandPalette.textSecondary)
                             .multilineTextAlignment(.leading)
-                            .lineLimit(isOpen ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let line = m.actionLine, !line.isEmpty {
+                            Text(line)
+                                .font(StrandFont.caption.weight(.medium))
+                                .foregroundStyle(StrandPalette.textPrimary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 2)
+                        }
                     }
                     Spacer(minLength: NoopMetrics.space1)
                     if let delta = m.deltaText {
@@ -124,17 +134,14 @@ struct MomentumView: View {
             .accessibilityAddTraits(isOpen ? .isSelected : [])
             if isOpen {
                 VStack(alignment: .leading, spacing: NoopMetrics.space2) {
-                    if let line = m.actionLine {
-                        Text(line)
-                            .font(StrandFont.footnote)
-                            .foregroundStyle(StrandPalette.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                     evidence(m)
                     if let action = m.action, availableDestinations.contains(action.destination) {
                         Button(action.title) { onAction(action.destination) }
                             .buttonStyle(.noopSecondary)
                     }
+                    // A question about this row takes the row's own words and figures along
+                    // (`MomentumCoachContext`), so the coach answers about what the reader just opened.
+                    CoachCardButton(context: MomentumCoachContext.card(m))
                 }
                 .padding(.leading, 52)
                 .padding(.bottom, NoopMetrics.space2)
@@ -375,6 +382,54 @@ struct MomentumView: View {
     private func tint(_ m: MomentumMessage) -> Color { MomentumTint.color(for: m.tone) }
 }
 
+// MARK: - Swipe to hide
+
+/// A row of the Momentum tile on Today that is put away for today by swiping it to the left, as a notification is.
+/// The Momentum page keeps every row (owner 2026-11-28: the page is where they are kept, the tile is what is new). Past a third of the
+/// row's width it slides out and `onHide` runs; short of that it springs back. Only horizontal drags count, so the
+/// page still scrolls under a finger moving up or down.
+struct MomentumSwipeToHide<Content: View>: View {
+    let onHide: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var offset: CGFloat = 0
+    @State private var width: CGFloat = 1
+
+    var body: some View {
+        content()
+            .offset(x: offset)
+            .opacity(1 - min(Double(-offset / max(width, 1)), 1) * 0.6)
+            .background(alignment: .trailing) {
+                Image(systemName: "eye.slash")
+                    .font(StrandFont.subhead.weight(.semibold))
+                    .foregroundStyle(StrandPalette.textTertiary)
+                    .padding(.trailing, NoopMetrics.space3)
+                    .opacity(offset < -24 ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+            .background(GeometryReader { proxy in
+                Color.clear.onAppear { width = proxy.size.width }
+            })
+            // Beside the row's own tap, not under it: as a plain `.gesture` the row's button took the drag and a
+            // swipe opened the row instead (seen in the simulator, 2026-11-28).
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24)
+                    .onChanged { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        offset = min(0, value.translation.width)
+                    }
+                    .onEnded { value in
+                        if value.translation.width < -width / 3 || value.predictedEndTranslation.width < -width * 0.6 {
+                            withAnimation(.snappy) { offset = -width }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { onHide() }
+                        } else {
+                            withAnimation(.snappy) { offset = 0 }
+                        }
+                    }
+            )
+            .accessibilityAction(named: Text("Hide this message for today")) { onHide() }
+    }
+}
+
 // MARK: - Grouping
 
 /// The headings the dashboard groups under — the same ladder `MomentumKind.tier` ranks by, given words.
@@ -427,28 +482,38 @@ enum MomentumTint {
 /// Kind → SF Symbol, likewise shared. Exhaustive (no `default`) so a kind added later has to choose its
 /// own symbol rather than silently inheriting a generic one.
 enum MomentumSymbol {
+    /// Reviewed one kind at a time on 2026-11-28 (owner: "ein passendes Icon, das gut aussieht"): every kind has its
+    /// own symbol, filled, so the eye can tell a sleep debt from a bedtime and a rest day from a health warning, which
+    /// shared a triangle and a moon before. Android's `momentumIcon` names the nearest Material icon for each.
     static func name(for kind: MomentumKind) -> String {
         switch kind {
-        case .statusOverride:     return "pause.circle"
-        case .calibrating:        return "gauge.with.dots.needle.bottom.50percent"
+        case .statusOverride:     return "pause.circle.fill"
+        case .calibrating:        return "gauge.with.dots.needle.33percent"
         case .planDeviation:      return "calendar.badge.exclamationmark"
         case .weeklyTrainingGoal: return "calendar.badge.checkmark"
-        case .milestone:          return "flag"
-        case .weightMilestone:    return "scalemass"
-        case .restDayNeeded:      return "exclamationmark.triangle"
-        case .recoveryRead:       return "heart"
+        case .milestone:          return "flag.checkered"
+        case .weightMilestone:    return "scalemass.fill"
+        case .restDayNeeded:      return "figure.mind.and.body"
+        case .recoveryRead:       return "bolt.heart.fill"
         case .trainingSuggestion: return "figure.run"
         case .stepGoal:           return "figure.walk"
-        case .stepsBelowUsual:    return "figure.walk.motion"
-        case .sleepCatchUp:       return "bed.double"
-        case .streak:             return "flame"
+        case .stepsBelowUsual:    return "shoeprints.fill"
+        case .sleepCatchUp:       return "bed.double.fill"
+        case .streak:             return "flame.fill"
+        // Not the waveform: that is the coach's own mark, and an HRV row wearing it read as a coach message.
         case .hrvTrend:           return "chart.line.uptrend.xyaxis"
         case .healthAlert:        return "exclamationmark.triangle.fill"
-        case .bedtimeTarget:      return "moon.zzz"
+        case .bedtimeTarget:      return "moon.zzz.fill"
         case .strapBattery:       return "battery.25"
-        case .cyclePhase:         return "drop.degreesign"
+        case .cyclePhase:         return "drop.fill"
         case .goalCheckIn:        return "target"
         }
+    }
+
+    /// The kind behind a timeline notice built from a Momentum message (`ForgeNotices.key`: the kind, or the kind
+    /// and the template headline for goals), so the notice and the hint card wear the row's own symbol.
+    static func kind(forNoticeKey key: String) -> MomentumKind? {
+        MomentumKind(rawValue: String(key.split(separator: "|", maxSplits: 1).first ?? ""))
     }
 }
 

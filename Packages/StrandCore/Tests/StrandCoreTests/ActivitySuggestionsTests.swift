@@ -92,15 +92,21 @@ final class ActivitySuggestionsTests: XCTestCase {
         XCTAssertEqual(S.toAsk(resolve(through: nil), now: later).map(\.start), [10_000], "before the first refresh")
     }
 
-    func testAMixedWayIsAskedBelowTheLoadExceptAtOnlyClear() {
+    func testAHeartRateSpanBelowTheLoadIsNotAskedHoweverMuchOfItWasWalked() {
+        // There is no mixed way any more (rule activity-v3): a way with a stop in it is two walks on the
+        // walk track, so a share of walking never lets a heart-rate span past its load.
         let rows = [candidate(10_000, load: 35, kinds: ["walk", "strength", "other"], share: 0.6),
                     candidate(20_000, load: 35, share: 0.5), candidate(30_000, load: 35)]
         func asks(_ level: ActivityCandidates.Level) -> [Bool] {
             S.resolve(candidates: rows, answers: [], workouts: [], settings: .init(level: level)).map(\.asks)
         }
-        XCTAssertEqual(asks(.more), [true, false, false], "more than half, and an unknown share is not")
-        XCTAssertEqual(asks(.balanced), [true, false, false])
+        XCTAssertEqual(asks(.more), [false, false, false])
+        XCTAssertEqual(asks(.balanced), [false, false, false])
         XCTAssertEqual(asks(.onlyClear), [false, false, false])
+        let walk = [candidate(40_000, track: "walk", load: 12, kinds: ["walk"], share: 0.9)]
+        XCTAssertEqual(S.resolve(candidates: walk, answers: [], workouts: [],
+                                 settings: .init(level: .onlyClear)).map(\.asks), [true],
+                       "a walk is asked about at every level")
     }
 
     func testARefreshRecordsTheNewestMinuteItSawForThatDevice() async throws {
@@ -124,9 +130,53 @@ final class ActivitySuggestionsTests: XCTestCase {
         let a = S.answer(S.resolve(candidates: [rows[0]], answers: [], workouts: [], settings: .init())[0],
                          .sport, sport: "Strength Training", origin: .today, shownAt: nil, now: 50_000, workout: nil)
         let all = S.resolve(candidates: rows, answers: [a], workouts: [], settings: .init())
-        XCTAssertEqual(S.inbox(all, now: 60_000).map(\.start), [30_000, 20_000, 10_000])
+        XCTAssertEqual(S.inbox(all, now: 60_000).map(\.start), [20_000, 10_000],
+                       "an open span below the wearer's level is not asked about, so the inbox leaves it out")
         XCTAssertEqual(S.forSheet(all, dayStart: 0, dayEnd: 86_400).map(\.start), [20_000, 30_000],
                        "the sheet offers spans below the level too, never answered ones")
+    }
+
+    // Real data 2026-11-28: strength sessions logged in NOOP's own logger sat open in the inbox for days, heart-rate
+    // edges of confirmed walks asked a second time, and week-old open spans filled the inbox.
+
+    func testASessionLoggedInTheTrainingLoggerCountsAsLogged() {
+        let all = S.resolve(candidates: [candidate(10_000, minutes: 60)], answers: [], workouts: [],
+                            sessions: [10_500..<13_000], settings: .init())
+        XCTAssertEqual(all.first?.state, .logged)
+    }
+
+    func testAHeartRateSpanBesideASettledWalkFollowsTheWalk() {
+        let walk = candidate(20_000, minutes: 30, track: "walk", kinds: ["walk"])
+        let edge = candidate(20_000 + 30 * 60 + 120, minutes: 20)
+        let far = candidate(40_000, minutes: 20)
+        let walkAnswer = S.answer(S.resolve(candidates: [walk], answers: [], workouts: [], settings: .init())[0],
+                                  .walk, sport: nil, origin: .today, shownAt: nil, now: 50_000, workout: nil)
+        let all = S.resolve(candidates: [walk, edge, far], answers: [walkAnswer], workouts: [], settings: .init())
+        XCTAssertEqual(all.map(\.state), [.answered(.walk), .logged, .open])
+        // A run straight after the walk is its own activity, not the walk's edge.
+        let run = candidate(20_000 + 30 * 60 + 300, minutes: 40)
+        XCTAssertEqual(S.resolve(candidates: [walk, run], answers: [walkAnswer], workouts: [], settings: .init())
+                        .map(\.state), [.answered(.walk), .open])
+        // A walk answered as everyday saved no workout, so its edge is not "already in your workouts".
+        let everyday = S.answer(S.resolve(candidates: [walk], answers: [], workouts: [], settings: .init())[0],
+                                .everyday, sport: nil, origin: .today, shownAt: nil, now: 50_000, workout: nil)
+        XCTAssertEqual(S.resolve(candidates: [walk, edge], answers: [everyday], workouts: [], settings: .init())
+                        .map(\.state), [.answered(.everyday), .open])
+    }
+
+    func testTheTodayPromptAsksOnlyWhatTheInboxShows() {
+        let day = 86_400
+        let all = S.resolve(candidates: [candidate(0), candidate(5 * day)], answers: [], workouts: [], settings: .init())
+        XCTAssertEqual(S.toAsk(all, now: 6 * day).map(\.start), [5 * day])
+        XCTAssertEqual(S.toAsk(all, now: 6 * day).map(\.id), S.inbox(all, now: 6 * day).filter { $0.state == .open }.map(\.id))
+    }
+
+    func testAnOpenSpanLeavesTheInboxAfterThreeDays() {
+        let day = 86_400
+        let old = candidate(0)
+        let recent = candidate(5 * day)
+        let all = S.resolve(candidates: [old, recent], answers: [], workouts: [], settings: .init())
+        XCTAssertEqual(S.inbox(all, now: 6 * day).map(\.start), [5 * day])
     }
 
     /// Two weeks back from 2026-10-31 cross the end of summer time in Berlin: the refresh must still reach today.

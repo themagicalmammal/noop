@@ -38,6 +38,10 @@ public struct StoreReader: Sendable {
     }
     /// `yyyy-MM-dd` in the device's local zone, matching how `DailyMetric.day` is stored.
     public static func localDayKey(_ date: Date) -> String { dayKeyFormatter.string(from: date) }
+    /// The local midnight a `yyyy-MM-dd` key names, read with the same fixed calendar `localDayKey` writes with.
+    /// A formatter left on the device's calendar reads "2026-11-28" as a Buddhist year on a Thai iPhone (the
+    /// default there), 543 years off, so every key a screen parsed by itself missed its day.
+    public static func localDay(fromKey key: String) -> Date? { dayKeyFormatter.date(from: key) }
     private static let dayKeyFormatter: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f
     }()
@@ -174,6 +178,19 @@ public struct StoreReader: Sendable {
     /// onset: imported blocks of the whole union, then computed blocks for the days no import covers, each layer
     /// with near-identical cross-source copies collapsed. All blocks of a day stay (a split night and a nap
     /// both), and days the wearer deleted (`suppressedWakeDays`, local end-day keys) are left out.
+    ///
+    /// The day-level rule drops the app's own re-staging of a day an import already covers. It must NOT drop
+    /// a block the WEARER entered: `addManualNap` writes into the computed namespace, and a day with a
+    /// recorded night always has an imported block — which is every day someone would add a nap to. The nap
+    /// was stored, the day's figures moved with it, and the list it should appear in never showed it, so the
+    /// app told the wearer there was no nap on a day they had just described (#49). A hand-entered block is
+    /// a statement, not a second reading of one.
+    ///
+    /// But `userEdited` is also set by every bed or wake correction of a computed night, so the exception is
+    /// held to blocks that lie over NO imported block. A night the wearer corrected and an import that later
+    /// covers the same hours are two readings of one night, and the import wins as it does everywhere else;
+    /// keeping both would show the night twice. A hand-entered sleep passes, because "Add a sleep" refuses
+    /// hours a sleep already holds.
     public func allSleepSessions(from: Int, to: Int, suppressedWakeDays: Set<String> = []) async -> [CachedSleepSession] {
         func endDayKey(_ s: CachedSleepSession) -> String {
             let offsetSec = TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: TimeInterval(s.endTs)))
@@ -188,7 +205,12 @@ public struct StoreReader: Sendable {
             cal.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(s.endTs)))
         }
         let importedDays = Set(imported.map(endDay))
-        let computedKept = computed.filter { !importedDays.contains(endDay($0)) }
+        let computedKept = computed.filter { block in
+            guard importedDays.contains(endDay(block)) else { return true }
+            return block.userEdited && !imported.contains {
+                $0.effectiveStartTs < block.endTs && $0.endTs > block.effectiveStartTs
+            }
+        }
         return (imported + computedKept).sorted { $0.effectiveStartTs < $1.effectiveStartTs }
     }
 
@@ -398,6 +420,15 @@ public struct StoreReader: Sendable {
             offset += pageSize
         }
         return values
+    }
+
+    /// The names of the strength sessions starting in the window, keyed by
+    /// `NativeTrainingProjection.titleKey`, so the Workouts lists can show "Push day" where the row's sport
+    /// says only "Strength Training".
+    public func sessionTitles(from lo: Int, to hi: Int) async -> [String: String] {
+        let native = await pagedNativeWorkoutRows(from: lo, to: hi)
+        let hevy = (try? await store.hevyWorkouts(from: lo, to: hi, limit: 5_000)) ?? []
+        return NativeTrainingProjection.sessionTitles(native: native, hevy: hevy)
     }
 
     /// Every native session starting in the window, paged. Not private: `WorkoutHeartRateFills.fillRecorded`

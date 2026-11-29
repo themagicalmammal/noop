@@ -275,6 +275,10 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
         if (s == null) return@Column
         // The new design opens on the week's workouts, then starting, as iOS's `weekHero` over `startRow`.
         if (ForgeDesign.preview) TrainingWeekHero(s.week, viewModel)
+        // Training Load plan, phase 2: today's advice with its offers (Q5, Q26); "enough?" sits under the week's
+        // goals (Q33), as iOS, so the week is told in one section, not three.
+        val guidance = rememberTrainingGuidance()
+        guidance?.let { ForgeAdviceCard(it, showPlanned = false) }
         val live = activeWorkout
         if (s.hasDraft || live != null) {
             InProgressCard(subtitle = live?.sport?.name, onResume = {
@@ -282,14 +286,13 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
             })
         } else if (ForgeDesign.preview) {
             // The new design starts from a row of capsules, as iOS's `startRow`: start (the shared start sheet picks
-            // the activity), add one that already happened, then the interval timer, live heart rate and breathing.
+            // the activity), add one that already happened, then live heart rate. The interval timer and breathing
+            // are in Tools below (design critique 2026-11-28).
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StartChip(stringResource(R.string.forge_qa_start_workout), Icons.Rounded.PlayArrow) { showAll = true }
                 StartChip(stringResource(R.string.l10n_workouts_screen_add_workout_a196a2cc), Icons.Rounded.Add) { addingWorkout = true }
-                StartChip(stringResource(R.string.nav_intervals), Icons.Rounded.Timer) { page = TrainingPage.Intervals }
                 StartChip(stringResource(R.string.nav_live), Icons.Rounded.Favorite) { page = TrainingPage.Live }
-                StartChip(stringResource(R.string.nav_breathe), Icons.Rounded.Air) { page = TrainingPage.Breathe }
             }
             // Today's routine from the plan, ready to start, as iOS's `todayPlan`.
             // Only what is still to do: a routine already run today no longer offers its Start.
@@ -319,8 +322,13 @@ fun ForgeTrainingScreen(padding: PaddingValues, viewModel: AppViewModel) {
                     more.push(MoreRoute.Dest(MoreDest.Goals))
                 }
                 ForgeGoalsContextCard("training")
+                // Under the goals, as the plan decided (Q33): an own weekly goal comes first.
+                guidance?.let { ForgeEnoughCard(it) }
             }
-        } else ForgeGoalsContextCard("training")
+        } else {
+            ForgeGoalsContextCard("training")
+            guidance?.let { ForgeEnoughCard(it) }
+        }
 
         // The planned week (the schedule), after starting; the new design opens it from Tools, as iOS does.
         if (!ForgeDesign.preview) Section(stringResource(R.string.forge_th_this_week), stringResource(R.string.forge_th_schedule),
@@ -688,12 +696,12 @@ private fun InProgressCard(subtitle: String?, onResume: () -> Unit) {
         Text(stringResource(R.string.forge_th_in_progress), style = Forge.type.headline, color = Forge.colors.text)
         if (subtitle != null) Text(subtitle, style = Forge.type.subhead, color = Forge.colors.textSecondary)
         Spacer(Modifier.height(ForgeMetrics.space3))
-        Row(Modifier.fillMaxWidth().background(Forge.colors.accent, RoundedCornerShape(12.dp)).clickable(onClick = onResume)
+        Row(Modifier.fillMaxWidth().background(ForgeTokens.StrandPalette.forgeTrainingAccent.resolve(), RoundedCornerShape(12.dp)).clickable(onClick = onResume)
                 .padding(vertical = ForgeMetrics.space3),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Forge.colors.onAccent)
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = ForgeTokens.StrandPalette.forgeOnTrainingAccent.resolve())
             Spacer(Modifier.width(ForgeMetrics.space2))
-            Text(stringResource(R.string.forge_th_resume), style = Forge.type.headline, color = Forge.colors.onAccent)
+            Text(stringResource(R.string.forge_th_resume), style = Forge.type.headline, color = ForgeTokens.StrandPalette.forgeOnTrainingAccent.resolve())
         }
     }
 }

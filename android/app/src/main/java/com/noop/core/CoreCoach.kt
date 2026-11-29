@@ -54,6 +54,33 @@ object CoreCoach {
         return configure(ctx, settings, com.noop.ui.forge.dismissedTrainingWorkouts(ctx))
     }
 
+    /**
+     * The day's Momentum rows in the coach's own words (`MomentumWords` in the core), written once a day after the
+     * feed was read. True when new words were stored, so the screen reads the feed again. Blocking for one model call.
+     */
+    suspend fun wordMomentum(context: Context): Boolean {
+        if (!SwiftCore.available || !configureFromStores(context)) return false
+        return call("coach.momentumWords", "{}")?.optBoolean("wrote") ?: false
+    }
+
+    /** The coach's words under today's advice [key] and the note they are, or null when there are none for it. */
+    fun adviceWords(key: String): Pair<String, String>? {
+        if (key.isEmpty()) return null
+        val o = call("coach.adviceWords", JSONObject().put("key", key).toString()) ?: return null
+        val text = o.optString("text"); val id = o.optString("messageId")
+        return if (text.isEmpty() || id.isEmpty()) null else text to id
+    }
+
+    /** A Momentum row as the card "Ask coach" hands over (`MomentumCoachContext`): its title and summary. */
+    fun momentumContext(m: CoreMomentum.Message): Pair<String, String>? {
+        val args = JSONObject().put("kind", m.kind).put("tone", m.tone).put("headline", m.headline)
+            .put("detail", m.detail).put("actionLine", m.actionLine).put("deltaText", m.deltaText)
+            .put("progress", m.progress).put("progressLabel", m.progressLabel)
+        val o = call("coach.momentumContext", args.toString()) ?: return null
+        if (o.has("error")) return null
+        return o.optString("title") to o.optString("summary")
+    }
+
     /** The morning brief from the shared coach, or null when the core cannot write one (no store, no key, no consent). */
     suspend fun brief(context: Context): String? {
         if (!SwiftCore.available || !configureFromStores(context)) return null
@@ -425,7 +452,9 @@ object CoreCoach {
                 ChatMsg.Saved(f.getString("id"), f.getString("line"), f.optString("text"), f.optBoolean("confirmed")) } }
             ChatMsg(id = m.getString("id"), role = m.getString("role"), text = m.getString("text"), saved = saved,
                     date = m.optDouble("date", 0.0), gotInTouch = opt(m, "gotInTouch"), evidenceHeader = opt(m, "evidenceHeader"),
-                    evidence = (0 until (ev?.length() ?: 0)).map { ev!!.getString(it) }, chart = chart, card = card)
+                    evidence = (0 until (ev?.length() ?: 0)).map { ev!!.getString(it) }, chart = chart, card = card,
+                    showMeTarget = m.optJSONObject("showMe")?.optString("target")?.takeIf { it.isNotEmpty() },
+                    showMeLabel = o.optString("showMeLabel"))
         }
         val error = if (o.isNull("error")) null else o.optString("error").takeIf { it.isNotEmpty() }
         return State(messages, o.optBoolean("sending"), error, o.optBoolean("configured"), o.optString("name"),

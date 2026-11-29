@@ -32,25 +32,29 @@ enum ForgeFocusArea: String, CaseIterable, Hashable, Identifiable {
         }
     }
 
+    /// Apple Health's category symbols. The tile draws them bold, so the two figures carry as much weight as the
+    /// filled heart, moon and head beside them (owner, 2026-11-28).
     var symbol: String {
         switch self {
         case .fitness: return "figure.run"
         case .sleep: return "moon.fill"
         case .vitals: return "heart.fill"
-        case .body: return "figure.stand"
-        case .mind: return "brain.head.profile"
+        case .body: return "figure"
+        case .mind: return "brain.head.profile.fill"
         case .more: return "square.grid.2x2.fill"
         }
     }
 
+    /// The app's own colours (Effort, Rest, the heart, Charge), teal for the mind as Apple Health's
+    /// Mental Wellbeing, and none for More, which is a way on rather than a category.
     var tint: Color {
         switch self {
         case .fitness: return ForgeColor.effort
         case .sleep: return ForgeColor.rest
-        case .vitals: return ForgeColor.charge
-        case .body: return .purple
+        case .vitals: return StrandPalette.liquidHeart
+        case .body: return ForgeColor.charge
         case .mind: return .teal
-        case .more: return ForgeColor.accent
+        case .more: return ForgeColor.secondary
         }
     }
 
@@ -84,7 +88,7 @@ private struct FocusLink: Identifiable {
 struct ForgeFocusView: View {
     let area: ForgeFocusArea
     @EnvironmentObject private var repo: Repository
-    @AppStorage(HealthspanFeature.defaultsKey) private var healthspanEnabled = false
+    private var healthspanEnabled: Bool { HealthspanFeature.isEnabled }
     @AppStorage(AppModel.cycleAwarenessKey) private var cycleEnabled = false
     @AppStorage(AppModel.cycleAwarenessHiddenKey) private var cycleHidden = false
     @EnvironmentObject private var profile: ProfileStore
@@ -98,6 +102,30 @@ struct ForgeFocusView: View {
         let metric: MetricDescriptor
         let values: [Double]
         var id: String { metric.id }
+    }
+
+    private enum Cell: Identifiable {
+        case metric(Tile)
+        case energy
+        var id: String { if case .metric(let t) = self { return t.id } else { return "energy" } }
+    }
+
+    @ViewBuilder private func cell(_ c: Cell) -> some View {
+        switch c {
+        case .metric(let t):
+            NavigationLink(value: TabRoute.metricSourced(key: t.metric.key, source: t.metric.source)) {
+                ForgeMetricTile(label: t.metric.title, value: Self.format(t.values.last, t.metric),
+                                unit: Self.unit(t.metric), trend: Array(t.values.suffix(30)), tint: area.tint)
+            }
+            .buttonStyle(LiquidPressStyle())
+        case .energy:
+            NavigationLink(value: TabRoute.energy) {
+                ForgeMetricTile(label: String(localized: "Energy"),
+                                value: energyTotals.last.map { Int($0.rounded()).formatted(.number.locale(AppLanguage.activeLocale)) },
+                                unit: "kcal", trend: Array(energyTotals.suffix(30)), tint: StrandPalette.forgeEnergyActive)
+            }
+            .buttonStyle(LiquidPressStyle())
+        }
     }
 
     private var tiles: [Tile] {
@@ -116,21 +144,15 @@ struct ForgeFocusView: View {
                 ForgeDetailHeader(overline: nil, title: area.title, scrolledPast: $scrolledPast, picture: PagePicture(symbol: area.symbol, accent: "", tint: area.tint))
                 let tiles = self.tiles
                 if !tiles.isEmpty || !energyTotals.isEmpty {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        ForEach(tiles) { t in
-                            NavigationLink(value: TabRoute.metricSourced(key: t.metric.key, source: t.metric.source)) {
-                                ForgeMetricTile(label: t.metric.title, value: Self.format(t.values.last, t.metric),
-                                                unit: Self.unit(t.metric), trend: Array(t.values.suffix(30)), tint: area.tint)
+                    // Two to a row; an odd last tile takes the whole row instead of standing half-width beside a
+                    // gap (design review 2026-11-28: Mind's single stress tile, Body's lone Energy tile).
+                    let cells: [Cell] = tiles.map(Cell.metric) + (energyTotals.isEmpty ? [] : [.energy])
+                    VStack(spacing: 12) {
+                        ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { i in
+                            HStack(spacing: 12) {
+                                cell(cells[i])
+                                if i + 1 < cells.count { cell(cells[i + 1]) }
                             }
-                            .buttonStyle(LiquidPressStyle())
-                        }
-                        if !energyTotals.isEmpty {
-                            NavigationLink(value: TabRoute.energy) {
-                                ForgeMetricTile(label: String(localized: "Energy"),
-                                                value: energyTotals.last.map { Int($0.rounded()).formatted(.number.locale(AppLanguage.activeLocale)) },
-                                                unit: "kcal", trend: Array(energyTotals.suffix(30)), tint: StrandPalette.forgeEnergyActive)
-                            }
-                            .buttonStyle(LiquidPressStyle())
                         }
                     }
                 } else if loaded, !area.metrics.isEmpty {
@@ -259,18 +281,28 @@ struct ForgeFocusView: View {
 /// One focus tile on the Health tab: the area's symbol, name and what it holds.
 struct ForgeFocusTile: View {
     let area: ForgeFocusArea
+    /// The symbol grows with the text size, as the title under it does (not private, so the memberwise
+    /// initialiser stays internal).
+    @ScaledMetric(relativeTo: .title2) var markSize: CGFloat = 24
+    @ScaledMetric(relativeTo: .title2) var markHeight: CGFloat = 28
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // The area's symbol on its colour, as Apple Health marks a category (owner, 2026-11-25): the sparkles
-            // and glow around it read as generated art.
-            TrendsChangeSummary.categoryMark(area.symbol, tint: area.tint, size: 40)
-            Text(area.title).font(.system(.callout, weight: .semibold)).foregroundStyle(ForgeColor.text)
-                .lineLimit(2).multilineTextAlignment(.leading)
-            Text(area.subtitle).font(ForgeFont.caption).foregroundStyle(ForgeColor.secondary)
-                .lineLimit(2).multilineTextAlignment(.leading)
+        VStack(alignment: .leading, spacing: 12) {
+            // The area's symbol alone in its colour, as Apple Health lists its categories (owner, 2026-11-28): a
+            // white symbol on a coloured square in every tile read as generated art, like the sparkles before it.
+            Image(systemName: area.symbol)
+                .font(.system(size: markSize, weight: .bold))
+                .foregroundStyle(area.tint)
+                .frame(height: markHeight, alignment: .leading)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(area.title).font(.system(.callout, weight: .semibold)).foregroundStyle(ForgeColor.text)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Text(area.subtitle).font(ForgeFont.caption).foregroundStyle(ForgeColor.secondary)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
         .forgeCard(radius: ForgeRadius.card, padding: 16)
         .accessibilityElement(children: .combine)
     }

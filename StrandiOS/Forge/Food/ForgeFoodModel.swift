@@ -105,6 +105,8 @@ final class ForgeFoodModel {
     var badges: FoodBadges.Summary?
     /// Group and processing class of foods whose id does not carry them, looked up once.
     @ObservationIgnored var factsById: [String: FoodScore.FoodFacts] = [:]
+    /// Whether a visit is classifying the wearer's kept foods, so two visits never ask the coach twice.
+    @ObservationIgnored var classifyingKept = false
     /// The basal rate behind the goal's floor.
     @ObservationIgnored var basalKcal: Double?
     /// The whole log as last loaded, for the notifications' content.
@@ -416,7 +418,7 @@ final class ForgeFoodModel {
     private(set) var advice: [DietAdvice.Suggestion] = []
     /// Mean protein on the logged days of the last seven, the figure the protein suggestion is about.
     private(set) var proteinMean7: Double?
-    @ObservationIgnored private var strengthChange4Weeks: Double?
+    @ObservationIgnored private var strengthChangeRecent: Double?
     private static let adviceDismissedKey = "food.advice.dismissed"
 
     /// Monday of this week, so a dismissed suggestion comes back the week after.
@@ -440,7 +442,7 @@ final class ForgeFoodModel {
         proteinMean7 = proteins.isEmpty ? nil : proteins.reduce(0, +) / Double(proteins.count)
         let inputs = DietAdvice.Inputs(goal: planResult.goal, proteinMeanG: proteinMean7,
                                        proteinGoalG: planResult.proteinG, weighInsLast7: weights7, loggedDaysLast7: last7.count,
-                                       strengthChange4WeeksPercent: strengthChange4Weeks, trend3WeeksKgPerWeek: trend,
+                                       strengthChangeRecentPercent: strengthChangeRecent, trend3WeeksKgPerWeek: trend,
                                        loggedDaysLast21: days21.count, inBreakOrHolding: p != .main, planAgeDays: age)
         let dismissed = Set((UserDefaults.standard.stringArray(forKey: Self.adviceDismissedKey) ?? [])
             .filter { $0.hasPrefix(Self.adviceWeek + ":") }
@@ -477,9 +479,9 @@ final class ForgeFoodModel {
             StrengthSession.mainLiftChangePercent(workouts: history.workouts, templates: history.templates, since: p.startDay,
                                                   tzOffsetSeconds: offset)
         }
-        strengthChange4Weeks = StrengthSession.mainLiftChangePercent(
+        strengthChangeRecent = StrengthSession.recentChangePercent(
             workouts: history.workouts, templates: history.templates,
-            since: Repository.localDayKey(Calendar.current.date(byAdding: .day, value: -28, to: .now) ?? .now), tzOffsetSeconds: offset)
+            through: Repository.localDayKey(.now), tzOffsetSeconds: offset)
     }
 
     #if DEBUG
@@ -585,6 +587,8 @@ final class ForgeFoodModel {
                                           fatG: whole(totals[.fatG]) ?? 0, proteinGoal: whole(macros?.proteinG),
                                           carbsGoal: whole(macros?.carbsG), fatGoal: whole(macros?.fatG))
         if snapshot.save() { WidgetCenter.shared.reloadTimelines(ofKind: WidgetFoodSnapshot.widgetKind) }
+        // The morning advice reads the same day goal (Training Load plan, Q38).
+        TrainingGuidanceFoodGoal.save(day: day, kcal: calories(for: day)?.kcal, proteinG: macros?.proteinG)
     }
 
     /// Looks up the group of foods whose id does not carry it (products, own foods), once per food.
@@ -672,14 +676,17 @@ final class ForgeFoodModel {
     @discardableResult
     func log(_ lines: [FoodCartLine], at: Date, meal: FoodLog.MealKind?, repo: Repository, coach: AICoachEngine?) async -> Bool {
         guard let store = await repo.storeHandle(), !lines.isEmpty else { return false }
-        var items = lines.map(\.item)
+        let originals = lines.map(\.item)
+        var items = originals
         // A result found online is kept as the wearer's own food, so it is there offline next time.
         for index in items.indices where items[index].source == .online {
             if let saved = await FoodLibrary.saveOwn(store: store, items[index], origin: .online) { items[index] = saved }
         }
-        // Missing vitamins and minerals, from the closest BLS food or the coach's estimate, only when chosen.
-        if let coach, CoachFeaturePrefs.isEnabled, UserDefaults.standard.bool(forKey: FoodEstimate.enabledKey) {
-            items = await coach.fillingMissingNutrients(items, store: store)
+        let coachOn = coach != nil && CoachFeaturePrefs.isEnabled
+        // Missing vitamins and minerals only when the wearer chose that, before saving, since they change the
+        // entries' totals (`AICoachEngine.enriching`). What each product is made of comes after the save.
+        if let coach, coachOn, UserDefaults.standard.bool(forKey: FoodEstimate.enabledKey) {
+            items = await coach.enriching(items, store: store, fillGaps: true, classify: false)
         }
         let origin: FoodLogEntry.Origin = items.contains { $0.source == .recipe } ? .recipe : .search
         let entries = zip(lines, items).map { line, item in
@@ -690,6 +697,16 @@ final class ForgeFoodModel {
         await FoodHealthSync.wrote(entries, store: store)
         await reload(store: store)
         savedRevision += 1
+        // What each product is made of, so the score can count it, after the save so logging never waits for the
+        // model; with the found products' ingredient lists, which the stored copies do not keep.
+        if let coach, coachOn {
+            let kept = items
+            Task { [weak self] in
+                guard await coach.classifyingLogged(kept, originals: originals, store: store) > 0, let self else { return }
+                self.factsById = [:]
+                await self.loadQuality(store: store)
+            }
+        }
         return true
     }
 

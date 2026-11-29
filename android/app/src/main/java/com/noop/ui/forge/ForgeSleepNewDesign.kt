@@ -1,7 +1,6 @@
 package com.noop.ui.forge
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,8 +16,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -116,16 +113,13 @@ internal fun SleepTonightCard(viewModel: AppViewModel, need: Double, onOpen: () 
         Row(verticalAlignment = Alignment.CenterVertically) {
             GradientCircleIcon(Icons.Rounded.Bedtime, colors.rest, 32.dp)
             Spacer(Modifier.width(ForgeMetrics.space3))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(stringResource(R.string.forge_sl_tonight), style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold),
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.forge_sl_bedtime), style = Forge.type.body.copy(fontWeight = FontWeight.SemiBold),
                      color = colors.text)
                 Text(stringResource(R.string.forge_sl_full_recovery), style = Forge.type.caption, color = colors.textSecondary)
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(bed.format(clock), style = Forge.type.figure.copy(fontSize = 26.sp),
-                     color = colors.restInk, maxLines = 1)
-                Text(stringResource(R.string.forge_sl_bedtime_word), style = Forge.type.caption, color = colors.textSecondary)
-            }
+            Text(bed.format(clock), style = Forge.type.title1.copy(fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                 color = colors.rest, maxLines = 1)
         }
         Spacer(Modifier.height(ForgeMetrics.space3))
         ForgeDivider()
@@ -163,15 +157,18 @@ private fun stageParts(night: CoreRead.Night): List<StagePart> {
  * them, the night's make-up as one bar and each stage's total.
  */
 @Composable
-internal fun SleepNightCard(night: CoreRead.Night, isLatest: Boolean, zone: ZoneId,
+internal fun SleepNightCard(night: CoreRead.Night, zone: ZoneId,
                             days: List<DailyMetric> = emptyList(), isOura: Boolean = false,
-                            onEdit: (() -> Unit)? = null) {
+                            onEdit: (() -> Unit)? = null, showMakeUp: Boolean = true) {
     val colors = Forge.colors
     val clock = rememberClockFormatter()
     fun at(ts: Long) = Instant.ofEpochSecond(ts).atZone(zone).format(clock)
     ForgeCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(if (isLatest) R.string.forge_last_night else R.string.forge_sl_this_night),
+            // "Last night" only for the night that woke today (`isLastNight`, iOS `Repository.isLastNight`): the
+            // newest stored night is older while the strap has not synced, and sat under a banner waiting for it.
+            val lastNight = com.noop.ui.isLastNight(night.endTs, java.time.ZonedDateTime.now(zone))
+            Text(stringResource(if (lastNight) R.string.forge_last_night else R.string.forge_sl_this_night),
                  style = Forge.type.headline, color = colors.text, modifier = Modifier.weight(1f))
             Text(stringResource(R.string.l10n_sleep_screen_deleted_sleep_window_range_7bc5f027, at(night.startTs), at(night.endTs)),
                  style = Forge.type.caption, color = colors.textSecondary, maxLines = 1)
@@ -187,7 +184,9 @@ internal fun SleepNightCard(night: CoreRead.Night, isLatest: Boolean, zone: Zone
             Text(stringResource(R.string.forge_sl_no_stages), style = Forge.type.body, color = colors.textSecondary)
             return@ForgeCard
         }
-        NightFigures(night, days, isOura)
+        // Without the make-up bar the card ends at the lanes, or at the figures, with no gap of its own (iOS ends at
+        // its chart).
+        NightFigures(night, days, isOura, trailingGap = showMakeUp || night.stages.isNotEmpty())
         // The lanes need the stretches themselves; a night stored only as minutes per stage keeps the bar and totals.
         if (night.stages.isNotEmpty()) {
         StageLanes(night)
@@ -198,9 +197,11 @@ internal fun SleepNightCard(night: CoreRead.Night, isLatest: Boolean, zone: Zone
             Spacer(Modifier.weight(1f))
             Text(at(night.endTs), style = Forge.type.caption, color = colors.textTertiary)
         }
-        Spacer(Modifier.height(10.dp))
+        if (showMakeUp) Spacer(Modifier.height(ForgeMetrics.space3))
         }
-        // The night's make-up as one bar, in the lanes' own stage colours.
+        // The night's make-up as one bar, in the lanes' own stage colours. The new Sleep page leaves it to the
+        // Stages card below it, as iOS's `nightCard` (owner, 2026-11-28).
+        if (!showMakeUp) return@ForgeCard
         val total = parts.sumOf { it.minutes }.coerceAtLeast(1.0)
         BoxWithConstraints(Modifier.fillMaxWidth().height(10.dp).clearAndSetSemantics { }) {
             val usable = maxWidth - 6.dp
@@ -242,11 +243,11 @@ internal fun SleepNightCard(night: CoreRead.Night, isLatest: Boolean, zone: Zone
  * were reachable only through Health, Sleep, Sleep details. Every number is the core's (`NightFacts`).
  */
 @Composable
-internal fun NightFigures(night: CoreRead.Night, days: List<DailyMetric>, isOura: Boolean) {
+internal fun NightFigures(night: CoreRead.Night, days: List<DailyMetric>, isOura: Boolean, trailingGap: Boolean = true) {
     val colors = Forge.colors
     val facts = rememberNightFacts(night, days) ?: return
     val efficiency = facts.efficiencyPct?.roundToInt()
-    val inBed = durationText(facts.inBedMin)
+    val inBed = hoursText(facts.inBedMin)
     // An Oura night's stages are the ring's own classification, not NOOP's approximation, and it is said in its
     // own words; a night stored as minutes per stage, with no stretches, gets neither line.
     val caption = if (night.stages.isEmpty()) null
@@ -268,18 +269,22 @@ internal fun NightFigures(night: CoreRead.Night, days: List<DailyMetric>, isOura
         NightFigure(stringResource(R.string.forge_sl_restorative), facts.restorativeMin,
                     facts.typicalRestorativeMin, colors.sleepRem, Modifier.weight(1f))
     }
-    Spacer(Modifier.height(ForgeMetrics.space3))
+    if (trailingGap) Spacer(Modifier.height(ForgeMetrics.space3))
 }
+
+/** "8:13 h": a length as the Sleep page writes every one, iOS's `ForgeSleepView.durationText` (owner, 2026-11-28). */
+@Composable
+internal fun hoursText(minutes: Double): String = stringResource(R.string.forge_sl_hours, TodayTimeline.hoursMinutes(minutes))
 
 @Composable
 private fun NightFigure(label: String, minutes: Double, typical: Double?, tint: Color, modifier: Modifier) {
     val colors = Forge.colors
     Column(modifier.semantics(mergeDescendants = true) { }) {
-        Text(durationText(minutes), style = Forge.type.title1, color = tint, maxLines = 1)
+        Text(hoursText(minutes), style = Forge.type.title1, color = tint, maxLines = 1)
         Text(label, style = Forge.type.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.text,
              maxLines = 2)
         if (typical != null) {
-            Text(stringResource(R.string.forge_sl_usually_only, durationText(typical)),
+            Text(stringResource(R.string.forge_sl_usually_only, hoursText(typical)),
                  style = Forge.type.caption, color = colors.textSecondary, maxLines = 1)
         }
     }
@@ -507,60 +512,6 @@ private fun ShapedRow(r: Shaped) {
     }
 }
 
-private data class Highlight(val title: String, val detail: String, val more: Boolean)
-
-/** What this night did differently from the usual, ten minutes or more, as iOS's `highlights`: one page each. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun SleepHighlights(night: CoreRead.Night, model: com.noop.ui.SleepModel?) {
-    val s = SleepSummary.of(night)
-    val m = s.minutesByStage
-    val rows = listOf(
-        Triple(stringResource(R.string.forge_sl_time_asleep), s.asleepMin.toDouble(), model?.typicalTotalMin),
-        Triple(stringResource(R.string.forge_sl_deep_sleep), (m["deep"] ?: 0).toDouble(), model?.typicalDeepMin),
-        Triple(stringResource(R.string.forge_sl_rem_sleep), (m["rem"] ?: 0).toDouble(), model?.typicalRemMin),
-        Triple(stringResource(R.string.forge_sl_light_sleep), (m["light"] ?: 0).toDouble(), model?.typicalLightMin),
-    )
-    val items = rows.mapNotNull { (title, value, typical) ->
-        if (typical == null || abs(value - typical) < 10) null
-        else Highlight(title, stringResource(R.string.forge_sl_usually, TodayTimeline.hoursMinutes(value), TodayTimeline.hoursMinutes(typical)),
-                       value > typical)
-    }
-    if (items.isEmpty()) return
-    val colors = Forge.colors
-    val pager = rememberPagerState { items.size }
-    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
-        SleepSectionTitle(stringResource(R.string.forge_sl_highlights))
-        ForgeCard(Modifier.fillMaxWidth()) {
-            HorizontalPager(pager, Modifier.fillMaxWidth()) { i ->
-                val item = items[i]
-                Column(Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        GradientCircleIcon(Icons.Rounded.Schedule, colors.rest, 30.dp)
-                        Spacer(Modifier.width(ForgeMetrics.space3))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.title, style = Forge.type.headline, color = colors.text)
-                            Text(item.detail, style = Forge.type.caption, color = colors.textSecondary)
-                        }
-                        ForgeBadgePill(stringResource(if (item.more) R.string.forge_sl_more else R.string.forge_sl_less),
-                                       if (item.more) ForgeBadgeTone.Good else ForgeBadgeTone.Attention)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(stringResource(R.string.forge_sl_n_of, i + 1, items.size), style = Forge.type.caption, color = colors.textTertiary)
-                }
-            }
-            if (items.size > 1) {
-                Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space2), horizontalArrangement = Arrangement.Center) {
-                    items.indices.forEach { i ->
-                        Box(Modifier.padding(horizontal = 3.dp).size(6.dp)
-                                .background(if (i == pager.currentPage) colors.text else colors.textTertiary.copy(alpha = 0.4f), CircleShape))
-                    }
-                }
-            }
-        }
-    }
-}
-
 private data class Signal(val label: String, val value: String?, val unit: String, val icon: ImageVector, val series: List<Double?>)
 
 /**
@@ -584,7 +535,8 @@ internal fun SleepThisNight(days: List<DailyMetric>, wakeKey: String, hasStages:
     if (!hasStages) signals.add(3, Signal(stringResource(R.string.forge_sl_breaths),
         row?.respRateBpm?.let { "%.1f".format(Locale.getDefault(), it) }, "", Icons.Rounded.Air, recent.map { it.respRateBpm }))
     Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
-        SleepSectionTitle(stringResource(R.string.forge_sl_this_night))
+        // It continues "What shaped the night" right above it, so it carries no title of its own (iOS `nightFacts`).
+        if (!hasStages) SleepSectionTitle(stringResource(R.string.forge_sl_shaped))
         signals.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(ForgeMetrics.space3)) {
                 pair.forEach { SignalTile(it, highlightLast = row != null, Modifier.weight(1f)) }
@@ -605,8 +557,9 @@ private fun SignalTile(s: Signal, highlightLast: Boolean, modifier: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(s.icon, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text(s.label, style = Forge.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary,
-                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Shrinks to 80 % before it is cut, as iOS's `minimumScaleFactor(0.8)`: "Ruhepuls in der Na…" (critique 2026-11-28).
+            ForgeFitText(s.label, Forge.type.footnote.copy(fontWeight = FontWeight.SemiBold), colors.textSecondary,
+                         Modifier.weight(1f))
         }
         Spacer(Modifier.height(ForgeMetrics.space2))
         Row(verticalAlignment = Alignment.Bottom) {
@@ -704,7 +657,7 @@ internal fun SleepHistory(days: List<DailyMetric>, need: Double) {
     }
 }
 
-/** The smart alarm and the bedtime reminder, as iOS's `more` group, both opening Alarms. */
+/** The smart alarm and the wind-down reminder, as iOS's rows in its Tonight block, both opening Alarms. */
 @Composable
 internal fun SleepAlarms(viewModel: AppViewModel, onOpen: () -> Unit) {
     val context = LocalContext.current
@@ -715,14 +668,11 @@ internal fun SleepAlarms(viewModel: AppViewModel, onOpen: () -> Unit) {
     val reminder = if (!store.enabled) stringResource(R.string.forge_sl_off)
         else stringResource(R.string.forge_sl_reminder_at,
                             wake.minusMinutes((store.sleepNeedMinutes + store.leadMinutes).toLong()).format(clock))
-    Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
-        SleepSectionTitle(stringResource(R.string.forge_sl_alarms))
-        ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
-            AlarmRow(Icons.Rounded.Alarm, stringResource(R.string.forge_sl_smart_alarm),
-                     stringResource(R.string.forge_sl_smart_alarm_sub, wake.format(clock)), onOpen)
-            ForgeDivider(startPadding = 56.dp, endPadding = ForgeMetrics.space4)
-            AlarmRow(Icons.Rounded.Bedtime, stringResource(R.string.forge_sl_bedtime), reminder, onOpen)
-        }
+    ForgeCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
+        AlarmRow(Icons.Rounded.Alarm, stringResource(R.string.forge_sl_smart_alarm),
+                 stringResource(R.string.forge_sl_smart_alarm_sub, wake.format(clock)), onOpen)
+        Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
+        AlarmRow(Icons.Rounded.Bedtime, stringResource(R.string.forge_sl_wind_down), reminder, onOpen)
     }
 }
 
@@ -731,11 +681,13 @@ private fun AlarmRow(icon: ImageVector, title: String, subtitle: String, onClick
     val colors = Forge.colors
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = ForgeMetrics.space4, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        // iOS `ForgeRow` (not compact): the symbol in the tint on a round wash of it, the title semibold.
-        GradientCircleIcon(icon, colors.rest, 30.dp)
+        // iOS `ForgeRow(plainMark:)`: the symbol alone in the tint in a 28 frame, the title semibold (owner, 2026-11-28).
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = colors.rest, modifier = Modifier.size(24.dp))
+        }
         Spacer(Modifier.width(ForgeMetrics.space3))
         Column(Modifier.weight(1f)) {
-            Text(title, style = Forge.type.headline, color = colors.text)
+            Text(title, style = Forge.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = colors.text)
             Text(subtitle, style = Forge.type.footnote, color = colors.textSecondary, maxLines = 2)
         }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.textTertiary,

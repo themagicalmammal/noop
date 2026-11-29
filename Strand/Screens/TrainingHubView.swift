@@ -17,6 +17,8 @@ struct TrainingHubView: View {
     @EnvironmentObject private var repo: Repository
     @StateObject private var model = TrainingHubModel()
     @State private var showingStarterPlans = false
+    /// The page's own title has scrolled up under the floating back button (new design, iOS).
+    @State private var headerUnderBar = false
     @State private var showingStart = false
     @State private var showingSchedule = false
     @State private var showingLibrary = false
@@ -128,6 +130,9 @@ struct TrainingHubView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: NoopMetrics.sectionGap) {
                     header
+                        #if os(iOS)
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).minY < 100 } action: { headerUnderBar = $0 }
+                        #endif
                     if !model.loaded {
                         GoalsContextCard(context: .training)
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
@@ -140,16 +145,22 @@ struct TrainingHubView: View {
                         routinesCard
                         recentCard
                         TrainingActivityHeatmap(days: model.activityDays)
-                        TrainingMuscleMapCard(history: model.resolvedHistory)
+                        // Under the new design the muscle map lives on its own page (Strength › Muscles), reached
+                        // from the rows below; a second full map here repeated it (design review 2026-11-28).
+                        if !forgeHubSkin { TrainingMuscleMapCard(history: model.resolvedHistory) }
                         analysisCard
                     }
                     DemoScrollBottomAnchor()
                 }
-        #if os(iOS)
-        .modifier(StatusBarContentFade())
-        #endif
                 .padding(NoopMetrics.screenPadding)
             }
+            #if os(iOS)
+            // On the scroll view, not on its content: on the content the fade scrolled away with it and the page ran
+            // under the clock and the back button. Under the new design it reaches below the floating back button,
+            // which has no bar of its own, once the title has scrolled up there; at rest the title keeps its place
+            // (design review 2026-11-28).
+            .modifier(StatusBarContentFade(extraTop: NoopVisualStyle.skin == .forge && headerUnderBar ? 52 : 0))
+            #endif
             .forgeScreenBackground()
             #if DEBUG
             // Analysis migration required: no. This only lets screenshot QA reach the existing end
@@ -527,11 +538,12 @@ struct TrainingHubView: View {
             .buttonStyle(.plain)
             .accessibilityHint(Text("Routine options"))
             Button { start([routine]) } label: {
+                // The Training tab's own colour, as its other start buttons (one colour per place).
                 Image(systemName: "play.fill")
                     .font(StrandFont.subhead)
-                    .foregroundStyle(StrandPalette.forgeOnAccent)
+                    .foregroundStyle(StrandPalette.forgeOnTrainingAccent)
                     .frame(width: 44, height: 44)
-                    .background(StrandPalette.forgeAccent, in: Circle())
+                    .background(StrandPalette.forgeTrainingAccent, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Start \(routine.title)"))

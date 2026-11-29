@@ -198,6 +198,8 @@ internal data class TodayWidget(
 
     companion object {
         const val SLEEP_KEY = "sleep_total_min"
+        /** Day stress, read by its catalogue key rather than as a [KeyMetric]: it is a series, not a daily row. */
+        const val STRESS_KEY = "stress"
         /** Charge, Effort and Rest as the catalogue keys them; iOS's `wholeRowMeasures`. */
         val WHOLE_ROW_MEASURES = setOf("recovery", "strain", "sleep_performance")
         /**
@@ -221,9 +223,9 @@ internal object TodayWidgets {
     const val KEY = "forge.today.widgets"
     private const val SEEDED_KEY = "forge.today.widgetsSeeded"
 
-    /** iOS's first set (hrv, rhr, steps, sleep, stress, weight) without stress, which Android has no tile for. */
+    /** iOS's first set, in iOS's order (`ForgeTodayWidgets`): hrv, rhr, steps, sleep, stress, weight. */
     val firstSet: List<TodayWidget> = listOf(KeyMetric.HRV.raw, KeyMetric.RESTING_HR.raw, KeyMetric.STEPS.raw,
-                                             TodayWidget.SLEEP_KEY, KeyMetric.WEIGHT.raw)
+                                             TodayWidget.SLEEP_KEY, TodayWidget.STRESS_KEY, KeyMetric.WEIGHT.raw)
         .map { TodayWidget(kind = TodayWidget.Kind.Measure, key = it) }
 
     /**
@@ -417,6 +419,21 @@ internal object TodayWidgets {
     internal fun setBelowTimeline(context: Context, below: Boolean) {
         belowTimeline.value = below
         context.getSharedPreferences(NoopPrefs.NAME, Context.MODE_PRIVATE).edit().putBoolean(BELOW_TIMELINE_KEY, below).apply()
+    }
+
+    /**
+     * The widgets an onboarding proposal places (`OnboardingTile`, read through the core): a measure by its catalogue
+     * key turned into this store's spelling (a Key Metric where one exists), a card by its kind. Kinds this build
+     * has no card for are left out.
+     */
+    internal fun fromOnboarding(tiles: List<com.noop.core.CoreOnboarding.Tile>): List<TodayWidget> = tiles.mapNotNull { t ->
+        val kind = TodayWidget.Kind.entries.firstOrNull { it.raw == t.kind } ?: return@mapNotNull null
+        if (kind == TodayWidget.Kind.Measure) {
+            val catalog = t.key ?: return@mapNotNull null
+            val key = if (catalog == TodayWidget.SLEEP_KEY) catalog
+                      else KeyMetric.entries.firstOrNull { it.catalogKey() == catalog }?.raw ?: catalog
+            TodayWidget(kind = kind, key = key)
+        } else TodayWidget(kind = kind)
     }
 
     internal fun save(context: Context, list: List<TodayWidget>) {

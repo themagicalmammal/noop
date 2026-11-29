@@ -1,5 +1,6 @@
 import Foundation
 import StrandAnalytics
+import StrandCore
 import WhoopStore
 
 /// Turns a screen's `Context` into the ranked feed, and owns the small persisted bookkeeping around it.
@@ -29,18 +30,31 @@ enum MomentumResolver {
                      longTerm: [GoalTrackingSnapshot],
                      now: Date = Date()) -> [MomentumMessage] {
         let snoozed = snoozedKinds(snoozedRaw, now: now)
+        // Today's morning advice, once given, decides training for every surface (`MomentumBuilder.Inputs.adviceDecides`).
+        // Read here, the one funnel both apps and every screen pass through, so no screen can forget it.
+        var context = context
+        if !retrospective, TrainingGuidanceAdviceStore.load(day: StoreReader.localDayKey(now)) != nil {
+            context.adviceDecides = true
+        }
         let pool = MomentumBuilder.candidates(MomentumBuilder.inputs(context, periodSnapshots: periodSnapshots,
                                                                      longTerm: longTerm))
             .filter { !snoozed.contains($0.kind.rawValue) }
         let last = MomentumKind(rawValue: lastKind).map {
             MomentumLastShown(kind: $0, at: Date(timeIntervalSince1970: lastAt))
         }
-        return MomentumFeed.rank(pool,
-                                 hour: Calendar.current.component(.hour, from: now),
-                                 lastShown: last,
-                                 now: now,
-                                 retrospective: retrospective)
+        let ranked = MomentumFeed.rank(pool,
+                                       hour: Calendar.current.component(.hour, from: now),
+                                       lastShown: last,
+                                       now: now,
+                                       retrospective: retrospective)
+        // The coach's words over the rows they were written for, the template everywhere else (`MomentumWords`).
+        // A past day keeps its templates: the words are today's.
+        return retrospective ? ranked : MomentumWords.applying(ranked, day: LogicalDay.key(now))
     }
+
+    /// The kinds put away from the Momentum tile on Today for today, in the snooze's own format (`snoozedKinds`,
+    /// `snoozing`). Unlike the snooze it hides nothing anywhere else: the Momentum page keeps every row.
+    static let tileHiddenKey = "noop.momentum.tileHidden"
 
     /// The kinds hidden TODAY. Stored as "yyyy-MM-dd|kind,kind" so it self-clears at the day rollover
     /// rather than needing a cleanup pass, and so one stored value covers every kind — a dozen separate
