@@ -132,6 +132,11 @@ public enum FoodLog {
         if let grams, let per100g = entry.per100g {
             next.grams = grams
             next.totals = NutrientAmounts(stored: per100g).scaled(toGrams: grams).stored
+            // A new amount retires the old name: "1 portion (40 g)" logged again as 80 g kept saying 40 g. A drink
+            // keeps its unit, which its label carries ("330 ml", "1 of 6 (330 ml)").
+            if portionLabel == nil, let old = entry.grams, abs(old - grams) >= 0.01 {
+                next.portionLabel = entry.portionLabel.map(Self.isMillilitres) == true ? "\(amountText(grams)) ml" : nil
+            }
         }
         if let at {
             next.loggedAt = Int(at.timeIntervalSince1970)
@@ -141,6 +146,17 @@ public enum FoodLog {
         if let portionLabel { next.portionLabel = portionLabel }
         next.updatedAt = Int(now.timeIntervalSince1970)
         return next
+    }
+
+    /// Whether a portion label names millilitres, the one place a logged entry keeps that it is a drink.
+    static func isMillilitres(_ label: String) -> Bool {
+        label.range(of: #"\d\s?ml\b"#, options: .regularExpression) != nil
+    }
+
+    /// An amount as a label shows it: whole numbers without a decimal, otherwise one decimal.
+    static func amountText(_ value: Double) -> String {
+        let rounded = (value * 10).rounded() / 10
+        return rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%.1f", rounded)
     }
 
     /// The same entry with a corrected product's values: the amount, the time and the meal stay as logged, the
@@ -218,6 +234,24 @@ public enum FoodLog {
         return out
     }
 
+    /// The most days one repeat fills in, a year of them.
+    public static let maxRepeatDays = 366
+
+    /// The days after `day` up to and including `until` that fall on one of `weekdays` (the calendar's
+    /// weekday numbers, 1 = Sunday to 7 = Saturday), at most `maxRepeatDays`. This serves copying one
+    /// breakfast to every weekday for months at a time (tester request 2026-11-28).
+    public static func repeatDays(after day: String, through until: String, weekdays: Set<Int>,
+                                  calendar: Calendar = .autoupdatingCurrent) -> [String] {
+        guard !weekdays.isEmpty, var date = WeightSeries.date(forDay: day),
+              let end = WeightSeries.date(forDay: until) else { return [] }
+        var out: [String] = []
+        while out.count < maxRepeatDays, let next = calendar.date(byAdding: .day, value: 1, to: date), next <= end {
+            date = next
+            if weekdays.contains(calendar.component(.weekday, from: next)) { out.append(StoreReader.localDayKey(next)) }
+        }
+        return out
+    }
+
     // MARK: Recipes
 
     /// A recipe from logged entries (Bevel's "turn selected foods into a recipe"). Quick entries carry no
@@ -231,6 +265,56 @@ public enum FoodLog {
         guard !items.isEmpty, servings > 0 else { return nil }
         let stamp = Int(now.timeIntervalSince1970)
         return FoodRecipe(id: id, name: name, servings: servings, items: items, createdAt: stamp, updatedAt: stamp)
+    }
+
+    /// A meal kept as a favourite from the entries it was logged as: each food with its amount. Quick entries
+    /// without an amount cannot be logged again by the gram and are left out; nil when nothing is left.
+    public static func savedMeal(name: String, from entries: [FoodLogEntry], id: String = UUID().uuidString,
+                                 now: Date = Date()) -> FoodSavedMeal? {
+        let items = entries.compactMap { entry -> FoodRecipe.Item? in
+            guard let grams = entry.grams, grams > 0, let per100g = entry.per100g else { return nil }
+            return .init(foodId: entry.foodId, name: entry.name, grams: grams, per100g: per100g)
+        }
+        return savedMeal(name: name, items: items, id: id, now: now)
+    }
+
+    /// A meal put together from foods and amounts (the cart, or the meal builder). Each food keeps its own id and
+    /// values, so the meal is never turned into one food. Amounts that are not positive are dropped; nil without a
+    /// name or without any food left. `createdAt` keeps the first save's stamp when an existing meal is changed.
+    public static func savedMeal(name: String, foods: [(item: FoodItem, grams: Double)], id: String = UUID().uuidString,
+                                 createdAt: Int? = nil, now: Date = Date()) -> FoodSavedMeal? {
+        let items = foods.map { FoodRecipe.Item(foodId: $0.item.id, name: $0.item.name, grams: $0.grams,
+                                                per100g: $0.item.per100g.stored) }
+        return savedMeal(name: name, items: items, id: id, createdAt: createdAt, now: now)
+    }
+
+    /// The meal builder's save: the items as edited, under the meal's own id.
+    public static func savedMeal(name: String, items: [FoodRecipe.Item], id: String = UUID().uuidString,
+                                 createdAt: Int? = nil, now: Date = Date()) -> FoodSavedMeal? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let kept = items.filter { $0.grams.isFinite && $0.grams > 0 }
+        guard !trimmed.isEmpty, !kept.isEmpty else { return nil }
+        let stamp = Int(now.timeIntervalSince1970)
+        return FoodSavedMeal(id: id, name: trimmed, items: kept, createdAt: createdAt ?? stamp, updatedAt: stamp)
+    }
+
+    /// A saved meal logged again at `at`: one entry per food with the amount it was saved with, all under one meal
+    /// so the day shows them together. A food saved without an id stays without one.
+    public static func entries(of meal: FoodSavedMeal, at: Date, kind: MealKind?, now: Date = Date()) -> [FoodLogEntry] {
+        meal.items.map { saved in
+            let id = saved.foodId ?? ""
+            let source: FoodItem.Source = id.hasPrefix("bls:") ? .bls : id.hasPrefix("off:") ? .off
+                : id.hasPrefix("recipe:") ? .recipe : .own
+            let item = FoodItem(id: id, source: source, name: saved.name, per100g: NutrientAmounts(stored: saved.per100g))
+            var entry = entry(for: item, grams: saved.grams, at: at, origin: .copy, meal: kind, now: now)
+            if saved.foodId == nil { entry.foodId = nil }
+            return entry
+        }
+    }
+
+    /// The energy of a saved meal as it was saved.
+    public static func kcal(of meal: FoodSavedMeal) -> Double {
+        meal.items.reduce(0) { $0 + ($1.per100g["energy_kcal"] ?? 0) * $1.grams / 100 }
     }
 
     /// A recipe as a food: per 100 g of the whole pot, one serving as its portion.
@@ -345,7 +429,12 @@ public enum FoodLibrary {
                                 nova: food.nova, servingG: food.servingG, servingLabel: food.servingLabel,
                                 per100g: food.per100g.stored, origin: existing?.origin ?? origin,
                                 sourceId: source, createdAt: existing?.createdAt ?? stamp, updatedAt: stamp,
-                                estimatedFrom: food.estimatedFrom, estimatedKeys: food.estimatedKeys ?? [])
+                                estimatedFrom: food.estimatedFrom, estimatedKeys: food.estimatedKeys ?? [],
+                                liquid: food.liquid == true, packageAmount: food.packageAmount,
+                                packageCount: food.packageCount,
+                                // The wearer's own answer stands: a coach classification never replaces one.
+                                classification: Self.keptClassification(food.classification,
+                                                                        stored: existing?.classification)?.json)
         guard (try? await store.saveCustomFood(custom)) == true else { return nil }
         return item(for: custom)
     }
@@ -388,7 +477,17 @@ public enum FoodLibrary {
         FoodItem(id: food.id, source: .own, name: food.name, brand: food.brand, group: food.group, nova: food.nova,
                  servingG: food.servingG, servingLabel: food.servingLabel,
                  per100g: NutrientAmounts(stored: food.per100g), barcode: food.barcode,
-                 estimatedFrom: food.estimatedFrom, estimatedKeys: food.estimatedKeys.isEmpty ? nil : food.estimatedKeys)
+                 estimatedFrom: food.estimatedFrom, estimatedKeys: food.estimatedKeys.isEmpty ? nil : food.estimatedKeys,
+                 liquid: food.liquid ? true : nil, packageAmount: food.packageAmount, packageCount: food.packageCount,
+                 classification: FoodClassification.decode(food.classification))
+    }
+
+    /// Which classification is written: the wearer's own, when there is one, whatever the coach now says.
+    static func keptClassification(_ next: FoodClassification?, stored: String?) -> FoodClassification? {
+        let kept = FoodClassification.decode(stored)
+        if kept?.author == .wearer, next?.author != .wearer { return kept }
+        guard let next, next.isSound else { return kept }
+        return next
     }
 }
 

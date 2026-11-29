@@ -25,6 +25,11 @@ public enum CoreRead {
         public var sleepMinutes: Double?, deepMinutes: Double?, remMinutes: Double?, lightMinutes: Double?
         public var efficiency: Double?, restingHr: Int?, hrv: Double?, respRate: Double?, spo2: Double?
         public var skinTempDev: Double?, steps: Int?
+        /// The night's ABSOLUTE wrist temperature (`DailyMetric.skinTempC`), beside the deviation rather
+        /// than instead of it: a tile leads with the temperature where the night measured one and falls
+        /// back to the ±baseline where it did not (`SkinTempDisplay.leadReading`). Android could not show
+        /// a temperature at all while this was missing, and printed "+0.1 Δ°C" where iOS printed "33.8 °C".
+        public var skinTempAbs: Double? = nil
         /// Who supplied the Charge, Effort and Rest inputs, as the hero names them (`ScoreProvenance.heroLabels`):
         /// a name as is, or "#workoutFiles", "#nutrition" or "#cached" for the words each platform translates.
         public var heroSource: [String] = []
@@ -39,14 +44,50 @@ public enum CoreRead {
         public struct Minutes: Codable, Equatable, Sendable {
             public var wake: Double, light: Double, deep: Double, rem: Double
         }
+        /// One stored block this night was built from, by the key that identifies its row.
+        ///
+        /// A night is assembled here from BOTH sleep lanes, the imported and the computed one
+        /// (`StoreReader.allSleepSessions`). A caller that wants to correct or delete the night it is
+        /// looking at must act on exactly these rows, and anything that derives the group a second time
+        /// from a time window can disagree with what was drawn: Android's edit re-derived it from the
+        /// imported lane alone, so a night NOOP had computed itself was silently unchangeable
+        /// (tester report 2026-11-21). The night therefore names its own blocks.
+        ///
+        /// `deviceId` is the namespace the row was read from, nil only when the read did not know it;
+        /// `startTs` is the immutable detected key the store writes under, `effectiveStartTs` the onset
+        /// as drawn (a hand-corrected night moves the latter, never the former).
+        public struct Block: Codable, Equatable, Sendable {
+            public var deviceId: String?
+            public var startTs: Int, endTs: Int, effectiveStartTs: Int
+            /// Whether the wearer's own hand made this row. It decides, per row, whether retiring it
+            /// leaves a marker behind (a detected row needs one, a hand-made one is never re-detected),
+            /// which is what a delete has to tell them BEFORE they agree to it. The night's own `edited`
+            /// cannot answer that: it is true as soon as ONE fragment was corrected, while the detected
+            /// fragment beside it still gets a marker.
+            public var edited: Bool = false
+            public init(deviceId: String?, startTs: Int, endTs: Int, effectiveStartTs: Int,
+                        edited: Bool = false) {
+                self.deviceId = deviceId
+                self.startTs = startTs
+                self.endTs = endTs
+                self.effectiveStartTs = effectiveStartTs
+                self.edited = edited
+            }
+        }
         public var startTs: Int, endTs: Int, efficiency: Double?, restingHr: Int?, hrv: Double?, edited: Bool
         public var stages: [Stage]
         public var minutes: Minutes?
+        /// The stored rows behind this night, oldest first. Empty only when the night carries none.
+        public var blocks: [Block] = []
     }
 
     /// A sleep block off a day's main night (`SleepNight.naps`), with its asleep minutes.
     public struct Nap: Codable, Equatable, Sendable {
         public var startTs: Int, endTs: Int, asleepMinutes: Double
+        /// The stored row this nap IS, by the key that identifies it, for the same reason a night names
+        /// its blocks (see `Night.Block`): deleting a nap must act on the row that was drawn, not on
+        /// whatever a second search through one lane happens to return.
+        public var block: Night.Block?
     }
 
     /// One value of a metric on one day.
@@ -67,6 +108,9 @@ public enum CoreRead {
         /// The day rows' own SpO2, steps and skin-temperature deviation, as Today's detailed tiles draw them
         /// (`LiquidTodayView` `kSparks` "spo2", "steps", "skin_temp").
         case spo2, steps, skinTemp
+        /// The nightly absolute, charted on its own scale; mixing it into `skinTemp` would average two
+        /// different scales into one plausible-looking line (`SkinTempDisplay.dominantKind`).
+        case skinTempAbs
     }
 
     public static func day(_ day: String, reader: StoreReader) async -> Day? {
@@ -92,7 +136,7 @@ public enum CoreRead {
                    sleepMinutes: row.totalSleepMin, deepMinutes: row.deepMin, remMinutes: row.remMin,
                    lightMinutes: row.lightMin, efficiency: row.efficiency, restingHr: row.restingHr,
                    hrv: row.avgHrv, respRate: row.respRateBpm, spo2: spo2, skinTempDev: row.skinTempDevC,
-                   steps: steps,
+                   steps: steps, skinTempAbs: row.skinTempC,
                    heroSource: await ScoreProvenance.heroLabels(day: day, reader: reader).map(token))
     }
 
@@ -116,19 +160,33 @@ public enum CoreRead {
                             start: main.onset + Int($0.start), end: main.onset + Int($0.end))
             }
             return Night(startTs: main.onset, endTs: main.wake,
-                         efficiency: main.minutes.total > 0 ? main.minutes.asleep / main.minutes.total : nil,
+                         efficiency: main.efficiency,
                          restingHr: longest?.restingHr, hrv: longest?.avgHrv,
                          edited: main.group.contains { $0.userEdited }, stages: stages,
                          minutes: Night.Minutes(wake: main.minutes.awake, light: main.minutes.light,
-                                                deep: main.minutes.deep, rem: main.minutes.rem))
+                                                deep: main.minutes.deep, rem: main.minutes.rem),
+                         // The group this night was drawn from, so a correction acts on these rows and
+                         // never on a second, differently derived set (see `Night.Block`).
+                         blocks: main.group
+                             .sorted { $0.effectiveStartTs < $1.effectiveStartTs }
+                             .map { Night.Block(deviceId: $0.deviceId, startTs: $0.startTs,
+                                                endTs: $0.endTs, effectiveStartTs: $0.effectiveStartTs,
+                                                edited: $0.userEdited) })
         }.sorted { $0.startTs < $1.startTs }
     }
+
+    /// How far back a nap read looks BEYOND its own window: a day's blocks are grouped by the day they end
+    /// on, and the night they belong to starts the evening before. Without the look-back a window that
+    /// begins mid-day (the Sleep card asks from the night's wake) holds the nap but not the night it is a
+    /// nap beside — and a day with one block has a main night and no nap, so the card stayed empty for a
+    /// nap that was in the store (#49). The read is widened; what is RETURNED is still only the window's.
+    public static let napGroupingLookBackSeconds = 36 * 3_600
 
     /// The naps between `from` and `to` (unix seconds), oldest first: every day's blocks outside the main night
     /// `nights` picks, by the one rule the Apple timeline reads too (`SleepNight.naps`).
     public static func naps(from: Int, to: Int, reader: StoreReader,
                             offsetSec: Int = TimeZone.current.secondsFromGMT()) async -> [Nap] {
-        let sessions = await reader.allSleepSessions(from: from, to: to)
+        let sessions = await reader.allSleepSessions(from: from - napGroupingLookBackSeconds, to: to)
         let now = Int(Date().timeIntervalSince1970)
         let habitual = await reader.habitualMidsleepSec(from: now - 4000 * 86_400, to: now + 86_400,
                                                         offsetSec: offsetSec)
@@ -136,9 +194,14 @@ public enum CoreRead {
             let group = SleepNight.mainGroup(day, offsetSec: offsetSec, habitualMidsleepSec: habitual)
             return SleepNight.naps(day, mainGroup: group).map {
                 Nap(startTs: $0.effectiveStartTs, endTs: $0.endTs,
-                    asleepMinutes: SleepNight.asleepMinutes($0.stagesJSON, effectiveStartTs: $0.effectiveStartTs))
+                    asleepMinutes: SleepNight.asleepMinutes($0.stagesJSON, effectiveStartTs: $0.effectiveStartTs),
+                    block: Night.Block(deviceId: $0.deviceId, startTs: $0.startTs, endTs: $0.endTs,
+                                       effectiveStartTs: $0.effectiveStartTs, edited: $0.userEdited))
             }
-        }.sorted { $0.startTs < $1.startTs }
+        }
+        // Only the asked-for window is returned: the look-back is for GROUPING, not for the answer.
+        .filter { $0.endTs > from && $0.startTs < to }
+        .sorted { $0.startTs < $1.startTs }
     }
 
     public static func series(_ metric: Metric, from: String, to: String, reader: StoreReader) async -> [Point] {
@@ -173,6 +236,7 @@ public enum CoreRead {
             case .spo2: row.spo2Pct
             case .steps: row.steps.map(Double.init)
             case .skinTemp: row.skinTempDevC
+            case .skinTempAbs: row.skinTempC
             case .rest: nil
             }
             return value.map { Point(day: row.day, value: $0) }
@@ -219,13 +283,17 @@ public enum CoreRead {
     /// Efforts depending only on which Today they had open, and the lower one lagged by hours (#41). The
     /// rules are `LiveEffortScore`'s, so neither platform can drift from the other.
     ///
-    /// [restingHr] is the shown day's own resting rate and [storedEffort] its stored Effort; both come
-    /// from the day the caller is showing, so this never reads a different day than the screen does.
+    /// [storedEffort] is the shown day's stored Effort. The resting heart rate is Effort's own for the day in
+    /// progress (`StoreReader.effortRestingHR`), read here as `LiveEffort.today` reads it on iOS.
     public static func liveEffort(reader: StoreReader, hrMaxOverride: Int, age: Int,
-                                  restingHr: Int?, storedEffort: Double?,
+                                  storedEffort: Double?, mode: DayCycleMode,
                                   now: Date = Date()) async -> Double? {
-        let (from, to) = LiveEffortScore.window(now: now)
-        let workout = LiveEffortScore.workoutWindow(now: now)
+        // The day in progress is the cycle the pass scores, not the calendar day (`CycleDayWindow`).
+        let nowTs = Int(now.timeIntervalSince1970)
+        let offsetSec = TimeZone.current.secondsFromGMT(for: now)
+        let cycle = await CycleDayWindow.current(reader: reader, now: nowTs, offsetSec: offsetSec)
+        let (from, to) = LiveEffortScore.window(now: now, mode: mode, cycle: cycle)
+        let workout = LiveEffortScore.workoutWindow(forWindow: (from, to))
         // The override, then the level the last pass measured, then the formula — resolved by the pass's
         // own resolver (`CoreAnalysis.passHRmax`), so the live score is taken against the same yardstick
         // as the stored day. Resolving it here instead read the measured level out of `UserDefaults`,
@@ -235,7 +303,8 @@ public enum CoreRead {
         let maxHR = await CoreAnalysis.passHRmax(overrideBpm: hrMaxOverride, age: age).bpm
         let hr = await reader.hrSamples(from: from, to: to, limit: LiveEffortScore.hrLimit)
         let rows = await reader.rawWorkoutRows(from: workout.from, to: workout.to, dismissedDetectedSpans: [])
-        let live = LiveEffortScore.score(hr: hr, workoutRows: rows, maxHR: maxHR, restingHr: restingHr)
+        let restingHR = await reader.effortRestingHR(day: LiveEffortScore.day(now: now, mode: mode, cycle: cycle))
+        let live = LiveEffortScore.score(hr: hr, workoutRows: rows, maxHR: maxHR, restingHR: restingHR)
         return StrainScorer.effectiveEffort(live: live, stored: storedEffort)
     }
 

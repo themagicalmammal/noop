@@ -26,6 +26,12 @@ refuses any other author or committer and `.githooks/commit-msg` any AI trailer.
 these settings from its environment's own setup script, kept with the owner's account and not in this
 public repository.
 
+The rule covers commits made here. A pull request to this fork that lands as submitted is merged with its
+author's own commits (decided 2026-11-27), so GitHub shows it as merged: the identity rule is for the
+owner's work, not for work someone sent. The merge commit and every change the fork makes on top are
+DX23876's, as separate commits after the merge. Where a local push guard checks identities, that one push
+uses its override, after checking that the only other identities in it are the pull request's own commits.
+
 ## Android is a shell around the shared core
 
 `AGENTS.md` describes Android as an independent Kotlin, Compose and Room reimplementation. That is not
@@ -82,8 +88,11 @@ for diagnostics and does not advance the recipe version.
 When the fork takes someone's work directly (a commit from their fork, or a ryanbr/noop pull request
 ryanbr has not merged), the adopting commit says `Adopted from <source> by @handle` and carries their
 `Co-authored-by` line. The same change adds them to `ATTRIBUTION.md` ("NOOP Forge: work adopted from
-other people") and to `AcknowledgementsView.contributors`, and the release notes thank them by handle.
+other people") and to `Acknowledgements.contributors` (StrandCore, read by `AcknowledgementsView` and the Android screen), and the release notes thank them by handle.
 Work that arrives through an ordinary upstream merge is credited upstream and needs none of this.
+A pull request to this fork that lands as submitted is merged instead (see Commit identity) and needs no
+`Adopted from` or `Co-authored-by` line, since its commits carry the author; it is still added to
+`ATTRIBUTION.md`, the contributor list and the release notes.
 
 ## Before pushing app or package code
 
@@ -109,6 +118,28 @@ changes app code, a package or `project.yml` without a passing run for exactly t
   Source Hygiene all completed on `ca89d48b5`). The rule above stands unchanged, because GitHub disabled
   them once without notice and can do it again: a push is green when runs exist and they passed, never
   because a push happened.
+- **A local run cannot clear app-target Swift: the workflows compile it with an older Xcode.** The
+  workflows pin `macos-26` (Xcode 26.6); this machine runs a newer Xcode, and the newer compiler accepts
+  code the shipping one rejects. On 2026-11-18 `Tools/local-tests.sh` built and tested the macOS scheme on
+  the pushed tree and passed under Xcode 27.2, while `macos-slice (arm64)` failed on `enum 'State' cannot
+  be used as an attribute` plus eleven errors following it, from a `private enum State` nested in a
+  SwiftUI view (`KeepSessionAsRoutineCard`). The matrix cancelled the other legs, so the rolling
+  `testing-latest` release was recreated with no artifact and the testers were left with nothing.
+  So: a change under `Strand/**`, `StrandiOS*/**` or `NOOPWatch*/**` counts as verified only once a
+  workflow has compiled it. Dispatch `app-build.yml` (it builds both app targets and runs `StrandTests`
+  on its macOS leg) and watch it to green. Use `fork-testing-build.yml` only when the testers are meant
+  to get a new build, because its `meta` job recreates `testing-latest` before the legs attach anything:
+  a leg that fails leaves that release empty.
+  **And when no runner can be had, say so rather than claiming either colour.** On 2026-11-18 every
+  macOS leg of three separate runs — two testing builds and the `app-build.yml` dispatched for exactly
+  this rule — was dropped about fifteen minutes in with "The job was not acquired by Runner of type
+  hosted even after multiple attempts", beside GitHub's own "Due to capacity constraints, jobs targeting
+  macOS arm64 runners may experience longer queue times". `timeout-minutes` does not govern queue time,
+  so nothing in the workflow can buy a runner. While that lasts, the rule above cannot be satisfied: the
+  Apple side rests on the local run, which is weaker (it compiles under whatever Xcode this machine has,
+  not the pinned one), and a push made in that state is reported as pushed and NOT confirmed by CI,
+  never as green. Same shape as the disabled-workflows paragraph above: the absence of a run is its own
+  finding, and it is never evidence that the code is fine.
 
 ## Readout and CI invariants
 

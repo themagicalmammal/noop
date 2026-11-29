@@ -35,21 +35,24 @@ enum GoalFormat {
     }
 
     /// The unit word after a number, catalog-resolved.
-    static func unit(_ metric: PeriodMetric) -> String {
+    /// The unit after a number; `count` 1 takes the singular ("1 workout to go", not "1 workouts").
+    static func unit(_ metric: PeriodMetric, count: Double? = nil) -> String {
+        let one = count.map { abs($0 - 1) < 1e-9 } ?? false
         switch metric {
-        case .workouts:        return String(localized: "workouts")
+        case .workouts:        return one ? String(localized: "workout") : String(localized: "workouts")
         case .trainingMinutes, .zoneMinutes, .strengthMinutes, .moderateMinutes, .vigorousMinutes:
             return String(localized: "min")
         case .distance:        return UnitFormatter.distanceUnit(distanceSystem)
-        case .stepDays, .sleepNights, .restDays, .hydrationDays, .habitDays: return String(localized: "days")
+        case .stepDays, .sleepNights, .restDays, .hydrationDays, .habitDays:
+            return one ? String(localized: "day") : String(localized: "days")
         case .sleepAverage:    return String(localized: "h")
-        case .workingSets:     return String(localized: "sets")
+        case .workingSets:     return one ? String(localized: "set") : String(localized: "sets")
         case .activeEnergy:    return String(localized: "kcal")
         }
     }
 
     static func amount(_ value: Double, _ metric: PeriodMetric) -> String {
-        "\(number(value, metric)) \(unit(metric))"
+        "\(number(value, metric)) \(unit(metric, count: value))"
     }
 
     /// "2/4", or "7.2 h" for an average.
@@ -127,15 +130,18 @@ enum GoalFormat {
         case .noData:
             return String(localized: "Too few days with data to judge")
         case .outOfReach:
-            // The state already says "out of reach"; the line says how much was missing, and on the last
-            // day looks ahead instead: nothing can be done about this period any more, the next one is
-            // a fresh start.
+            // The state already says "out of reach"; the line looks ahead instead of counting what is
+            // missing. Saturday read "10 workouts short, too few days left" on Training and the same on
+            // Sleep, the week ending on two failures (design critique 2026-11-28, owner: neutral, with
+            // what comes next).
             if left <= 1 {
                 return goal.period == .week
-                    ? String(localized: "\(amount(r.remaining, goal.metric)) short · new week tomorrow")
-                    : String(localized: "\(amount(r.remaining, goal.metric)) short · new month tomorrow")
+                    ? String(localized: "New week tomorrow")
+                    : String(localized: "New month tomorrow")
             }
-            return String(localized: "\(amount(r.remaining, goal.metric)) short, too few days left")
+            return goal.period == .week
+                ? String(localized: "\(left) days left · then a new week")
+                : String(localized: "\(left) days left · then a new month")
         default:
             break
         }

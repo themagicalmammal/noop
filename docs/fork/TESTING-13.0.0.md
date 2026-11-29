@@ -9,10 +9,10 @@ history once, and a backup is the way back if something looks wrong afterwards.
 
 ## Install
 
-- **iPhone (AltStore or SideStore):** `NOOP-ios-unsigned-v13.0.0.ipa` from the
+- **iPhone (AltStore or SideStore):** `NOOP-testing-ios-unsigned-v13.0.0.ipa` from the
   [testing release](https://github.com/DX23876/noop/releases/tag/testing-latest). It replaces the installed
   NOOP Forge.
-- **Mac:** `NOOP-macos-v13.0.0.zip`, unzip, then right-click, Open.
+- **Mac:** `NOOP-testing-macos-v13.0.0.zip`, unzip, then right-click, Open.
 - **Android:** still in its own testing round, see [`android/TESTING.md`](android/TESTING.md).
 
 ## 1. The one recalculation (most important)
@@ -34,6 +34,7 @@ Please tell us roughly how long it took and how many months of history you have.
 | What to do | What should happen |
 |---|---|
 | Look at a quiet day without a workout | Effort is clearly lower than before. Standing and walking around no longer add up to a moderate day |
+| Look at a day with only a walk or two | Effort is at least the stronger walk's, not the two walks added together |
 | Look at a hard training day | Effort is higher than before. A brisk 30-minute walk lands around 32, an hour of hard cardio around 80 |
 | **Settings → Profile → Max heart rate** | It says where the value comes from (formula, measured in workouts, or your own). An entered value always wins |
 | Mark a detected workout as "not a workout" | That day's Effort does not count those minutes any more |

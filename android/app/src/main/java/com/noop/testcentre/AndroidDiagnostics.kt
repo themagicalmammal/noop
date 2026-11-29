@@ -6,7 +6,7 @@ import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
-import com.noop.BuildConfig
+import com.noop.BuildIdentity
 
 /**
  * The Android environment-header block (spec section 3.4), bringing Android to the same shape as the iOS
@@ -20,7 +20,7 @@ import com.noop.BuildConfig
 object AndroidDiagnostics {
 
     /**
-     * `App:     <version> (<tier>) build <code> <applicationId>` for every export header.
+     * `App:     <version> (<tier>) build <code> · <stamp> · <applicationId>` for every export header.
      *
      * The applicationId was missing (#2553, Apple twin in `LiveState.appIdentityLine`). It is not decoration
      * here: the id varies across the four builds this project ships (`com.noop.whoop`, plus `.debug`,
@@ -29,15 +29,26 @@ object AndroidDiagnostics {
      * which install produced the log.
      *
      * One property rather than three copies: the three header builders each wrote this line out themselves,
-     * which is how a field lands in one export and not the others.
+     * which is how a field lands in one export and not the others. The line itself is composed by
+     * [BuildIdentity], which the screen footers read too, so a log and a screenshot of the same install
+     * cannot name different builds.
      */
-    val appIdentityLine: String
-        get() = "App:     ${BuildConfig.VERSION_NAME} (${BuildConfig.TIER}) " +
-            "build ${BuildConfig.VERSION_CODE} ${BuildConfig.APPLICATION_ID}"
+    val appIdentityLine: String get() = BuildIdentity.logLine
 
     /** Aux rows read for one night's SpO2-candidate line (#112). Twin of the Swift
      *  `DebugDataDiagnostics.spo2CandidateAuxLimit`. */
     private const val SPO2_CANDIDATE_AUX_LIMIT = 200_000
+
+    /**
+     * Skin-temperature rows read for the WHOOP 4 device anchor, over a 14-day window. Twin of the Swift
+     * `DebugDataDiagnostics`, which has always passed this same number; Android passed `Int.MAX_VALUE`.
+     *
+     * On a 5/MG that window is around 1.2 million rows, and the whole of it crossed JNI as one JSON
+     * string, was parsed into objects a second time, and was then dropped unused - the anchor is a
+     * WHOOP 4 concept. Both exports a tester took after a merge died there with an OutOfMemoryError
+     * against the 256 MB heap limit (#53, finding 4).
+     */
+    private const val SKIN_TEMP_ANCHOR_WINDOW_LIMIT = 200_000
 
     fun summaryLines(context: Context): List<String> = buildList {
         add("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
@@ -197,6 +208,26 @@ object AndroidDiagnostics {
             ) ?: 0L
             add("Last sync:   ${if (syncSec > 0L) relTime(System.currentTimeMillis() - syncSec * 1000L)
                 else "never (this strap)"}")
+            // Whether the strap broadcasts its heart rate to anything in range — the single most expensive
+            // thing it can be doing, and until 2026-11-15 an exported log said nothing about it at all. One
+            // wearer's three-day battery took two hours to explain from raw firmware passthrough lines
+            // ("BLE: HR adv update skipped") because this line did not exist. Prefs-only like its
+            // neighbours, and UNKNOWN until the strap has actually been asked: the whole failure mode is an
+            // app that believes sharing is off, so its belief is the one thing that must not be printed.
+            val sharingPrefs = com.noop.ui.NoopPrefs.of(context)
+            val sharingReadAt = sharingPrefs.getLong("ble.sharingLastKnownAt", 0L)
+            val sharingStored =
+                if (sharingPrefs.contains("ble.sharingLastKnownOn")) {
+                    sharingPrefs.getBoolean("ble.sharingLastKnownOn", false)
+                } else {
+                    null
+                }
+            add(
+                com.noop.protocol.StrapSharing.headerLine(
+                    com.noop.protocol.StrapSharing.lastKnownState(sharingStored, sharingReadAt / 1000.0),
+                    if (sharingReadAt > 0L) relTime(System.currentTimeMillis() - sharingReadAt) else null,
+                ),
+            )
             // #57: write-health. "Last sync" fires even on an empty/failed offload, so distinguish "rows
             // actually landed" from "an offload STALLED on a persist failure" (history won't persist —
             // usually a backup restored without an app restart, the closed-DB class).
@@ -460,9 +491,15 @@ object AndroidDiagnostics {
             // Mirror the real per-device anchor (#404): learn it from the WHOLE recent window's raws — not
             // just this night — so a single sparse night (<100 in-band) can't misreport under the global
             // fallback when the window as a whole has enough in-band samples for analyzeDay to learn one.
-            val windowSkin = repo.skinTempSamples(id, nowSec - 14L * 86400L, nowSec, Int.MAX_VALUE)
-            val devAnchor = if (family == com.noop.protocol.DeviceFamily.WHOOP4)
-                com.noop.protocol.Whoop4SkinTemp.deviceAnchorRaw(windowSkin.map { it.raw }) else null
+            // Read ONLY when the answer is wanted. The anchor is a WHOOP 4 concept, so on a 5/MG this
+            // window was read in full and thrown away, which is what ran the heap out (#53, finding 4).
+            val devAnchor = if (family == com.noop.protocol.DeviceFamily.WHOOP4) {
+                val windowSkin =
+                    repo.skinTempSamples(id, nowSec - 14L * 86400L, nowSec, SKIN_TEMP_ANCHOR_WINDOW_LIMIT)
+                com.noop.protocol.Whoop4SkinTemp.deviceAnchorRaw(windowSkin.map { it.raw })
+            } else {
+                null
+            }
             add(com.noop.analytics.AnalyticsEngine.skinTempFunnel(listOf(det), hr, skin, family, devAnchor).summary)
 
             // #112/#103 — the 5/MG SpO2 CANDIDATE (@82), as one number a wearer can check against the

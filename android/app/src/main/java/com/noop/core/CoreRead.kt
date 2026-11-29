@@ -26,6 +26,12 @@ object CoreRead {
         val sleepMinutes: Double?, val deepMinutes: Double?, val remMinutes: Double?, val lightMinutes: Double?,
         val efficiency: Double?, val restingHr: Int?, val hrv: Double?, val respRate: Double?, val spo2: Double?,
         val skinTempDev: Double?, val steps: Int?,
+        /**
+         * The night's ABSOLUTE wrist temperature, beside the deviation rather than instead of it: a tile
+         * leads with the temperature where the night measured one (`SkinTempDisplay.leadReading`). Last,
+         * with a default, so the positional calls that build an empty day keep working.
+         */
+        val skinTempAbs: Double? = null,
         /** Who supplied the scores' inputs, as the hero names them: names, or "#workoutFiles", "#nutrition", "#cached". */
         val heroSource: List<String> = emptyList(),
     )
@@ -38,12 +44,32 @@ object CoreRead {
     data class Night(
         val startTs: Long, val endTs: Long, val efficiency: Double?, val restingHr: Int?, val hrv: Double?,
         val edited: Boolean, val stages: List<Stage>, val minutes: Map<String, Double>? = null,
+        val blocks: List<Block> = emptyList(),
     ) {
         data class Stage(val stage: String, val start: Long, val end: Long)
+
+        /**
+         * One stored row this night was built from (`CoreRead.Night.Block` in the core).
+         *
+         * The core assembles a night from both sleep lanes, the imported and the computed one. Correcting
+         * or deleting the night means acting on exactly these rows: deriving the group here a second time
+         * is what made a computed night silently unchangeable, because the screen drew both lanes while
+         * the edit searched only the imported one (tester report 2026-11-21).
+         *
+         * Empty from a core that predates the field, which is what [editableBlocks] reports on.
+         */
+        data class Block(val deviceId: String?, val startTs: Long, val endTs: Long,
+                         val effectiveStartTs: Long, val edited: Boolean = false)
     }
 
-    /** A sleep block off a day's main night (Swift `SleepNight.naps`); times are epoch seconds. */
-    data class Nap(val startTs: Long, val endTs: Long, val asleepMinutes: Double)
+    /**
+     * A sleep block off a day's main night (Swift `SleepNight.naps`); times are epoch seconds.
+     *
+     * [block] is the stored row this nap is, so deleting it acts on that row rather than on whatever a
+     * second search through one lane returns. Null from a core that predates the field.
+     */
+    data class Nap(val startTs: Long, val endTs: Long, val asleepMinutes: Double,
+                   val block: Night.Block? = null)
 
     /** The mean heart rate of one five-minute stretch starting at [ts] (unix seconds). */
     data class HeartPoint(val ts: Long, val bpm: Double)
@@ -55,6 +81,8 @@ object CoreRead {
     enum class Metric(val key: String) {
         Charge("charge"), Effort("effort"), Rest("rest"), Hrv("hrv"), RestingHr("restingHr"),
         SleepMinutes("sleepMinutes"), RespRate("respRate"), Spo2("spo2"), Steps("steps"), SkinTemp("skinTemp"),
+        /** The nightly absolute on its own scale; it must never be averaged together with the deviation. */
+        SkinTempAbs("skinTempAbs"),
     }
 
     /**
@@ -102,7 +130,7 @@ object CoreRead {
             remMinutes = o.double("remMinutes"), lightMinutes = o.double("lightMinutes"),
             efficiency = o.double("efficiency"), restingHr = o.int("restingHr"), hrv = o.double("hrv"),
             respRate = o.double("respRate"), spo2 = o.double("spo2"), skinTempDev = o.double("skinTempDev"),
-            steps = o.int("steps"),
+            steps = o.int("steps"), skinTempAbs = o.double("skinTempAbs"),
             heroSource = o.optJSONArray("heroSource")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(),
         )
     }
@@ -120,15 +148,38 @@ object CoreRead {
             val minutes = o.optJSONObject("minutes")?.let { m ->
                 listOf("wake", "light", "deep", "rem").associateWith { m.optDouble(it, 0.0) }
             }
+            // Absent from a core older than the field, which reads as "this night names no blocks" and
+            // is what the edit reports to the wearer rather than writing somewhere it guessed.
+            val blocks = o.optJSONArray("blocks")?.let { b ->
+                (0 until b.length()).map { j ->
+                    val k = b.getJSONObject(j)
+                    Night.Block(
+                        deviceId = if (k.has("deviceId") && !k.isNull("deviceId")) k.getString("deviceId") else null,
+                        startTs = k.getLong("startTs"), endTs = k.getLong("endTs"),
+                        effectiveStartTs = k.optLong("effectiveStartTs", k.getLong("startTs")),
+                        edited = k.optBoolean("edited", false),
+                    )
+                }
+            }.orEmpty()
             Night(o.getLong("startTs"), o.getLong("endTs"), o.double("efficiency"), o.int("restingHr"),
-                  o.double("hrv"), o.getBoolean("edited"), stages, minutes)
+                  o.double("hrv"), o.getBoolean("edited"), stages, minutes, blocks)
         }
     }
 
     internal fun parseNaps(json: String): List<Nap> {
         val a = JSONArray(json)
         return (0 until a.length()).map { i ->
-            a.getJSONObject(i).let { Nap(it.getLong("startTs"), it.getLong("endTs"), it.getDouble("asleepMinutes")) }
+            a.getJSONObject(i).let { o ->
+                val k = o.optJSONObject("block")
+                Nap(o.getLong("startTs"), o.getLong("endTs"), o.getDouble("asleepMinutes"),
+                    k?.let {
+                        Night.Block(
+                            deviceId = if (it.has("deviceId") && !it.isNull("deviceId")) it.getString("deviceId") else null,
+                            startTs = it.getLong("startTs"), endTs = it.getLong("endTs"),
+                            effectiveStartTs = it.optLong("effectiveStartTs", it.getLong("startTs")),
+                            edited = it.optBoolean("edited", false))
+                    })
+            }
         }
     }
 

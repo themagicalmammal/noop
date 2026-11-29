@@ -33,9 +33,12 @@ object CoreMath {
     fun optDouble(json: JSONObject, key: String): Double? =
         if (!json.has(key) || json.isNull(key)) null else json.optDouble(key).takeUnless { it.isNaN() }
 
-    /** `StrainScorer.strain` in the core: one Effort curve with the fork's calibration, as on iOS. */
-    fun strain(hr: List<com.noop.data.HrSample>, maxHR: Double?, restingHR: Double): Answer<Double?>? {
+    /** `StrainScorer.strain` in the core: one Effort curve with the fork's calibration, as on iOS. [workout]
+     *  scores [hr] as one workout (its time below 50 % HRR counts); false scores a day. */
+    fun strain(hr: List<com.noop.data.HrSample>, maxHR: Double?, restingHR: Double,
+               workout: Boolean = false): Answer<Double?>? {
         val args = JSONObject().put("hr", hr(hr, { it.ts }, { it.bpm })).put("restingHR", restingHR)
+            .put("workout", workout)
         if (maxHR != null) args.put("maxHR", maxHR)
         val answer = call("math.strain", args) ?: return null
         return Answer(optDouble(answer, "value"))
@@ -101,11 +104,51 @@ object CoreMath {
         )
     }
 
-    /** A night staged by the core (`sleep.restage`) with [method] and [motionAwareWake]. */
-    fun restage(deviceId: String, start: Long, end: Long, method: String, motionAwareWake: Boolean): Answer<String?>? {
+    /**
+     * What adding a sleep by hand over [start, end] would do (`sleep.addPreflight`).
+     *
+     * The rule is `ManualSleepPlan` in the core, which the Apple side asks the same question: a window on
+     * top of a stored sleep is refused with that sleep's span, a window the strap has nothing recorded for
+     * is accepted after a warning.
+     */
+    sealed class AddSleepOutcome {
+        object Ok : AddSleepOutcome()
+        object NoRawData : AddSleepOutcome()
+        object InvalidWindow : AddSleepOutcome()
+        data class Blocked(val start: Long, val end: Long) : AddSleepOutcome()
+    }
+
+    /** Where the "add a sleep" pickers open (`sleep.addSeed`), by the rule both platforms use. */
+    fun addSleepSeed(hasMainSleep: Boolean, dayStart: Long, now: Long): Pair<Long, Long>? {
+        if (!CoreShadow.running) return null
+        val a = call("sleep.addSeed", JSONObject().put("hasMainSleep", hasMainSleep)
+            .put("dayStart", dayStart).put("now", now)) ?: return null
+        val start = a.optString("start").toLongOrNull() ?: return null
+        val end = a.optString("end").toLongOrNull() ?: return null
+        return start to end
+    }
+
+    fun addSleepPreflight(deviceId: String, computedDeviceId: String, start: Long, end: Long,
+                          method: String, motionAwareWake: Boolean, recipe: String = "standard"): AddSleepOutcome? {
+        if (!CoreShadow.running) return null
+        val a = call("sleep.addPreflight", JSONObject().put("deviceId", deviceId)
+            .put("computedDeviceId", computedDeviceId).put("start", start).put("end", end)
+            .put("method", method).put("motionAwareWake", motionAwareWake).put("recipe", recipe)) ?: return null
+        return when (a.optString("outcome")) {
+            "ok" -> AddSleepOutcome.Ok
+            "noRawData" -> AddSleepOutcome.NoRawData
+            "blocked" -> AddSleepOutcome.Blocked(a.optString("start").toLongOrNull() ?: 0L,
+                                                 a.optString("end").toLongOrNull() ?: 0L)
+            else -> AddSleepOutcome.InvalidWindow
+        }
+    }
+
+    /** A night staged by the core (`sleep.restage`) with [method], [motionAwareWake] and the Lab [recipe]. */
+    fun restage(deviceId: String, start: Long, end: Long, method: String, motionAwareWake: Boolean,
+                recipe: String = "standard"): Answer<String?>? {
         if (!CoreShadow.running) return null
         val a = call("sleep.restage", JSONObject().put("deviceId", deviceId).put("start", start).put("end", end)
-            .put("method", method).put("motionAwareWake", motionAwareWake)) ?: return null
+            .put("method", method).put("motionAwareWake", motionAwareWake).put("recipe", recipe)) ?: return null
         return Answer(if (a.isNull("stages")) null else a.optString("stages").ifEmpty { null })
     }
 }

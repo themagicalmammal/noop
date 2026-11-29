@@ -15,13 +15,21 @@ import org.json.JSONObject
 internal fun JSONObject.withGoalProfile(profile: ProfileStore): JSONObject = put("energyProfile", JSONObject()
     .put("weightKg", profile.weightKg).put("heightCm", profile.heightCm)
     .put("age", profile.age).put("maxHR", profile.hrMax))
+    // The aerobic ceiling beside it, so goals and the energy reads scale workouts as the daily pass does.
+    .put("manualVO2max", profile.vo2maxManual).put("manualVO2maxDay", profile.vo2maxManualDay)
+    .put("manualVO2maxWeightKg", profile.vo2maxManualWeightKg).put("activityLevelOverride", profile.activityLevelOverride)
 
 /** The wearer's opt-ins and energy choices the goal reader needs, as `GoalTrackingStore.goalHostState` reads them on Apple. */
 internal fun JSONObject.withGoalHostSettings(context: Context): JSONObject =
     put("hydrationEnabled", NoopPrefs.hydrationTracking(context))
         // The Energy Plan's basal formula, so goals, Momentum and the plan price energy with one formula.
         .put("formulaLog", CoreEnergyPlan.formulaLog(context))
+        .put("measuredBasal", CoreEnergyPlan.measuredBasal(context))
+        // The scale's correction of the strap's burn (`BurnCorrection`), so every energy read applies it alike.
+        .put("scaleCorrection", CoreEnergyPlan.scaleCorrection(context))
         .put("journalCatalog", journalCatalogWire(loadJournalCatalogItems(context)).toString())
+        // The guidance settings, so the coach reads the same morning advice Today shows (Training Load phase 2, Q23).
+        .put("guidance", CoreTrainingGuidance.hostArgs(context).toString())
 
 /** The catalog in Swift's own `JournalCatalogItem` coding, so the core folds the same aliases Apple does. */
 internal fun journalCatalogWire(items: List<JournalCatalogItem>): JSONArray = JSONArray(items.map { item ->

@@ -28,6 +28,9 @@ import UIKit
 // minutes for light/deep/rem/awake; typical = mean of repo.days).
 
 struct SleepView: View {
+    /// Opens the "add a sleep" sheet as soon as the screen appears: the Log sheet's Sleep entry, which
+    /// until 2026-11-20 opened this tab and did nothing else.
+    var opensAdd = false
     @EnvironmentObject var repo: Repository
     /// The empty state's "Open Data Sources" button routes through the shell (`NavRouter`), because
     /// neither shell exposes a selection this screen could set directly.
@@ -71,6 +74,8 @@ struct SleepView: View {
     @State private var navNight: Night?
     /// The night editor, its undo and the nap delete confirmation, shared with the new design's Sleep tab.
     @StateObject private var editor = SleepNightEditor()
+    /// So `opensAdd` opens the sheet once, not on every return to this screen.
+    @State private var openedAdd = false
 
     @State private var presentation: SleepPresentation?
     private var habitualMidsleepSec: Int? { presentation?.habitualMidsleepSec }
@@ -193,6 +198,29 @@ struct SleepView: View {
             } catch { /* A superseded load must not replace the currently visible night. */ }
         }
         .sleepNightEditing(editor)
+        // An add refused for lying on top of a stored sleep offers that sleep. Only this screen knows how
+        // its nights are grouped and paged, so it turns the onset into the offset both screens browse by
+        // and hands it to the request the redesign's tab already uses.
+        .onChange(of: editor.jumpToSleepStart) { target in
+            guard let target else { return }
+            editor.jumpToSleepStart = nil
+            guard let index = navDays.firstIndex(where: { $0.contains { $0.effectiveStartTs == target } })
+            else { return }
+            // The night in the way is often the one already on screen. Setting the offset it already holds
+            // restarts no load, so the request would never be consumed: the button would do nothing and
+            // the pending request would then fire on the next unrelated load, opening the editor by itself.
+            if index == nightOffset {
+                if let night = navNight ?? model?.night { editor.edit(night) }
+            } else {
+                SleepEditRequest.pending = (offset: index, action: .editNight)
+                nightOffset = index
+            }
+        }
+        .onAppear {
+            guard opensAdd, !openedAdd else { return }
+            openedAdd = true
+            startAdding(for: Date())
+        }
     }
 
     /// A direct route to the one alarm screen, available even before a night is recorded.
@@ -510,11 +538,13 @@ struct SleepView: View {
                 sleepWindowRow(model.night)
                 stageCard(model.night, intervals: model.intervals)
                 napSection(model.night)
+                addSleepRow(endTs: model.night.session.endTs)
             } else if let night = navNight, night.stages.asleep > 0 {
                 nightNavHeader(trailing: night.spanLabel)
                 sleepWindowRow(night)
                 stageCard(night, intervals: night.intervals)
                 napSection(night)
+                addSleepRow(endTs: night.session.endTs)
             } else if let session = sessionRow(at: displayedNightOffset) {
                 // Stage-less stub purely to reuse Night's date/time formatting.
                 let stub = Night(session: session, stages: Stages(awake: 0, light: 0, deep: 0, rem: 0),
@@ -530,11 +560,37 @@ struct SleepView: View {
                     chart: { noStagePlaceholder }
                 )
                 napSection(stub)
+                addSleepRow(endTs: stub.session.endTs)
             }
         }
         // Stale-highlight guard: browsing to another night clears the stage selection. Attached to
         // the always-present hero container (not a branch that gets swapped out mid-navigation).
         .onChange(of: displayedNightOffset) { _ in selectedStage = nil }
+    }
+
+    /// Adding a sleep NOOP never recorded: a night it missed entirely, or a nap. It sits under the night
+    /// it would join, because that is where someone is standing when they notice the gap.
+    @ViewBuilder
+    private func addSleepRow(endTs: Int) -> some View {
+        Button {
+            startAdding(for: Date(timeIntervalSince1970: TimeInterval(endTs)))
+        } label: {
+            Label("Add a sleep", systemImage: "plus")
+                .font(StrandFont.footnote)
+                .foregroundStyle(StrandPalette.accent)
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 2)
+    }
+
+    /// Opens the add sheet for the day being looked at. Whether that day already holds a main sleep is
+    /// what decides the seed, and it is read from the day's own blocks rather than guessed.
+    private func startAdding(for dayAnchor: Date) {
+        let day = Repository.localDayKey(dayAnchor)
+        let hasMain = repo.sleeps.contains {
+            Repository.localDayKey(Date(timeIntervalSince1970: TimeInterval($0.endTs))) == day
+        }
+        editor.startAdding(dayStart: dayAnchor, hasMainSleep: hasMain)
     }
 
     /// Existing naps remain a compact part of the day's sleep accounting. Creating and editing them is not
@@ -1299,8 +1355,8 @@ struct SleepView: View {
                     .font(StrandFont.overline)
                     .tracking(StrandFont.overlineTracking)
                     .foregroundStyle(StrandPalette.textTertiary)
-                if let t = stageTypical(nil) {
-                    Text("typically \(durationText(t.mean))")
+                if let t = NightSummaryFacts.typicalAsleepMin(repo.days) {
+                    Text("typically \(durationText(t))")
                         .font(StrandFont.footnote)
                         .foregroundStyle(StrandPalette.textTertiary)
                 }
@@ -1313,7 +1369,7 @@ struct SleepView: View {
                     .font(StrandFont.overline)
                     .tracking(StrandFont.overlineTracking)
                     .foregroundStyle(StrandPalette.textTertiary)
-                if let t = restorativeTypical() {
+                if let t = NightSummaryFacts.typicalRestorativeMin(repo.days) {
                     Text("typically \(durationText(t))")
                         .font(StrandFont.footnote)
                         .foregroundStyle(StrandPalette.textTertiary)
@@ -1392,15 +1448,6 @@ struct SleepView: View {
     }
 
     /// 30-day mean restorative minutes (deep + REM per scored night).
-    private func restorativeTypical() -> Double? {
-        let values: [Double] = repo.days.suffix(30).compactMap { d in
-            guard let deep = d.deepMin, let rem = d.remMin else { return nil }
-            let v = deep + rem
-            return v > 0 ? v : nil
-        }
-        guard values.count >= 5 else { return nil }
-        return values.reduce(0, +) / Double(values.count)
-    }
 
     /// One WHOOP stage row: header (STAGE · coloured % · right-aligned duration) above a hatched
     /// night-long track with solid segments where the stage occurred. Tap toggles the highlight:
@@ -1747,15 +1794,13 @@ struct SleepView: View {
         return e.map { "\(Int($0.rounded()))%" } ?? "—"
     }
 
-    /// Efficiency in percent. Prefer the stored session value, else asleep / time-in-bed.
-    private func efficiencyPct(_ night: Night) -> Double? {
-        if let stored = night.session.efficiency ?? repo.today?.efficiency {
-            return stored <= 1.0 ? stored * 100 : stored
-        }
-        let bed = night.timeInBed
-        guard bed > 0 else { return nil }
-        return Swift.min(100, night.stages.asleep / bed * 100)
-    }
+    /// Efficiency in percent, through the one resolver every sleep screen reads (`Night.efficiencyPct`,
+    /// which funnels into `NightSummaryFacts.efficiencyPct`).
+    ///
+    /// It takes the SHOWN night's own stored value. It used to fall back to `repo.today`, which is the
+    /// newest day whatever night is on screen, so paging back a week could put today's efficiency under
+    /// a night from last Tuesday.
+    private func efficiencyPct(_ night: Night) -> Double? { night.efficiencyPct }
 
     private func durationText(_ minutes: Double) -> String {
         let m = Swift.max(0, Int(minutes.rounded()))
@@ -2111,31 +2156,45 @@ private struct SleepPerformanceNightScene: View {
 struct SleepMarkCard: View {
     @EnvironmentObject private var repo: Repository
     @EnvironmentObject private var live: LiveState
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The most recent sleep-mark the user tapped, shown as a transient confirmation line under the
     /// two buttons. Drives the SwiftUI haptic landing too. LOGGING-ONLY: a mark never feeds the sleep
     /// detector — it's persisted to the metric series + strap log. (#461)
     @State private var lastMark: SleepMark?
+    /// How a mark works sits behind the info button beside the title: open above the two buttons it was a
+    /// paragraph read once and scrolled past every night after (design critique 2026-11-28).
+    @State private var showsHow = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: NoopMetrics.gap) {
-            SectionHeader("Sleep marks", overline: "Tap to log")
+            HStack(alignment: .lastTextBaseline) {
+                SectionHeader("Sleep marks", overline: "Tap to log")
+                Button { withAnimation(.snappy) { showsHow.toggle() } } label: {
+                    Image(systemName: showsHow ? "info.circle.fill" : "info.circle")
+                        .font(.body).foregroundStyle(StrandPalette.textSecondary)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("What this means"))
+            }
             NoopCard(tint: StrandPalette.restColor) {
                 VStack(alignment: .leading, spacing: NoopMetrics.cardInnerSpacing) {
-                    Text("Tap when you're heading to bed or when you wake. Each tap is logged with the time. It doesn't change tonight's detected sleep.")
-                        .font(StrandFont.footnote)
-                        .foregroundStyle(StrandPalette.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: NoopMetrics.gap) {
-                        // Routed through the unified NoopButton system so the two marks sit identically
-                        // (sentence-case label, leading icon at 8pt, controlHeight=48, no glow).
-                        NoopButton("Going to sleep", systemImage: "moon.zzz.fill",
-                                   kind: .secondary, fullWidth: true, multiline: true) { logMark(.bedtime) }
-                            .accessibilityLabel("Log going to sleep")
-
-                        NoopButton("I'm awake", systemImage: "sun.max.fill",
-                                   kind: .secondary, fullWidth: true, multiline: true) { logMark(.wake) }
-                            .accessibilityLabel("Log waking up")
+                    if showsHow {
+                        Text("Tap when you're heading to bed or when you wake. Each tap is logged with the time. It doesn't change tonight's detected sleep.")
+                            .font(StrandFont.footnote)
+                            .foregroundStyle(StrandPalette.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    // Routed through the unified NoopButton system so the two marks sit identically
+                    // (sentence-case label, leading icon at 8pt, controlHeight=48, no glow). Side by side where
+                    // both labels fit on one line, else one above the other: "Schlafen gehen" broke over two
+                    // lines in a half-width button (owner, 2026-11-28).
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: NoopMetrics.gap) { markButtons(multiline: false) }
+                        // At an accessibility text size even a full-width label may need its second line.
+                        VStack(spacing: NoopMetrics.space2) { markButtons(multiline: typeSize.isAccessibilitySize) }
                     }
                     if let lastMark {
                         Text(lastMark.confirmation)
@@ -2152,6 +2211,16 @@ struct SleepMarkCard: View {
         .strandHaptic(.success, trigger: lastMark?.tsMs ?? 0)
     }
 
+    /// The two marks; `multiline` lets a label take two lines, for the stacked form at an accessibility text size.
+    @ViewBuilder private func markButtons(multiline: Bool) -> some View {
+        NoopButton("Going to sleep", systemImage: "moon.zzz.fill", kind: .secondary, fullWidth: true,
+                   multiline: multiline) { logMark(.bedtime) }
+            .accessibilityLabel("Log going to sleep")
+        NoopButton("I'm awake", systemImage: "sun.max.fill", kind: .secondary, fullWidth: true,
+                   multiline: multiline) { logMark(.wake) }
+            .accessibilityLabel("Log waking up")
+    }
+
     /// Persist + log a tapped mark. Optimistically shows the confirmation immediately, fires the
     /// haptic via `lastMark`, appends the human-readable strap-log line, then writes the metric-series
     /// row through the repo's live store handle (no new Repository API, no schema change). The write is
@@ -2162,86 +2231,103 @@ struct SleepMarkCard: View {
         // The shareable strap log is the human-readable surface that lands in a debug export.
         live.append(log: mark.logLine)
         Task {
-            guard let store = await repo.storeHandle() else { return }
-            _ = try? await store.upsertMetricSeries([mark.metricPoint], deviceId: repo.deviceId)
+            let stored: Bool
+            if let store = await repo.storeHandle() {
+                stored = (try? await store.upsertMetricSeries([mark.metricPoint, mark.instantPoint],
+                                                              deviceId: repo.deviceId)) != nil
+            } else {
+                stored = false
+            }
+            // The confirmation on screen is a claim about the store, so it goes when the store did not
+            // take the mark, and the log says which of the two happened. Without this the line above
+            // stood in the strap log as though the mark had been kept.
+            guard !stored else { return }
+            live.append(log: "\(mark.logLine) — NOT stored, the write was refused")
+            lastMark = nil
         }
     }
 }
 
-/// The "Syncing strap history…" note, shown only while a historical offload is running (#77). Owns the
-/// `LiveState` observation so the chunk count ticks without re-rendering the rest of the Sleep screen.
-enum SleepFreshnessStatus: Equatable {
-    case syncing, calculating, syncFailed, awaitingSync, notDetected
-}
+/// The Sleep status note's states, decided in the shared core (`SleepFreshness`) so both phones say the same.
+typealias SleepFreshnessStatus = SleepFreshness.Status
 
-/// Pure priority ladder behind the Sleep status banner. "Missing" is deliberately held until morning so
-/// opening Sleep during the night does not claim a still-in-progress night was missed.
+/// Pure priority ladder behind the Sleep status banner, now `SleepFreshness.resolve` in the shared core.
 func resolveSleepFreshness(hasCurrentNight: Bool, morningReady: Bool, syncing: Bool,
                            calculating: Bool, syncedSinceDayStart: Bool,
                            syncFailed: Bool) -> SleepFreshnessStatus? {
-    if syncing { return .syncing }
-    // #2108: a night already in hand outranks .calculating. It used to sit below, so `hasCurrentNight`
-    // could only silence the missing-night states and a finished night was structurally unable to
-    // silence this one: the banner said "detecting and staging the night now" directly above that same
-    // night scored, timed and staged on screen. A note that contradicts the content beside it is worse
-    // than no note, and one that is always on is read by nobody the day it matters. .syncing stays
-    // above, because data still arriving can genuinely change what is shown.
-    if hasCurrentNight { return nil }
-    if calculating { return .calculating }
-    if !morningReady { return nil }
-    if syncFailed { return .syncFailed }
-    return syncedSinceDayStart ? .notDetected : .awaitingSync
+    SleepFreshness.resolve(hasCurrentNight: hasCurrentNight, morningReady: morningReady, syncing: syncing,
+                           calculating: calculating, syncedSinceDayStart: syncedSinceDayStart, syncFailed: syncFailed)
 }
 
 /// Explicit state for the expected current night. Older sleep can remain available underneath, but it is
 /// never left to impersonate today's result while a sync, calculation, or failed detection is unresolved.
-private struct SleepFreshnessNote: View {
+/// The words the Sleep status note uses for one state, shared by the classic card and the Forge page's own.
+struct SleepFreshnessWords {
+    let status: SleepFreshness.Status
+    let chunks: Int
+    var title: LocalizedStringKey {
+        switch status {
+        case .syncing: return "Syncing strap history…"
+        case .calculating: return "Calculating last night's sleep…"
+        case .syncFailed: return "Last night's sleep hasn't synced"
+        case .awaitingSync: return "Waiting for last night's sleep"
+        case .notDetected: return "Last night's sleep wasn't detected"
+        }
+    }
+    var message: LocalizedStringKey? {
+        switch status {
+        case .syncing: return chunks > 0 ? "\(chunks) chunks pulled" : nil
+        case .calculating: return "Your strap history is in. NOOP is detecting and staging the night now."
+        case .syncFailed: return "The history sync stopped before it finished. Keep the strap nearby and try Sync again."
+        case .awaitingSync:
+            return "Connect the strap and sync its history. NOOP will calculate the night when the overnight data arrives."
+        case .notDetected:
+            return "Sync finished, but NOOP couldn't confidently identify a sleep window. Keep the strap connected and try Sync again; the older night below is still your latest detected sleep."
+        }
+    }
+    var symbol: String {
+        switch status {
+        case .syncing: return "arrow.triangle.2.circlepath"
+        case .calculating: return "waveform.path.ecg"
+        case .syncFailed: return "exclamationmark.arrow.triangle.2.circlepath"
+        case .awaitingSync: return "arrow.triangle.2.circlepath"
+        case .notDetected: return "moon.zzz"
+        }
+    }
+}
+
+/// Explicit state for the expected current night, drawn by `card` (the classic card unless a page brings its own).
+struct SleepFreshnessNote<Card: View>: View {
     @EnvironmentObject private var live: LiveState
     @EnvironmentObject private var intelligence: IntelligenceEngine
     let latestWakeTs: Int?
+    @ViewBuilder let card: (SleepFreshnessWords) -> Card
 
     var body: some View {
-        let calendar = Calendar.current
-        let now = Date()
-        let start = calendar.startOfDay(for: now)
-        let current = latestWakeTs.map {
-            calendar.isDate(Date(timeIntervalSince1970: TimeInterval($0)), inSameDayAs: now)
-        } ?? false
-        // AppModel intentionally waits two quiet seconds after HISTORY_COMPLETE before starting the
-        // scoring pass. Treat that debounce as calculation too; otherwise the banner can flash the final
-        // "wasn't detected" verdict between sync completion and `intelligence.computing` becoming true.
-        let calculationQueued = live.lastSyncedAt.map {
-            (0..<5).contains(now.timeIntervalSince1970 - $0)
-        } ?? false
-        let status = resolveSleepFreshness(
-            hasCurrentNight: current,
-            morningReady: calendar.component(.hour, from: now) >= 6,
+        // The scoring pass does not start when the sync stamps `lastSyncedAt`: it waits for the chunks to
+        // stop arriving, because one chain is many sessions (see `PostBackfillPacing`). This used to
+        // treat "`lastSyncedAt` is under five seconds old" as calculation, which was tuned to the old
+        // two-second debounce and would now expire in the middle of the wait, flashing the final "wasn't
+        // detected" verdict while the night was still being offloaded. `analyzingHistory` is that state,
+        // published by the pass itself rather than guessed at from a timestamp.
+        let status = SleepFreshness.resolve(
+            latestWakeTs: latestWakeTs, now: Date(),
             syncing: live.backfilling,
-            calculating: intelligence.computing || calculationQueued,
-            syncedSinceDayStart: (live.lastSyncedAt ?? 0) >= start.timeIntervalSince1970,
+            calculating: intelligence.computing || live.analyzingHistory,
+            lastSyncedAt: live.lastSyncedAt,
             syncFailed: live.lastSyncError != nil
         )
-        switch status {
-        case .syncing:
-            SyncingHistoryNote(chunks: live.syncChunksThisSession)
-        case .calculating:
-            DataPendingNote(title: "Calculating last night's sleep…",
-                            message: "Your strap history is in. NOOP is detecting and staging the night now.",
-                            symbol: "waveform.path.ecg")
-        case .syncFailed:
-            DataPendingNote(title: "Last night's sleep hasn't synced",
-                            message: "The history sync stopped before it finished. Keep the strap nearby and try Sync again.",
-                            symbol: "exclamationmark.arrow.triangle.2.circlepath")
-        case .awaitingSync:
-            DataPendingNote(title: "Waiting for last night's sleep",
-                            message: "Connect the strap and sync its history. NOOP will calculate the night when the overnight data arrives.",
-                            symbol: "arrow.triangle.2.circlepath")
-        case .notDetected:
-            DataPendingNote(title: "Last night's sleep wasn't detected",
-                            message: "Sync finished, but NOOP couldn't confidently identify a sleep window. Keep the strap connected and try Sync again; the older night below is still your latest detected sleep.",
-                            symbol: "moon.zzz")
-        case nil:
-            EmptyView()
+        if let status { card(SleepFreshnessWords(status: status, chunks: live.syncChunksThisSession)) }
+    }
+}
+
+extension SleepFreshnessNote where Card == AnyView {
+    /// The classic Sleep screen's note: the syncing pill while history arrives, else the pending card.
+    init(latestWakeTs: Int?) {
+        self.init(latestWakeTs: latestWakeTs) { words in
+            // Explicit returns: the closure is one AnyView, not a view builder's two-branch type.
+            if words.status == .syncing { return AnyView(SyncingHistoryNote(chunks: words.chunks)) }
+            return AnyView(DataPendingNote(title: words.title, message: words.message ?? "", symbol: words.symbol))
         }
     }
 }
@@ -2266,12 +2352,33 @@ enum SleepEditRequest {
 
 
 
+/// A labelled way out of a refusal, handed to the editor by whoever refused.
+///
+/// Adding a sleep on top of one the app already holds is the case: the window cannot be stored, and the
+/// thing the wearer almost certainly wants is to correct the session that is in the way. Naming it in the
+/// message and leaving them to find it would be the weaker half of that.
+struct SleepEditorExit {
+    let title: String
+    let run: @MainActor () -> Void
+}
+
 /// A small sheet to hand-correct a night's bed (onset) and wake (end) instants. Seeds both pickers with
 /// the current values, including each calendar date. Hands the chosen unix-second (bed, wake) back via
 /// `onSave`. Pure presentation + a single async save — persistence lives in the repo.
 enum SleepEditorActionOutcome: Equatable {
     case success
     case failure(String)
+    /// Refused, with one labelled thing the wearer can do about it instead.
+    case refused(String, SleepEditorExit)
+
+    static func == (lhs: SleepEditorActionOutcome, rhs: SleepEditorActionOutcome) -> Bool {
+        switch (lhs, rhs) {
+        case (.success, .success): return true
+        case (.failure(let a), .failure(let b)): return a == b
+        case (.refused(let a, let x), .refused(let b, let y)): return a == b && x.title == y.title
+        default: return false
+        }
+    }
 
     var shouldDismiss: Bool {
         if case .success = self { return true }
@@ -2279,7 +2386,15 @@ enum SleepEditorActionOutcome: Equatable {
     }
 
     var errorMessage: String? {
-        if case .failure(let message) = self { return message }
+        switch self {
+        case .failure(let message): return message
+        case .refused(let message, _): return message
+        case .success: return nil
+        }
+    }
+
+    var exit: SleepEditorExit? {
+        if case .refused(_, let exit) = self { return exit }
         return nil
     }
 }
@@ -2315,11 +2430,25 @@ struct SleepTimeEditor: View {
     @State private var saving = false
     @State private var confirmingDelete = false
     @State private var saveError: String?
+    /// The labelled way out of the last refusal, when it came with one.
+    @State private var saveExit: SleepEditorExit?
     /// The bed value BEFORE the in-flight picker change, so the #940 auto-correct can tell a
     /// time-only roll (same calendar day: rescue it) from a deliberate date change (respect it).
     @State private var previousBed: Date
     /// True while the #940 "no recorded data there" confirm is up; Save proceeds only on consent.
     @State private var confirmingDisjoint = false
+
+    /// Whether either end now sits on a different calendar day than the night was RECORDED on, i.e.
+    /// the wearer has deliberately moved the night. False for "Add a nap", which has no coverage to
+    /// have moved away from.
+    private var movedToAnotherDay: Bool {
+        guard let coverage else { return false }
+        let calendar = Calendar.current
+        let recordedBed = Date(timeIntervalSince1970: TimeInterval(coverage.lowerBound))
+        let recordedWake = Date(timeIntervalSince1970: TimeInterval(coverage.upperBound))
+        return !calendar.isDate(bed, inSameDayAs: recordedBed)
+            || !calendar.isDate(wake, inSameDayAs: recordedWake)
+    }
 
     /// `title`/`blurb`/`bedLabel`/`wakeLabel` default to the edit-an-existing-night wording; the
     /// "Add a nap" caller (#508) overrides them. The save logic is identical either way — adding a nap
@@ -2377,6 +2506,7 @@ struct SleepTimeEditor: View {
     private func commit(start: Int, end: Int, relocating: Bool = false) {
         saving = true
         saveError = nil
+        saveExit = nil
         Task {
             let outcome = await onSave(start, end, relocating)
             if outcome.shouldDismiss {
@@ -2384,6 +2514,7 @@ struct SleepTimeEditor: View {
             } else {
                 saving = false
                 saveError = outcome.errorMessage
+                saveExit = outcome.exit
             }
         }
     }
@@ -2446,6 +2577,11 @@ struct SleepTimeEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isStaticText)
             }
+            // The one thing to do about the refusal, when whoever refused had one to offer.
+            if let saveExit {
+                Button(saveExit.title) { dismiss(); saveExit.run() }
+                    .buttonStyle(.noopGhost)
+            }
 
             HStack(spacing: NoopMetrics.gap) {
                 Button("Cancel") { dismiss() }
@@ -2473,11 +2609,23 @@ struct SleepTimeEditor: View {
         .padding(NoopMetrics.screenPadding)
         .frame(minWidth: 360)
         .background(NoopChromeSurface())
+        // The wearer's OWN 12/24-hour setting, not the phone's. Every time this app prints goes through
+        // `AppClock`, but a `DatePicker` asks the environment, so the editor showed 11:36 PM under a card
+        // that said 23:36 whenever the two disagreed: the same instant, written two ways, one screen.
+        .environment(\.locale, AppClock.formattingLocale)
         // #940 guard 1: a time-only roll that lands the bed in the future, or at/after the night's
         // wake, almost always means the PREVIOUS evening (23:00 "yesterday", not tonight). Snap the
         // date back a day so the picker visibly shows the night the user meant. Pure rule + tests:
         // SleepEditGuard.autoCorrectedBed (Android twin in com.noop.analytics).
         .onChangeCompat(of: bed) { newBed in
+            // ...unless the wearer has moved the night to another DAY themselves. The rule judges a
+            // candidate against the night's RECORDED wake, so on a moved night an ordinary nudge of
+            // the time satisfies it and the chosen date is pulled back underneath them (found by
+            // review 2026-11-21, shut on Android first: ForgeSleepEditing's twin of this gate).
+            if movedToAnotherDay {
+                previousBed = newBed
+                return
+            }
             let corrected = SleepEditGuard.autoCorrectedBed(
                 previousBed: previousBed, candidateBed: newBed,
                 originalWake: coverage.map { Date(timeIntervalSince1970: TimeInterval($0.upperBound)) },

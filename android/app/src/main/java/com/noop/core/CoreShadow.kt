@@ -119,6 +119,8 @@ object CoreShadow {
         }
         val args = org.json.JSONObject().put("dir", dir.path)
             .put("home", File(context.filesDir, "core-home").apply { mkdirs() }.path)
+        // Always named, English included: "no table" and "nobody told us" must not look the same.
+        args.put("lang", languageTag(context))
         localizationFile(context, dir)?.let { args.put("l10n", it.path) }
         val result = SwiftCore.call("core.setResources", args.toString())
         val ready = runCatching { org.json.JSONObject(result.orEmpty()).optBoolean("ok") }.getOrDefault(false)
@@ -130,13 +132,27 @@ object CoreShadow {
     private val RESOURCES = listOf("whoop_protocol.json", "exercise-catalog.json", "food-bls.tsv", "food-bls.json")
 
     /**
+     * The wearer's language as a tag ("de", "es", "pt-PT"): the app's own choice, or the phone's.
+     *
+     * Handed to the core on the same call that installs the table, because the core has TWO readers of
+     * this one fact and only one of them could see it. The second is the coach's reply language, which
+     * asked `Bundle.main` instead, got English for every wearer, and told a Spanish wearer with a
+     * Spanish app that English was the app's language (reported 2026-11-22).
+     */
+    fun languageTag(context: Context): String =
+        com.noop.ui.AppLanguagePrefs.selected(context).storageValue
+            // The full tag, not `language`: on the phone's own setting that bare code is "pt" where the
+            // app's own choice is "pt-PT", and only the second tells European Portuguese from Brazilian.
+            // The table reads the part before the dash either way.
+            ?: java.util.Locale.getDefault().toLanguageTag()
+
+    /**
      * The wearer's language for the text the shared core writes (`CoreLocalization`): the app's chosen language, or
      * the phone's, as the per-language table `core-l10n/<code>.l10n` built from the Apple String Catalog. English,
      * or a language without a table, leaves the core on its English source.
      */
     private fun localizationFile(context: Context, dir: File): File? {
-        val tag = com.noop.ui.AppLanguagePrefs.selected(context).storageValue ?: java.util.Locale.getDefault().language
-        val code = tag.substringBefore('-').lowercase()
+        val code = languageTag(context).substringBefore('-').lowercase()
         if (code == "en") return null
         val target = File(dir, "l10n.json")
         // Keyed like the other resources, with the language: a new APK or another language copies the table again.
@@ -159,7 +175,7 @@ object CoreShadow {
     fun applyLanguage(context: Context) {
         if (!SwiftCore.available) return
         val dir = File(context.filesDir, "core-resources").apply { mkdirs() }
-        val args = org.json.JSONObject()
+        val args = org.json.JSONObject().put("lang", languageTag(context))
         localizationFile(context, dir)?.let { args.put("l10n", it.path) }
         SwiftCore.call("core.setLanguage", args.toString())
         noteDataChanged()
@@ -198,34 +214,63 @@ object CoreShadow {
         }
     }
 
+    /**
+     * Where the daily pass's own strap-log lines go (its trigger, the reused days, `re-score: done` and what the
+     * pass cost), as Apple's `AppAnalysisHost.diagnosticSink`. The Bluetooth client wires it to the strap log;
+     * until then the core keeps the newest few hundred lines.
+     */
+    @Volatile var passLogSink: ((String) -> Unit)? = null
+
     /** Publish a new read revision only after the queued analysis has committed its rows. Blocking IO call. */
     fun awaitQueuedAnalysis(): Boolean {
         check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper())
         val completed = started && SwiftCore.shadowAwaitQueuedEvents()
         if (completed) noteDataChanged()
+        flushPassLog()
         return completed
+    }
+
+    /** Hands the lines the daily pass wrote since the last call to [passLogSink]. Blocking IO call. */
+    fun flushPassLog() {
+        val sink = passLogSink ?: return
+        if (!started) return
+        val answer = SwiftCore.call("analysis.passLog", "{}") ?: return
+        val lines = runCatching { org.json.JSONObject(answer).optJSONArray("lines") }.getOrNull() ?: return
+        for (i in 0 until lines.length()) sink(lines.optString(i))
     }
 
     /**
      * The further choices the core's pass reads (`CoreAnalysis.applyExtras`): the deleted nights and detected
-     * workouts as "start:end" tokens, the waist, the step estimate's calibration, baseline anchors, the Lab's
+     * workouts as "start:end" tokens, the waist, the entered VO₂max and activity level, the step estimate's calibration, baseline anchors, the Lab's
      * SpO₂ estimate and strength share of Effort, and the Energy Plan's basal formula. [historyRescore] makes that
      * one pass cover the whole history with unchanged days reused, for a switch that moves only some old days.
+     * [afterOffload] makes it the pass after a completed offload, as Apple runs that one: skipped when nothing new
+     * was banked, and only the days whose raw data moved derived again.
      */
     fun extras(context: Context, profile: com.noop.ui.ProfileStore, dismissedSleep: List<Pair<Long, Long>>,
                dismissedWorkouts: List<Pair<Long, Long>>, spo2CandidateDisplay: Boolean,
-               historyRescore: Boolean = false): String =
+               historyRescore: Boolean = false, afterOffload: Boolean = false): String =
         org.json.JSONObject().apply {
+            // The automatic maximum heart rate the screens read is the one the pass scores with: ask the core, off the main thread.
+            CoreProfile.refreshMaxHeartRate(profile)
             put("sleepStagerMethod", com.noop.ble.PuffinExperiment.from(context).sleepStagerMethod)
+            put("sleepStagingRecipe", com.noop.ble.PuffinExperiment.from(context).sleepStagingRecipe)
             put("spo2CandidateDisplay", spo2CandidateDisplay)
             put("effortStrengthBonus", CoreFeatures.effortStrengthBonus(context))
             put("historyRescore", historyRescore)
+            put("afterOffload", afterOffload)
             put("hrvBaselineEpoch", NoopPrefs.of(context).getLong(Baselines.hrvBaselineEpochKey, 0L).toDouble())
             put("recoveryBaselineEpoch", NoopPrefs.of(context).getLong(Baselines.recoveryBaselineEpochKey, 0L).toDouble())
             put("dismissedSleep", org.json.JSONArray(dismissedSleep.map { "${it.first}:${it.second}" }))
             put("dismissedWorkouts", org.json.JSONArray(dismissedWorkouts.map { "${it.first}:${it.second}" }))
             put("waistCm", profile.waistCm)
+            // The aerobic ceiling the energy model scales workouts to: an entered VO₂max and the hand-chosen activity category.
+            put("manualVO2max", profile.vo2maxManual)
+            put("manualVO2maxDay", profile.vo2maxManualDay)
+            put("manualVO2maxWeightKg", profile.vo2maxManualWeightKg)
+            put("activityLevelOverride", profile.activityLevelOverride)
             put("formulaLog", CoreEnergyPlan.formulaLog(context))
+            put("measuredBasal", CoreEnergyPlan.measuredBasal(context))
             put("stepTicksPerStep", profile.stepTicksPerStep)
             put("stepsManualCoefficient", profile.stepsManualCoefficient)
             put("stepsCalibrationCoefficient", profile.stepsCalibrationCoefficient)

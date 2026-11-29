@@ -52,6 +52,7 @@ import com.noop.protocol.DeviceConfigReadProbe
 import com.noop.protocol.DeviceConfigReadProbeReport
 import com.noop.protocol.DeviceConfigWriteGate
 import com.noop.protocol.GenericHrProfileGate
+import com.noop.protocol.StrapSharing
 import com.noop.protocol.BroadcastHrGateReport
 import com.noop.protocol.EcgRawDataGateReport
 import com.noop.protocol.FeatureFlagProbe
@@ -107,6 +108,7 @@ import java.io.BufferedOutputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -1271,10 +1273,10 @@ class WhoopBleClient(
          */
         private const val REALTIME_HR_STALL_MS = 300_000L
 
-        /** A CCCD write can transiently return BUSY if the stack slot hasn't freed yet; retry the same
-         *  subscribe a few times (short backoff) before giving up, rather than dropping the stream. */
-        private const val CCCD_RETRY_DELAY_MS = 60L
-        private const val MAX_CCCD_RETRIES = 8
+        // A CCCD write can transiently return BUSY if the stack slot hasn't freed yet, so the same
+        // subscribe is retried a few times before it is given up rather than dropping the stream. The
+        // budget and the escalating delay live in [CccdDrainPolicy], per characteristic and unit-tested:
+        // as two constants here they were spent by all four puffin characteristics between them.
 
         /** A command write can transiently return BUSY on a stricter stack (notably Android 13+, and
          *  worst on Android 16) when the previous write hasn't physically completed. Retry the SAME
@@ -1454,6 +1456,28 @@ class WhoopBleClient(
 
         fun shouldReArmRealtimeAfterDrop(droppedCmd: CommandNumber?): Boolean =
             droppedCmd == CommandNumber.TOGGLE_REALTIME_HR
+
+        /** At most this many alarm re-reconciles per link after a dropped alarm write. */
+        const val MAX_ALARM_REDO_PER_LINK = 3
+
+        /** How long after a dropped alarm write the alarm is reconciled again: past the busy spell. */
+        const val ALARM_REDO_DELAY_MS = 30_000L
+
+        /** A second identical disarm within this window is the same intent queued twice, not a new one. */
+        const val ALARM_DISARM_DEDUP_MS = 5_000L
+
+        /**
+         * Whether a dropped write should reconcile the strap alarm again (a tester's log, 2026-11-27: four
+         * DISABLE_ALARM writes dropped on reconnect, and nothing re-sent them until the next connection, so a
+         * strap meant to be quiet could stay armed). Only the alarm's own writes, and a bounded number per
+         * link, so a stack that stays busy costs three retries, never a loop.
+         */
+        fun shouldReconcileAlarmAfterDrop(droppedCmd: CommandNumber?, redoneThisLink: Int): Boolean =
+            (droppedCmd == CommandNumber.DISABLE_ALARM || droppedCmd == CommandNumber.SET_ALARM_TIME) &&
+                redoneThisLink < MAX_ALARM_REDO_PER_LINK
+
+        /** Whether a disarm repeats one queued [sinceLastMs] ago on the same link and can be skipped. */
+        fun isDuplicateDisarm(sinceLastMs: Long?): Boolean = sinceLastMs != null && sinceLastMs in 0 until ALARM_DISARM_DEDUP_MS
 
         /**
          * The LiveState the teardown path publishes after the link drops (#314). Pure model of the
@@ -3171,6 +3195,10 @@ class WhoopBleClient(
      *  gesture path (freshness-gated, gesture `when`) would swallow it entirely. */
     var onSmartAlarmFired: (() -> Unit)? = null
 
+    /** Invoked (on the main looper, [ALARM_REDO_DELAY_MS] after the drop) when an alarm write was dropped by a
+     *  busy stack, so the ViewModel reconciles the strap alarm again. Wired by AppViewModel. */
+    var onAlarmWriteDropped: (() -> Unit)? = null
+
     /** In-memory ring buffer of the strap log so it can be exported from the UI for bug reports.
      *  `log()` always writes here (under [logBuffer]'s monitor); logcat mirroring is opt-in via
      *  [debugLogcat]. Android's `Log.d` isn't reachable by a normal user, which is why the in-app
@@ -3278,6 +3306,9 @@ class WhoopBleClient(
 
     init {
         seedLastSyncFromActiveStrap()
+        // The shared core's daily pass writes into the same strap log as this client (Apple: `AppModel` wires
+        // `AppAnalysisHost.diagnosticSink` to `live.append(log:)`).
+        com.noop.core.CoreShadow.passLogSink = { line -> log(line) }
         // Retro-decode (#151): when the decoder gains a historical layout (WHOOP 4.0 v25), re-run every
         // archived undecodable frame through it and insert whatever now decodes — the only path by
         // which already-acked, strap-freed history backfills after an update. Runs once per APP version
@@ -3398,8 +3429,9 @@ class WhoopBleClient(
                 log("re-score: trigger=post-offload newData=" +
                     if (newData) "yes"
                     else "no (empty/duplicate offload — nothing changed since last run) — skipping (#1146)")
-                // Fork (DX23876), Android plan D-5: the shared core scores the same nights on its own store. Its
-                // answer is logged two minutes later beside this pass's own per-day lines, for comparison.
+                // Fork (DX23876), Android plan D-5: the shared core scores the nights on its own store. Since
+                // 2026-11-26 this is Apple's post-offload pass (`afterOffload`): only the days the offload moved are
+                // derived again, where every pass used to derive all 21 about 70 times a day.
                 if (newData) {
                     com.noop.core.CoreShadow.analyze(profile.age.toInt(), profile.sex, profile.weightKg,
                         profile.heightCm, profileStore.hrMaxOverride,
@@ -3415,10 +3447,14 @@ class WhoopBleClient(
                             profileStore,
                             dismissedSleep = repository.dismissedSleeps(deviceId).map { it.startTs to it.endTs },
                             dismissedWorkouts = repository.dismissedDetectedUnion(deviceId).map { it.startTs to it.endTs },
-                            spo2CandidateDisplay = NoopPrefs.spo2CandidateDisplay(context)))
-                    handler.postDelayed({
+                            spo2CandidateDisplay = NoopPrefs.spo2CandidateDisplay(context),
+                            afterOffload = true))
+                    // The pass's own lines (what it derived, what it reused, what it cost) and today's scores, once
+                    // it has finished: it waits behind any history still arriving, so a fixed delay could miss it.
+                    ioScope.launch {
+                        com.noop.core.CoreShadow.awaitQueuedAnalysis()
                         com.noop.core.CoreShadow.today()?.let { log("Core shadow analysis: $it") }
-                    }, 120_000)
+                    }
                 }
                 if (newData) runCatching {
                     // #1816: set the motion sink so a fresh strap's first backfill flips the Today caption
@@ -3553,7 +3589,14 @@ class WhoopBleClient(
                     // #660: log the count AND any PII-safe failure categories (the writer also persists
                     // the outcome to prefs, so Data Sources surfaces a failing background share).
                     runCatching { HealthConnectWriter.write(context, repository, deviceId) }
-                        .onSuccess { r -> log("HC writeback: ${r.written} record(s)" + if (r.ok) "" else " (failed: ${r.failures.joinToString()})") }
+                        .onSuccess { r ->
+                            log(
+                                "HC writeback: ${r.written} record(s)" +
+                                    (if (r.fullWrite) " (daily full write)" else "") +
+                                    (if (r.planMissed) " (the core gave no plan, so every record was written)" else "") +
+                                    (if (r.ok) "" else " (failed: ${r.failures.joinToString()})"),
+                            )
+                        }
                 }
             } finally {
                 val retryAlreadyQueued = analyzeAfterBackfillPending.getAndSet(false)
@@ -3736,6 +3779,13 @@ class WhoopBleClient(
 
     /** Guards the once-per-connect initial offload kick (Swift `backfillStarted`). */
     private var backfillStarted = false
+
+    /**
+     * Whether this link already re-applied the wearer's heart-rate sharing to a 5/MG. Apple does it once per
+     * connection (`whoop5SessionStarted`); here it rode every offload kick, so the auto-continuing re-kicks of
+     * one sync sent the same three writes again every few seconds. Re-armed in [reset].
+     */
+    internal val whoop5SharingOnce = LinkOnce()
 
     // #520 DIS identity — read ONCE per connection, post-handshake, 5/MG only. Serial and hardware
     // revision are immutable, so they are never re-polled (unlike the battery). Reset on disconnect.
@@ -3968,10 +4018,56 @@ class WhoopBleClient(
     // from stalling on a stale flag (which would leave a notify channel un-enabled → no live data).
     @Volatile private var cccdInFlight = false
     /** Bounded retries for a transiently-BUSY CCCD write, so a single rejected subscribe doesn't
-     *  permanently kill a stream (HR/battery/events). Reset per connection in [reset]. @Volatile: like
-     *  [cccdInFlight], it's reset on the binder thread in onDescriptorWrite but incremented/read on main
-     *  in drainCccdQueue - a stale budget could make a subscribe give up early. */
-    @Volatile private var cccdRetries = 0
+     *  permanently kill a stream (HR/battery/events). Reset per connection in [reset].
+     *
+     *  Keyed PER CHARACTERISTIC since 2026-11-22 ([CccdDrainPolicy]). One shared counter, cleared only on
+     *  a confirmed subscribe, meant a run of failures spent a single budget between all four puffin
+     *  characteristics: on the 18:45 link of the tester log the four of them burned eight attempts in
+     *  under half a second and every one was dropped. Concurrent because the entry is cleared from the
+     *  GATT binder thread in onDescriptorWrite and read on the main looper in drainCccdQueue. */
+    private val cccdRetriesByChar = ConcurrentHashMap<UUID, Int>()
+    /** Puffin notify characteristics CONFIRMED on this link, filled in onDescriptorWrite and cleared in
+     *  [reset]. The offload arrives on those channels, so this is what [CccdDrainPolicy.handshakeMayComplete]
+     *  reads before the handshake tail runs, and what keeps an empty offload on an incompletely subscribed
+     *  link out of the empty-offload streak.
+     *
+     *  A SET of characteristics and not a count of confirmations, which is what it was first written as:
+     *  the keep-alive's recovery re-queues all four, so two channels confirming a second time would have
+     *  reached four and declared the subscriptions complete while two had never worked once — the exact
+     *  wrong readout this field exists to prevent. */
+    private val confirmedNotifyChars = java.util.Collections.newSetFromMap(ConcurrentHashMap<UUID, Boolean>())
+    /** Recoveries the keep-alive has already spent on a handshake that never finished, on this link.
+     *  Bounded by [CccdDrainPolicy.recovery] so a strap that cannot subscribe is not bounced forever. */
+    private var handshakeRecoveryAttempts = 0
+    /** The characteristic whose descriptor write holds the GATT slot right now, so the timeout below can
+     *  re-queue exactly that one. Written and read on the main looper. */
+    private var cccdInFlightChar: BluetoothGattCharacteristic? = null
+    /** Which descriptor write the armed timeout belongs to. onDescriptorWrite fires on the GATT binder
+     *  thread while the timeout runs on the main looper, so the two can cross: without this the runnable
+     *  could log "accepted but never completed" about a subscribe that had just succeeded, and re-queue
+     *  it. A diagnostic may only assert what it can attribute. Both the arming and the completion move
+     *  the sequence, so a runnable that started before either one stands down. */
+    private val cccdInFlightSeq = AtomicInteger(0)
+    /** The sequence the currently armed timeout was armed for. */
+    @Volatile private var cccdTimeoutSeq = -1
+    /** #2026-11-22: takes the GATT slot back from a descriptor write that was ACCEPTED and never
+     *  completed. Without it `cccdInFlight` latched for the whole link (the 21:24 link: no failure line,
+     *  no further subscribe, no offload for 36 146 s). Cancelled in onDescriptorWrite and in [reset]. */
+    private val cccdTimeoutRunnable = Runnable {
+        val ch = cccdInFlightChar
+        val armedFor = cccdTimeoutSeq
+        if (!cccdInFlight || ch == null || armedFor != cccdInFlightSeq.get()) return@Runnable
+        log(CccdDrainPolicy.writeTimedOutLine(ch.uuid.toString()))
+        cccdInFlight = false
+        cccdInFlightChar = null
+        val attempts = cccdRetriesByChar.getOrDefault(ch.uuid, 0)
+        if (CccdDrainPolicy.mayRetry(attempts)) {
+            cccdRetriesByChar[ch.uuid] = attempts + 1
+            cccdQueue.add(ch)
+        }
+        gatt?.let { drainCccdQueue(it) }
+        drainWriteQueue()
+    }
     /** The BUSY-retry kick for [drainCccdQueue], a NAMED runnable so teardown can cancel a pending
      *  subscribe-retry that would otherwise re-enter a dead descriptor write (#314). It re-drains using
      *  the CURRENT [gatt]; if the link is already torn down ([gatt] is null) the drain is a no-op. */
@@ -4845,7 +4941,12 @@ class WhoopBleClient(
                 // verified — same discipline as the R22 read-back above. The write ack is never the proof.
                 // Both the ECG gate (#891) and the Broadcast-HR gate (#1061) read themselves back over this.
                 !(DeviceConfigWriteGate.isReadBackOpcode(cmd.rawValue) &&
-                    (ecgGateReport != null || broadcastHrGateReport != null))) {
+                    (ecgGateReport != null || broadcastHrGateReport != null)) &&
+                // The SAME read verb, standing on its own: "is this strap sharing right now". A read cannot
+                // change a setting, which is why DeviceConfigReadProbe is a separate and safer class from
+                // the write gate above, and the #103 probe already rides the identical in-flight shape. It
+                // is what lets a wearer be told the truth about a strap the app's own switch is wrong about.
+                !(DeviceConfigWriteGate.isReadBackOpcode(cmd.rawValue) && sharingReadInFlight)) {
                 log("send(${cmd.name}) skipped — no WHOOP 5/MG framing for this command yet")
                 return
             }
@@ -6658,7 +6759,10 @@ class WhoopBleClient(
             }
             send(CommandNumber.SET_ALARM_TIME, AlarmPayload.build(epochSec * 1000L))
             recordAlarmArm(epochSec)
-            log(if (_state.value.connected) "Alarm: armed 5/MG rev4 EXPERIMENTAL (epoch $epochSec)"
+            // "sent", not "armed": this line is written the instant the frame goes out and proves only
+            // that NOOP transmitted it. What the strap kept is the readback's to say. Twin of Apple's
+            // `BLEManager.armStrapAlarm` (#2893).
+            log(if (_state.value.connected) "Alarm: sent 5/MG rev4 EXPERIMENTAL (epoch $epochSec)"
                 else "Alarm: queued 5/MG rev4 EXPERIMENTAL (epoch $epochSec) — strap not connected")
             return
         }
@@ -6667,7 +6771,8 @@ class WhoopBleClient(
         recordAlarmArm(epochSec)
         // #34: only claim "armed" when the strap is connected (the send actually went out); otherwise it's
         // queued and re-sent on the next connect.
-        if (_state.value.connected) log("Alarm: armed (epoch $epochSec)")
+        // "sent", for the reason given at the 5/MG line above.
+        if (_state.value.connected) log("Alarm: sent (epoch $epochSec); the strap's own readback follows")
         else log("Alarm: queued (epoch $epochSec) — strap not connected; will send on next connect")
         // Arm READBACK (#401 close-out): ask the strap what it now has armed (GET_ALARM_TIME, cmd 67) so
         // the strap log carries armed + strap-reports + fired as one decidable sequence in any future
@@ -6717,16 +6822,27 @@ class WhoopBleClient(
         // would still buzz. (reconcileStrapAlarm already re-runs on the bond edge, so a deferred disarm is
         // re-issued once the link is up — Android never had the iOS gap where that re-apply was skipped.)
         val willReach = commandChannelReady
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (willReach && isDuplicateDisarm(lastDisarmQueuedMs?.let { now - it })) {
+            // The connect path reconciled twice in one second (seen in a tester's log, 2026-11-27): the second
+            // disarm only crowded the GATT queue while the subscriptions were still being written.
+            log("Alarm: disarm already queued on this link — duplicate skipped")
+            return
+        }
+        if (willReach) lastDisarmQueuedMs = now
         val notSent = "Alarm: disarm NOT sent — not connected; will retry on connect (strap may still be armed)"
         if (connectedFamily == DeviceFamily.WHOOP5) {
             // 5/MG DISABLE_ALARM is REVISION_2 [0x02, 0xFF]. Sent unconditionally (clearing is safe
             // even if arming was gated off — a no-op on a strap with no alarm set). (PR #85)
             send(CommandNumber.DISABLE_ALARM, AlarmPayload.disableRev2())
-            log(if (willReach) "Alarm: disarmed (5/MG rev2)" else notSent)
+            // "queued", not "disarmed": the write can still be refused by a busy stack and dropped after its
+            // retries (a tester's log, 2026-11-27: four disarms dropped on reconnect, each logged "disarmed").
+            // The drop names its command, so the two lines together say what really happened.
+            log(if (willReach) "Alarm: disarm queued (5/MG rev2)" else notSent)
             return
         }
         send(CommandNumber.DISABLE_ALARM, byteArrayOf(0x01))
-        log(if (willReach) "Alarm: disarmed" else notSent)
+        log(if (willReach) "Alarm: disarm queued" else notSent)
     }
 
     // ====================================================================================
@@ -7697,6 +7813,7 @@ class WhoopBleClient(
                     offloadGravity.set(0); offloadResp.set(0); offloadSkinTemp.set(0)
                     offloadSpo2.set(0); offloadSteps.set(0); offloadChunks.set(0)
                     realtimeArmedThisLink = false
+                    alarmRedoneThisLink = 0; lastDisarmQueuedMs = null
                     // A connect succeeded → clear the stale-bond re-pair guide UNLESS we are in a known
                     // bond-loop (#617). In that loop the strap "connects" every ~3 s before timing out
                     // again, so clearing here wiped the guide on EVERY cycle: it flashed for ~1 s and
@@ -8255,13 +8372,34 @@ class WhoopBleClient(
                 descriptor.characteristic?.uuid?.let { u ->
                     if (unbondedProbeSubscribing && u in WHOOP5_NOTIFY_CHARS) unbondedProbeSubscribed++
                 }
-                // A subscribe landed — replenish the shared BUSY-retry budget so a transient stall on
-                // one characteristic can't starve the others' retries (the counter is global).
-                cccdRetries = 0
+                // A subscribe landed — clear THIS characteristic's BUSY-retry budget. Per characteristic
+                // since 2026-11-22: the counter used to be global, so clearing it here replenished the
+                // budget for the others too and a run of failures across the four puffin chars spent one
+                // budget between them.
+                descriptor.characteristic?.uuid?.let { cccdRetriesByChar.remove(it) }
+                // Count the puffin channels the offload can actually arrive on. Read by
+                // [CccdDrainPolicy.handshakeMayComplete] before the handshake tail, and by the
+                // empty-offload streak, which must not blame a firmware for our own failed subscribe.
+                descriptor.characteristic?.uuid?.let {
+                    if (it in WHOOP5_NOTIFY_CHARS) confirmedNotifyChars.add(it)
+                }
             }
-            // This CCCD write is done; enable the next characteristic's notifications.
+            // This CCCD write is done. Release the slot HERE, on the binder thread, which is what
+            // `cccdInFlight` is @Volatile for, and cancel the timeout that would otherwise re-queue a
+            // characteristic that has just succeeded. Then enable the next characteristic's
+            // notifications, and start the command queue too: it waits on `cccdInFlight`, so without
+            // this a frame deferred past the subscribes would sit in the queue until the next send.
+            handler.removeCallbacks(cccdTimeoutRunnable)
             cccdInFlight = false
+            cccdInFlightChar = null
+            // Retire this write's sequence, so a timeout runnable that is already executing on the main
+            // looper finds its own write gone rather than timing out a subscribe that just landed.
+            // ATOMIC, not `+= 1` on a @Volatile var: this runs on the GATT binder thread while the arming
+            // below runs on the main looper, and a lost increment would leave the value unchanged —
+            // exactly the state the runnable reads as "my write is still the current one".
+            cccdInFlightSeq.incrementAndGet()
             drainCccdQueue(g)
+            drainWriteQueue()
         }
 
         // Android 13+ delivers the value as a parameter; older APIs read it off the characteristic.
@@ -8376,6 +8514,10 @@ class WhoopBleClient(
      *  applies. The frame/byte counters above are deliberately plain - ++ is not atomic whatever we
      *  annotate them with, and an approximate count still answers "did anything arrive at all". */
     @Volatile private var realtimeArmedThisLink = false
+    /** Alarm re-reconciles after a dropped alarm write on this link ([shouldReconcileAlarmAfterDrop]). */
+    @Volatile private var alarmRedoneThisLink = 0
+    /** When this link last queued a disarm, for [isDuplicateDisarm]; cleared when an alarm write is dropped. */
+    @Volatile private var lastDisarmQueuedMs: Long? = null
 
     private fun onInbound(uuid: UUID, bytes: ByteArray) {
         // Count BEFORE any routing below, so the tally covers every inbound frame including ones no branch
@@ -8606,6 +8748,9 @@ class WhoopBleClient(
                         } else if (op == CommandNumber.GET_DEVICE_CONFIG_VALUE.rawValue) {
                             handleEcgGateReadBack(frame, connectedFamily == DeviceFamily.WHOOP5)
                             handleBroadcastHrGateReadBack(frame, connectedFamily == DeviceFamily.WHOOP5)
+                            // The standalone sharing read, guarded on its own flag like the two above, so
+                            // exactly one of the three ever acts on a given reply.
+                            handleStrapSharingRead(frame, connectedFamily == DeviceFamily.WHOOP5)
                         }
                     }
                     // WHAT IS AND IS NOT GATED HERE (standing risk, recorded rather than fixed).
@@ -9649,7 +9794,14 @@ class WhoopBleClient(
         startBackfillTimer()
         startKeepAlive()
         // WHOOP 4's broadcast mode is link/runtime state, so restore an opted-in mode after reconnect.
+        // The second line is the 2026-11-15 other half: an OFF that could not go out when it was asked
+        // for. Only ever re-asserting the ON is how a strap ends up broadcasting behind a switch that
+        // reads off. Unconditional rather than an else: the two are expected never to coexist (an ON
+        // clears the wish), but nothing enforces that, and a wish stranded behind an opt-in that came back
+        // from a restore would sit unread for ever. The wish's own device-id check decides whether
+        // anything is sent.
         if (PuffinExperiment.from(context).broadcastHr) setBroadcastHr(true)
+        applyPendingSharingWishIfAny()
         // Arm realtime HR now if a screen already wants it (Live/Health Monitor opened before the bond
         // completed) OR the continuous-capture preference wants it — otherwise the stream would only
         // start at the next keep-alive tick (issue #18). Mark it armed so reconcileRealtime() tracks the
@@ -9713,6 +9865,62 @@ class WhoopBleClient(
     private fun keepAliveFire() {
         val s = _state.value
         if (!s.connected || !s.bonded) return   // disconnected: stop the cadence (restarts on reconnect)
+
+        // A 5/MG that acked its CLIENT_HELLO and never finished the subscribe drain never reaches the
+        // handshake tail, so it never requests an offload — five links in the 2026-11-22 tester log, one
+        // of them for 36 146 s, and the wearer's night arrived only after he disconnected the strap by
+        // hand. Nothing caught it: the stall fuse below watches INBOUND data and live HR over 0x2A37
+        // keeps flowing on exactly such a link (#580/#1414). This is the one cadence that is already
+        // running there — `bonded` is set by the hello ack itself, and an unfinished handshake means no
+        // offload, so `backfilling` is false and the tick is not standing aside.
+        if (connectedFamily == DeviceFamily.WHOOP5 && didBond && !connectHandshakeDone && !backfilling) {
+            when (CccdDrainPolicy.recovery(handshakeRecoveryAttempts)) {
+                CccdDrainPolicy.Recovery.REDRAIN -> {
+                    handshakeRecoveryAttempts++
+                    log("WHOOP 5/MG: the connect handshake has not completed and no offload has been " +
+                            "requested (${confirmedNotifyChars.size} of ${WHOOP5_NOTIFY_CHARS.size} notify " +
+                            "channels confirmed) — re-subscribing the notify channels")
+                    // The PUFFIN chars specifically. `enableLiveNotifications` re-arms 0x2A37 and the
+                    // battery characteristic only, which on this link are the two that already worked.
+                    // Their retry budgets are cleared with them, or a characteristic that spent its
+                    // eight attempts could not be tried again.
+                    gatt?.let { g ->
+                        g.getService(WHOOP5_SERVICE)?.let { svc ->
+                            for (u in WHOOP5_NOTIFY_CHARS) svc.getCharacteristic(u)?.let { ch ->
+                                cccdRetriesByChar.remove(ch.uuid)
+                                cccdQueue.add(ch)
+                            }
+                        }
+                        drainCccdQueue(g)
+                    }
+                }
+                CccdDrainPolicy.Recovery.BOUNCE -> {
+                    handshakeRecoveryAttempts++
+                    log("WHOOP 5/MG: the connect handshake is still unfinished after a re-subscribe " +
+                            "(${confirmedNotifyChars.size} of ${WHOOP5_NOTIFY_CHARS.size} notify channels " +
+                            "confirmed) — bouncing the link to rebuild it")
+                    noteLocalTeardown("handshakeNeverCompleted")
+                    intentionalDisconnect = false   // let the auto-reconnect fire
+                    try {
+                        gatt?.disconnect()
+                    } catch (t: Throwable) {
+                        log("handshake bounce: gatt.disconnect() threw ${t.javaClass.simpleName}; tearing down")
+                        teardownAfterGattFailure()
+                    }
+                    return
+                }
+                CccdDrainPolicy.Recovery.GIVE_UP -> {
+                    // Said once, on the transition, then silence: a strap that cannot subscribe must not
+                    // be bounced every thirty seconds, and a line every tick would bury the two above.
+                    if (handshakeRecoveryAttempts == 2) {
+                        handshakeRecoveryAttempts++
+                        log("WHOOP 5/MG: the connect handshake did not complete after a re-subscribe and a " +
+                                "link bounce — leaving the link alone. Live HR may still stream; history " +
+                                "will not offload until the next connect.")
+                    }
+                }
+            }
+        }
 
         val silentMs = System.currentTimeMillis() - lastDataAtMs
         // Everything below is the LIVE-path keep-alive. During a historical offload the strap owns the
@@ -9975,51 +10183,109 @@ class WhoopBleClient(
     /** Make the strap advertise as a standard BLE HR sensor. WHOOP 4 uses its reversible
      * TOGGLE_GENERIC_HR_PROFILE command; WHOOP 5/MG keeps the existing device-config path. */
     fun setBroadcastHr(on: Boolean) {
+        applyStrapSharing(on, StrapSharingWriteSource.USER_SWITCH)
+    }
+
+    /**
+     * "Stop sharing on the strap" — the Data sources card's button, which sends the OFF write whatever the
+     * stored switch says.
+     *
+     * The switch alone cannot reach a strap that is already stranded: the flag lives ON THE STRAP and
+     * survives a reinstall, a new phone, cleared app data, or an OFF that was dropped because the strap was
+     * out of range. In every one of those the app's switch already reads off, so there is nothing left to
+     * flip while the strap keeps broadcasting a heart rate once a second, for days. This is that missing
+     * verb: user-initiated, idempotent, and OFF-only, so it can never start anything.
+     */
+    fun stopStrapSharingOnStrap() {
+        applyStrapSharing(false, StrapSharingWriteSource.STOP_BUTTON)
+    }
+
+    /** Where a sharing write came from. Log and bookkeeping only; never widens what may be written. */
+    enum class StrapSharingWriteSource(val label: String) {
+        USER_SWITCH("switch"),
+        STOP_BUTTON("stop button"),
+        PENDING_WISH("remembered wish"),
+        DEFERRED_WISH("held wish"),
+    }
+
+    /** The one funnel every sharing write goes through, so the two directions cannot drift apart again. */
+    private fun applyStrapSharing(on: Boolean, source: StrapSharingWriteSource) {
+        // The wearer's latest intent wins over anything remembered, and it wins BEFORE the write is even
+        // attempted: a stale OFF left over from last week must not be replayed at the next connect against
+        // somebody who has since switched sharing back on.
+        if (on) clearPendingSharingOff()
         val s = _state.value
         if (!s.connected || !s.bonded) {
-            log("Broadcast HR: connect and bond the strap first — ignored."); return
+            noteUnsentSharingWish(on, source, "connect and bond the strap first"); return
         }
         if (connectedFamily == DeviceFamily.WHOOP4) {
+            // NOT split on a 4.0: there is no advertising key on that family, so opcode 14 IS the broadcast
+            // switch there (#181, the Garmin path). Splitting it would leave a 4.0 with no off switch at
+            // all, which is the very fault this change exists to remove.
             send(CommandNumber.TOGGLE_GENERIC_HR_PROFILE, byteArrayOf(if (on) 1.toByte() else 0.toByte()))
-            log("Broadcast HR: WHOOP 4 ${if (on) "enable" else "disable"} command sent (14); effect not confirmed.")
+            log(
+                "Broadcast HR: WHOOP 4 ${if (on) "enable" else "disable"} command sent (14) " +
+                    "[${source.label}]; effect not confirmed.",
+            )
+            if (!on) clearPendingSharingOff()
             return
         }
         if (connectedFamily != DeviceFamily.WHOOP5) {
-            log("Broadcast HR: strap family is not known yet — ignored."); return
-        }
-        // Opcode 14 goes FIRST, and outside the single-flight guard below: that guard exists because two
-        // device-config writes would collide on the shared 121 read-back opcode, and this command uses no
-        // read-back at all. Its outcome is the strap's event 24/25, so nothing is claimed here beyond the
-        // send. Consult the same gate send() consults, so a refusal is logged rather than silent (#1061's
-        // lesson, applied to the new clause).
-        val hrProfileBody = GenericHrProfileGate.body(on)
-        if (GenericHrProfileGate.admitsSend(
-                opcode = GenericHrProfileGate.TOGGLE_GENERIC_HR_PROFILE_CMD,
-                payload = hrProfileBody,
-                broadcastHrOptIn = puffinExperiment.broadcastHr,
-            )
-        ) {
-            send(CommandNumber.TOGGLE_GENERIC_HR_PROFILE, hrProfileBody)
-            log(
-                "Broadcast HR: TOGGLE_GENERIC_HR_PROFILE(14) ${if (on) "01" else "00"} sent to the 5/MG " +
-                    "(experimental, untried on this family); the ack proves nothing — waiting for the " +
-                    "strap's own ${GenericHrProfileGate.ENABLED_EVENT}/" +
-                    "${GenericHrProfileGate.DISABLED_EVENT} event.",
-            )
-        } else {
-            // "strap unchanged" would be FALSE here: the device-config write below runs either way, so only
-            // this command's own effect can be denied. The off direction can no longer land here at all
-            // (the gate admits it unconditionally), so this is the opt-in-off ON write and nothing else.
-            log(
-                "Broadcast HR: TOGGLE_GENERIC_HR_PROFILE(14) REFUSED by the 5/MG send gate — the standard " +
-                    "heart-rate service was not touched by this command; the device-config write still runs.",
-            )
+            noteUnsentSharingWish(on, source, "strap family is not known yet"); return
         }
         // Mutually exclusive with the ECG gate: both verify over the SAME 121 read-back opcode, so if both
         // were in flight one strap reply would be consumed by both handlers and cross-contaminate the other's
         // verdict (its key isn't echoed → a spurious notClaimed). Only one device-config write verifies at once.
+        //
+        // MOVED AHEAD of the opcode-14 send (2026-11-15). It used to sit after it, on the reasoning that
+        // opcode 14 needs no read-back and so cannot collide — true of the collision, but it made the two
+        // writes separable: a toggle landing inside another verification switched the SERVICE and returned
+        // before the advertising flag, leaving the strap half-applied with nothing to repair it and a
+        // switch claiming one state for two settings. Both writes now live or die together, and a wish that
+        // arrives mid-verification is held rather than half-applied.
         if (broadcastHrGateReport != null || ecgGateReport != null) {
-            log("Broadcast HR: a device-config write is already being verified — ignored."); return
+            deferredSharingWish = on
+            log(
+                "Broadcast HR: a device-config write is already being verified — holding this " +
+                    "${if (on) "ON" else "OFF"} [${source.label}] until it finishes.",
+            )
+            return
+        }
+        // The asymmetry, resolved once in the pure twin rather than by an `if (on)` here: ON may write both
+        // settings, OFF writes the advertising flag and never the service.
+        val plan = StrapSharing.plan(on)
+        if (plan.writesService) {
+            // Consult the same gate send() consults, so a refusal is logged rather than silent (#1061's
+            // lesson, applied to the new clause).
+            val hrProfileBody = GenericHrProfileGate.body(on)
+            if (GenericHrProfileGate.admitsSend(
+                    opcode = GenericHrProfileGate.TOGGLE_GENERIC_HR_PROFILE_CMD,
+                    payload = hrProfileBody,
+                    broadcastHrOptIn = puffinExperiment.broadcastHr,
+                    serviceOptIn = puffinExperiment.standardHrService,
+                )
+            ) {
+                send(CommandNumber.TOGGLE_GENERIC_HR_PROFILE, hrProfileBody)
+                log(
+                    "Broadcast HR: TOGGLE_GENERIC_HR_PROFILE(14) ${if (on) "01" else "00"} sent to the 5/MG " +
+                        "(experimental, untried on this family); the ack proves nothing — waiting for the " +
+                        "strap's own ${GenericHrProfileGate.ENABLED_EVENT}/" +
+                        "${GenericHrProfileGate.DISABLED_EVENT} event.",
+                )
+            } else {
+                // "strap unchanged" would be FALSE here: the device-config write below runs either way, so
+                // only this command's own effect can be denied. Only the ON direction can reach this branch.
+                log(
+                    "Broadcast HR: TOGGLE_GENERIC_HR_PROFILE(14) REFUSED by the 5/MG send gate — the standard " +
+                        "heart-rate service was not touched by this command; the device-config write still runs.",
+                )
+            }
+        } else {
+            log(
+                "Broadcast HR: the standard heart-rate service is deliberately left alone on an OFF — it is " +
+                    "what NOOP's own live heart rate, R-R stream and link watchdog read, and stopping a " +
+                    "broadcast is not a request to lose those.",
+            )
         }
         val payload = byteArrayOf(0x01) +
             Whoop5Config.deviceConfigBody(DeviceConfigWriteGate.BROADCAST_HR_KEY, DeviceConfigWriteGate.value(on))
@@ -10036,8 +10302,13 @@ class WhoopBleClient(
         ) {
             log("Broadcast HR: write whoop_live_hr_in_adv_ind_pkt=" + (if (on) "1" else "0") +
                 " REFUSED by the 5/MG send gate — strap unchanged.")
+            noteUnsentSharingWish(on, source, "the send gate refused the write")
             return
         }
+        // The wish is spent the moment its write is on the wire. Not when the read-back confirms: a
+        // remembered wish that survived its own successful send would be replayed on the next connect, and
+        // a wearer who had since switched sharing back ON would have it cleared under them.
+        if (!on) clearPendingSharingOff()
         // #1061: write, then READ IT BACK — the ack is not the proof. A reporter on FW 50.36.2.0 saw the
         // flag written yet the strap never advertised 0x180D, with no way to tell "accepted but not
         // advertised" from "write ignored". The 121 read-back settles that, same discipline as the ECG gate.
@@ -10063,6 +10334,243 @@ class WhoopBleClient(
         }, ecgGateSettleMs)
     }
 
+    // region Strap sharing: a wish that could not be sent, and the strap's own answer
+
+    /**
+     * Prefs key: the device id an unsent OFF is waiting for, or absent when none waits.
+     *
+     * Stored rather than held in memory, because the case that creates these wishes is exactly the one that
+     * loses memory: a wearer switches sharing off in the evening with the strap out of range and closes the
+     * app. An in-memory wish would be gone before the strap is ever seen again, which is the same silent
+     * loss this whole change exists to remove, moved one step later.
+     */
+    private val pendingSharingOffKey = "ble.sharingPendingOffDeviceId"
+
+    /** Prefs key: the last sharing state READ BACK from the strap, absent when it was never read. */
+    private val lastSharingStateKey = "ble.sharingLastKnownOn"
+
+    /** Prefs key: when that reading was taken (epoch millis). */
+    private val lastSharingReadAtKey = "ble.sharingLastKnownAt"
+
+    /**
+     * A wish that arrived while another device-config write was being verified, replayed when that one
+     * finishes. In memory only: it is seconds old by construction, and the stored wish above covers the
+     * case that outlives the process.
+     */
+    @Volatile
+    private var deferredSharingWish: Boolean? = null
+
+    private val _strapSharingOn = MutableStateFlow<Boolean?>(null)
+
+    /**
+     * Whether the strap is broadcasting its heart rate to anything in range — the strap's OWN answer, not
+     * what the app's switch says.
+     *
+     * Three states, and the third is the point: null means nobody has asked this strap, which is NOT "off".
+     * Twin of Swift `LiveState.strapSharingOn`.
+     */
+    val strapSharingOn: StateFlow<Boolean?> = _strapSharingOn.asStateFlow()
+
+    /**
+     * A sharing write that did not reach the strap. An OFF is REMEMBERED, an ON is only logged.
+     *
+     * The asymmetry matches the one in [StrapSharing]: an unsent ON is harmless and the connect path
+     * re-asserts it anyway, while an unsent OFF is the defect — the stored switch has already flipped, so
+     * without this the wearer is left with a control that reads off and a strap that broadcasts for ever.
+     *
+     * Keyed on [deviceId], the client's own resolved active strap, which is the synchronous twin of what
+     * the Swift side reads out of the registry.
+     */
+    private fun noteUnsentSharingWish(on: Boolean, source: StrapSharingWriteSource, why: String) {
+        if (on) {
+            // Say only what is true. "It is re-applied on the next connect" holds while the opt-in is on,
+            // and the one branch that refuses an ON is the opt-in being OFF — so the old wording promised
+            // a retry exactly where there would be none.
+            val retry = if (puffinExperiment.broadcastHr) {
+                "it is re-applied on the next connect."
+            } else {
+                "it is NOT retried — the sharing switch is off."
+            }
+            log("Broadcast HR: $why — the ON was not sent [${source.label}]; $retry")
+            return
+        }
+        runCatching { NoopPrefs.of(context).edit().putString(pendingSharingOffKey, deviceId).apply() }
+        log(
+            "Broadcast HR: $why — the OFF was not sent [${source.label}]; remembered for $deviceId and " +
+                "sent the next time that strap connects.",
+        )
+    }
+
+    /** Forget a remembered OFF. Called when its write goes out, and when sharing is switched back on. */
+    private fun clearPendingSharingOff() {
+        runCatching { NoopPrefs.of(context).edit().remove(pendingSharingOffKey).apply() }
+    }
+
+    /**
+     * Replay a remembered OFF on the strap it was made for. Called once per connect, after the bond.
+     *
+     * This is NOT the automatic reconciliation that was deliberately rejected: nothing is written to a
+     * strap whose wearer did not ask for it. The wish exists only because somebody pressed the switch and
+     * the write could not go out at that moment.
+     */
+    fun applyPendingSharingWishIfAny() {
+        val pending = runCatching { NoopPrefs.of(context).getString(pendingSharingOffKey, null) }.getOrNull()
+        if (!StrapSharing.pendingApplies(pending, deviceId)) return
+        log("Broadcast HR: replaying the OFF this strap was waiting for.")
+        applyStrapSharing(false, StrapSharingWriteSource.PENDING_WISH)
+    }
+
+    /** Replay a wish that was held while another device-config write was being verified. */
+    private fun applyDeferredSharingWishIfAny() {
+        val wish = deferredSharingWish ?: return
+        deferredSharingWish = null
+        log("Broadcast HR: the held ${if (wish) "ON" else "OFF"} can go out now.")
+        applyStrapSharing(wish, StrapSharingWriteSource.DEFERRED_WISH)
+    }
+
+    /**
+     * Record what the strap said about sharing: the only statement this app treats as the state.
+     *
+     * Never inferred from the stored switch, and never from a write's acknowledgement. Both have been wrong
+     * in the field, which is how a strap ends up broadcasting for days behind a control that reads off.
+     */
+    private fun noteStrapSharingState(on: Boolean) {
+        runCatching {
+            NoopPrefs.of(context).edit()
+                .putBoolean(lastSharingStateKey, on)
+                .putLong(lastSharingReadAtKey, System.currentTimeMillis())
+                .apply()
+        }
+        _strapSharingOn.value = on
+    }
+
+    /** True while a standalone sharing READ is waiting for its reply; the send allowlist consults it. */
+    @Volatile
+    private var sharingReadInFlight = false
+
+    /** @Volatile like the flag beside it, and for the same reason: [readStrapSharingState] runs on the
+     *  main thread (the screen, the button) while the timeout closure runs on the BLE handler thread. A
+     *  stale read of this counter there would make a live timeout mistake itself for a cancelled one, skip
+     *  clearing the flag, and strand every later read behind its own in-flight guard until the process
+     *  restarts. The Swift twin needs no equivalent: both of its sides run on the main queue. */
+    @Volatile
+    private var sharingReadStep = 0
+
+    /**
+     * Ask the strap whether it is sharing — a READ, which changes nothing on it.
+     *
+     * Deliberately NOT on every connect. The decision was that NOOP sends the strap nothing unasked, and
+     * while a read cannot alter a setting it is still traffic every wearer would pay for. This runs when
+     * somebody opens the sharing card or presses its button, which is exactly when the answer is wanted.
+     */
+    fun readStrapSharingState() {
+        val s = _state.value
+        if (!s.connected || !s.bonded) {
+            log("Sharing: connect the strap first — nothing was read."); return
+        }
+        if (connectedFamily != DeviceFamily.WHOOP5) {
+            log("Sharing: only a 5/MG keeps this as a readable setting — nothing was read."); return
+        }
+        // Never alongside a device-config WRITE being verified. Both would be waiting on a reply to the
+        // same 121 opcode, and each handler would take the first one as the answer to its own request —
+        // the cross-contamination the single-flight guard in applyStrapSharing exists to prevent, which
+        // this read walked straight around when it was added. A write carries its own read-back anyway,
+        // and finishBroadcastHrWrite records the state from it, so nothing is lost by standing aside.
+        if (broadcastHrGateReport != null || ecgGateReport != null) {
+            log("Sharing: a device-config write is being verified — its own read-back answers this."); return
+        }
+        if (sharingReadInFlight) return
+        sharingReadInFlight = true
+        sharingReadStep += 1
+        val armed = sharingReadStep
+        send(
+            CommandNumber.GET_DEVICE_CONFIG_VALUE,
+            DeviceConfigReadProbe.requestBody(DeviceConfigWriteGate.BROADCAST_HR_KEY),
+        )
+        handler.postDelayed({
+            if (!sharingReadInFlight || sharingReadStep != armed) return@postDelayed
+            sharingReadInFlight = false
+            // Silence leaves the stored state untouched: "we did not hear" is not "it is off", and writing
+            // an answer we never got is the readout this change exists to stop.
+            log(
+                "Sharing: the strap did not answer the read inside " +
+                    "${ecgGateReadBackTimeoutMs / 1000}s — what is known about it is unchanged.",
+            )
+        }, ecgGateReadBackTimeoutMs)
+    }
+
+    /**
+     * A 121 reply that belongs to the standalone sharing read. In-flight-guarded, so it no-ops on every
+     * other frame and never competes with the write gates' own read-backs.
+     */
+    private fun handleStrapSharingRead(frame: ByteArray, isWhoop5: Boolean) {
+        if (!sharingReadInFlight) return
+        val family = if (isWhoop5) DeviceFamily.WHOOP5 else DeviceFamily.WHOOP4
+        val parsed = DeviceConfigReadProbe.parse(frame, family, DeviceConfigWriteGate.GET_DEVICE_CONFIG_VALUE_CMD)
+        val response = parsed.value
+        sharingReadInFlight = false
+        if (response == null) {
+            log("Sharing: the read could not be decoded (${parsed.failure}) — what is known about it is unchanged.")
+            return
+        }
+        // The strap must have echoed OUR key with a value. A refusal, a failure result or a reply that
+        // claims neither is not an answer about sharing, and recording it as one would be the
+        // "not claimed read as off" trap this whole change exists to close.
+        val stored = response.valueFor(DeviceConfigWriteGate.BROADCAST_HR_KEY)
+        if (response.isUnsupported || response.isFailure || stored == null) {
+            log(
+                "Sharing: the strap answered the read without claiming " +
+                    "${DeviceConfigWriteGate.BROADCAST_HR_KEY} — nothing can be said about it.",
+            )
+            return
+        }
+        val on = stored == DeviceConfigWriteGate.ENABLED_VALUE
+        noteStrapSharingState(on)
+        log(
+            "Sharing: the strap says ${DeviceConfigWriteGate.BROADCAST_HR_KEY}='${stored.toChar()}' — " +
+                "it is ${if (on) "BROADCASTING its heart rate continuously" else "not sharing"}.",
+        )
+    }
+
+    /**
+     * The Test Centre's own control for the standard heart-rate service (0x180D/0x2A37), separate from
+     * sharing.
+     *
+     * It exists because [StrapSharing] stopped the OFF direction of the sharing switch from touching the
+     * service: the ON direction can still switch it on, so without a control of its own this app would be
+     * able to set something on a wearer's strap that nothing could set back. That is the reversibility test
+     * the BLE safety contract applies, and it is not met by "the vendor app can" — that app pulls a
+     * firmware update and locks the strap out of NOOP.
+     *
+     * Switching the service OFF takes away this app's own live heart rate and its link watchdog, so this
+     * belongs in the Test Centre behind its own switch rather than beside a wearer-facing one.
+     */
+    fun setStandardHrService(on: Boolean) {
+        val s = _state.value
+        if (!s.connected || !s.bonded) {
+            log("HR service: connect and bond the strap first — ignored."); return
+        }
+        val body = GenericHrProfileGate.body(on)
+        if (!GenericHrProfileGate.admitsSend(
+                opcode = GenericHrProfileGate.TOGGLE_GENERIC_HR_PROFILE_CMD,
+                payload = body,
+                broadcastHrOptIn = puffinExperiment.broadcastHr,
+                serviceOptIn = puffinExperiment.standardHrService,
+            )
+        ) {
+            log("HR service: TOGGLE_GENERIC_HR_PROFILE(14) REFUSED by the send gate — the strap was not touched.")
+            return
+        }
+        send(CommandNumber.TOGGLE_GENERIC_HR_PROFILE, body)
+        log(
+            "HR service: TOGGLE_GENERIC_HR_PROFILE(14) ${if (on) "01" else "00"} sent; the ack proves " +
+                "nothing — waiting for the strap's own ${GenericHrProfileGate.ENABLED_EVENT}/" +
+                "${GenericHrProfileGate.DISABLED_EVENT} event.",
+        )
+    }
+
+    // endregion
+
     /** Non-null only while a Broadcast-HR write is being verified (#1061) — same single-flight discipline
      *  as the ECG gate. The send allowlist consults it so the 121 read-back can go out; the frame router
      *  routes the ack + read-back replies here. Log-surfaced only (no LiveState). */
@@ -10073,6 +10581,14 @@ class WhoopBleClient(
         val report = broadcastHrGateReport ?: return
         broadcastHrGateReport = null
         log("Broadcast HR (#1061):\n${report.render()}")
+        // A CONFIRMED read-back is the strap stating its own value, which is the one thing this app may
+        // record as the state. Every other verdict — unchanged, notClaimed, refused, silent — leaves what
+        // is known untouched rather than writing an assumption over it.
+        val stored = report.storedValue
+        if (report.verdict == BroadcastHrGateReport.Verdict.CONFIRMED && stored != null) {
+            noteStrapSharingState(stored == DeviceConfigWriteGate.valueString(true))
+        }
+        applyDeferredSharingWishIfAny()
     }
 
     /** The write's own COMMAND_RESPONSE — recorded, never the proof. Routed here when a 119 reply lands
@@ -10183,6 +10699,9 @@ class WhoopBleClient(
         ecgGateReport = null
         _ecgRawDataGate.value = report
         log("ECG gate (#891):\n${report.render()}")
+        // This gate shares the single-flight slot with the sharing write, so a sharing wish may have been
+        // held behind it. Replayed here rather than dropped, which is what the old code did.
+        applyDeferredSharingWishIfAny()
     }
 
     /** Clear the #891 result (Settings row dismissed / disconnect). Twin of Swift clearEcgRawDataGate(). */
@@ -10462,7 +10981,12 @@ class WhoopBleClient(
             handler.post { drainWriteQueue() }
             return
         }
-        if (writeInFlight) return
+        // The shared GATT slot: a command write must not start while a descriptor write is in flight.
+        // This is the half that wedged a link in the field (see drainCccdQueue for why the other
+        // direction is deliberately NOT gated). onDescriptorWrite drives this queue again, and the
+        // descriptor write has a timeout of its own, so a frame that waits here is deferred past the
+        // subscribe, never dropped and never held for the life of the link.
+        if (writeInFlight || cccdInFlight) return
         gatt ?: return
         val ops = gattOps ?: return
         val ch = cmdCharacteristic ?: return
@@ -10511,7 +11035,8 @@ class WhoopBleClient(
                 handler.postDelayed(drainWriteRetryRunnable, WRITE_RETRY_DELAY_MS * minOf(writeRetries, 8))
             } else {
                 // Genuinely stuck after several tries — drop this one frame so it can't wedge the queue.
-                log("writeCharacteristic rejected by stack; dropping one frame (after $MAX_WRITE_RETRIES retries)")
+                log("writeCharacteristic rejected by stack; dropping one frame cmd=${item.cmd?.name ?: "raw"} " +
+                    "(after $MAX_WRITE_RETRIES retries)")
                 // #312: a dropped TOGGLE_REALTIME_HR would leave live R-R (→ HRV / Autonomic) off FOREVER.
                 // Whoever queued it latched [realtimeArmed] = the value it SENT (reconcileRealtime, or the
                 // direct arm-on-connect / keep-alive paths), so it — and the 30s keep-alive tick that also
@@ -10521,6 +11046,13 @@ class WhoopBleClient(
                 // reconcile detects the edge and re-sends the CURRENT want (recovers a dropped ARM *or* a
                 // dropped disarm) within ~30s. Bounded by construction: the re-send rides the keep-alive
                 // cadence, not this drop path, so a persistently-busy stack retries once per tick, never in a loop.
+                if (shouldReconcileAlarmAfterDrop(item.cmd, alarmRedoneThisLink)) {
+                    alarmRedoneThisLink++
+                    lastDisarmQueuedMs = null
+                    log("alarm write ${item.cmd?.name} dropped — reconciling the strap alarm again in " +
+                        "${ALARM_REDO_DELAY_MS / 1000}s ($alarmRedoneThisLink/$MAX_ALARM_REDO_PER_LINK)")
+                    handler.postDelayed({ if (commandChannelReady) onAlarmWriteDropped?.invoke() }, ALARM_REDO_DELAY_MS)
+                }
                 if (shouldReArmRealtimeAfterDrop(item.cmd)) {
                     realtimeArmed = !realtimeArmed
                     if (realtimeArmed) realtimeArmedThisLink = true   // #1809: per-link latch
@@ -10943,6 +11475,21 @@ class WhoopBleClient(
             handler.post { drainCccdQueue(g) }
             return
         }
+        // Deliberately NOT gated on `writeInFlight`, while [drainWriteQueue] IS gated on `cccdInFlight`.
+        // The shared GATT slot runs one operation at a time, so the symmetric gate looks like the honest
+        // version of this, and it is the one that must not be written: `writeInFlight` has no timeout. A
+        // with-response write whose callback never arrives holds it for the rest of the link — which is
+        // precisely what an unacked CLIENT_HELLO does (#1095, where the bond watchdog bounces the link
+        // instead), and queue writes have no completion timeout either. Gating the subscribes on it would
+        // propagate that latch to the 0x2A37 stream, so a strap that connects but never acks the hello
+        // would lose the live HR the "Live HR, not fully paired" state (#1635) exists to keep.
+        //
+        // Subscribes therefore keep going out beside a pending command write, where a BUSY refusal is
+        // retried per characteristic ([CccdDrainPolicy]). The direction that is gated is the one the
+        // field log shows wedging a link: the hello-ack callback queued these four subscribes, drained,
+        // and then fired DISABLE_ALARM and TOGGLE_REALTIME_HR in the same callback — the 21:24 link of
+        // the 2026-11-22 tester log, with `ERROR_GATT_WRITE_REQUEST_BUSY(201)`, not one `Subscribed
+        // fd4b…`, and no offload for 36 146 s.
         if (cccdInFlight) return
         val ch = cccdQueue.poll()
         if (ch == null) {
@@ -10965,6 +11512,15 @@ class WhoopBleClient(
             // on connect (runConnectHandshake). connectHandshakeDone gates beginBackfill and makes this
             // once-per-connection (keep-alive resubscribes also land here). (#78 fork, hardware-proven)
             if (connectedFamily == DeviceFamily.WHOOP5 && didBond && !connectHandshakeDone) {
+                // The offload arrives on the puffin notify chars, so with NONE of them confirmed this
+                // tail would clock the strap and request history that has nowhere to land — the 18:45
+                // link of the 2026-11-22 tester log, where all four subscribes gave up and the handshake
+                // was declared done regardless. The keep-alive recovers it ([CccdDrainPolicy.recovery]);
+                // claiming "done" here is what stopped anything from trying.
+                if (!CccdDrainPolicy.handshakeMayComplete(confirmedNotifyChars.size)) {
+                    log(CccdDrainPolicy.noConfirmedChannelsLine(WHOOP5_NOTIFY_CHARS.size))
+                    return
+                }
                 connectHandshakeDone = true
                 _state.update { it.copy(historyReady = true) }
                 noteRebootReconnectIfNeeded()
@@ -10997,6 +11553,14 @@ class WhoopBleClient(
         }
         val ops = gattOps ?: return
         cccdInFlight = true
+        cccdInFlightChar = ch
+        val seq = cccdInFlightSeq.incrementAndGet()
+        // Take the slot back if the write is accepted and never answered (the 21:24 link). Armed for
+        // THIS write's sequence, so a timeout that crosses a completion on the binder thread stands down
+        // instead of blaming the next subscribe.
+        handler.removeCallbacks(cccdTimeoutRunnable)
+        cccdTimeoutSeq = seq
+        handler.postDelayed(cccdTimeoutRunnable, CccdDrainPolicy.WRITE_TIMEOUT_MS)
 
         // Tell the local stack to surface notifications, then write the CCCD so the remote starts
         // sending them. CoreBluetooth's setNotifyValue(true) does both implicitly. Both are routed
@@ -11008,8 +11572,9 @@ class WhoopBleClient(
         val cccd = ch.getDescriptor(CCCD)
         if (cccd == null) {
             log("No CCCD on ${ch.uuid}; skipping")
-            cccdInFlight = false
+            releaseCccdSlot()
             drainCccdQueue(g)
+            drainWriteQueue()
             return
         }
         val enableValue = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
@@ -11017,21 +11582,34 @@ class WhoopBleClient(
             ops.writeDescriptorCompat(cccd, enableValue)
         }
         if (!ok) {
-            cccdInFlight = false
+            releaseCccdSlot()
             if (gatt == null) return   // safeGatt tore down — don't schedule a retry against a dead link
-            if (cccdRetries < MAX_CCCD_RETRIES) {
+            val attempts = cccdRetriesByChar.getOrDefault(ch.uuid, 0)
+            if (CccdDrainPolicy.mayRetry(attempts)) {
                 // Transient BUSY (the stack slot hasn't freed): re-queue this subscribe and retry
                 // shortly. Order among the notify chars doesn't matter, so re-add at the tail. NAMED
-                // runnable so teardown can cancel a pending retry (#314).
-                cccdRetries++
-                log("writeDescriptor busy for ${ch.uuid}; retry $cccdRetries/$MAX_CCCD_RETRIES")
+                // runnable so teardown can cancel a pending retry (#314). The budget and the escalating
+                // delay are PER CHARACTERISTIC ([CccdDrainPolicy]) — shared, four of them spent eight
+                // attempts between them in under half a second and all four were dropped.
+                val next = attempts + 1
+                cccdRetriesByChar[ch.uuid] = next
+                log("writeDescriptor busy for ${ch.uuid}; retry $next/${CccdDrainPolicy.MAX_RETRIES_PER_CHARACTERISTIC}")
                 cccdQueue.add(ch)
-                handler.postDelayed(drainCccdRetryRunnable, CCCD_RETRY_DELAY_MS)
+                handler.postDelayed(drainCccdRetryRunnable, CccdDrainPolicy.retryDelayMs(next))
             } else {
-                log("writeDescriptor rejected for ${ch.uuid} (gave up after $MAX_CCCD_RETRIES retries)")
+                log("writeDescriptor rejected for ${ch.uuid} " +
+                        "(gave up after ${CccdDrainPolicy.MAX_RETRIES_PER_CHARACTERISTIC} retries)")
                 drainCccdQueue(g)
             }
+            drainWriteQueue()
         }
+    }
+
+    /** Free the shared GATT slot a descriptor write holds, and cancel its timeout. Main looper only. */
+    private fun releaseCccdSlot() {
+        handler.removeCallbacks(cccdTimeoutRunnable)
+        cccdInFlight = false
+        cccdInFlightChar = null
     }
 
     // ====================================================================================
@@ -11310,9 +11888,14 @@ class WhoopBleClient(
             // back. The BYTE cap still bounds the file and is untouched.
             captureLines = 0
         }
-        if (connectedFamily == DeviceFamily.WHOOP5) {
-            // Re-apply the Broadcast-HR device-config flag if the user opted in (#181).
+        if (connectedFamily == DeviceFamily.WHOOP5 && whoop5SharingOnce.claim()) {
+            // Re-apply the Broadcast-HR device-config flag if the user opted in (#181), once per link as Apple
+            // does, and send an OFF this strap is still owed (the 2026-11-15 half the WHOOP 4 tail already has;
+            // its own device-id check decides whether anything goes out).
             if (PuffinExperiment.from(context).broadcastHr) setBroadcastHr(true)
+            applyPendingSharingWishIfAny()
+        }
+        if (connectedFamily == DeviceFamily.WHOOP5) {
             // Goose parity, hardware-validated (#78 fork): query the strap's stored range first and
             // fire the transfer on its SUCCESS response (PENDING precedes it). FAIL-OPEN: real
             // hardware sometimes swallows the first GET_DATA_RANGE entirely, so a 2s fallback fires
@@ -11558,16 +12141,15 @@ class WhoopBleClient(
         val offloadElapsedMs =
             if (backfillStartedAtMs > 0L) System.currentTimeMillis() - backfillStartedAtMs else -1L
         log("Backfill: ${offloadThroughputLine(offloadFramesThisSession, offloadElapsedMs)} ($reason)")
-        // Fork (DX23876), Android plan D-5: what the shared core banked from this link beside the Kotlin
-        // pipeline, a moment later because the core works through its queue on its own. Same scope (this link).
+        // Fork (DX23876): commit what this link queued, so the core has banked it before anything reads the
+        // store. Plan D-5 also logged the core's tally beside the Kotlin counters here, as evidence for the
+        // switch to the core. That comparison was removed on 2026-11-15 (CORE-ONLY-PLAN): there is one store
+        // now and the core is its only writer, so the Kotlin counters are what a batch OFFERED and the core's
+        // tally is what was new in the store. Printing them side by side as two "banked" numbers made every
+        // second the live stream had already stored read as history the core had lost (a tester's log on
+        // 2026-11-14 showed hr=27 against hr=1976, with gravity, which the live stream never writes, equal on
+        // both sides). The core's own accounting is still there for the on-device replay test (CoreShadow.tally).
         com.noop.core.CoreShadow.flush()
-        handler.postDelayed({
-            com.noop.core.CoreShadow.tally()?.let { core ->
-                log("Core shadow: core banked $core | Kotlin banked hr=${offloadHr.get()} rr=${offloadRr.get()} " +
-                    "gravity=${offloadGravity.get()} spo2=${offloadSpo2.get()} skinTemp=${offloadSkinTemp.get()} " +
-                    "resp=${offloadResp.get()} (this link)")
-            }
-        }, 3_000)
         // #174: a backfill just ended. Start (or extend) the deep-packet cooldown from this instant so
         // any type-0x2F records the strap flushes in the seconds after the session aren't miscounted as
         // the live R22 stream — they're the offload's tail.
@@ -11697,7 +12279,20 @@ class WhoopBleClient(
         val bankedThisOffload = offloadFramesThisSession > 0 ||
             backfiller.sessionRowsPersisted > 0 || _state.value.deepPacketsThisSession > 0
         var whoop5HistoryExperimental = _state.value.historySyncExperimental
-        if (reason == "timeout" && isWhoop5) {
+        // An empty offload is only evidence about the strap when every notify channel it would have
+        // arrived on was actually subscribed. Below that, the emptiness is as likely ours: the streak
+        // would latch "history sync is experimental on 5.0" and widen the stall fuse to ten minutes on
+        // the strength of our own failed descriptor write ([CccdDrainPolicy.countsTowardEmptyStreak]).
+        val subscriptionsComplete = CccdDrainPolicy.countsTowardEmptyStreak(
+            confirmedNotifyChars = confirmedNotifyChars.size,
+            totalNotifyChars = WHOOP5_NOTIFY_CHARS.size,
+        )
+        if (reason == "timeout" && isWhoop5 && !bankedThisOffload && !subscriptionsComplete) {
+            log(CccdDrainPolicy.emptyOffloadNotChargedLine(
+                confirmedNotifyChars = confirmedNotifyChars.size,
+                totalNotifyChars = WHOOP5_NOTIFY_CHARS.size,
+            ))
+        } else if (reason == "timeout" && isWhoop5) {
             val crossed = whoop5EmptyOffload.recordOffload(bankedRecords = bankedThisOffload)
             whoop5HistoryExperimental = whoop5EmptyOffload.historyEmpty
             if (crossed) {
@@ -12079,6 +12674,7 @@ class WhoopBleClient(
         // retry can't re-enter drainWriteQueue/drainCccdQueue against the dead binder.
         handler.removeCallbacks(drainWriteRetryRunnable)
         handler.removeCallbacks(drainCccdRetryRunnable)
+        handler.removeCallbacks(cccdTimeoutRunnable)
         intentionalDisconnect = true   // don't auto-rescan against a dead/off radio
         // reset() (inside handleDisconnect) clears writeInFlight + the write/cccd queues + pendingRetry
         // and cancels the keep-alive/backfill timers; handleDisconnect publishes connected=false and
@@ -12656,8 +13252,15 @@ class WhoopBleClient(
         handler.removeCallbacks(drainWriteRetryRunnable)
         handler.removeCallbacks(drainCccdRetryRunnable)
         resubscribedSinceData = false
+        handler.removeCallbacks(cccdTimeoutRunnable)
         cccdInFlight = false
-        cccdRetries = 0
+        cccdInFlightChar = null
+        cccdRetriesByChar.clear()
+        // Per LINK, all three: a confirmed channel, a spent retry budget and a recovery attempt all
+        // describe the link that just ended, and carrying any of them into the next one would make the
+        // handshake gate or the empty-offload streak reason about a connection that is gone.
+        confirmedNotifyChars.clear()
+        handshakeRecoveryAttempts = 0
         sessionStarted = false
         rawDumpedRespCmds.clear()   // #900: re-arm the per-command raw-frame dump for the next connection
         serviceDiscoveryRunnable?.let { handler.removeCallbacks(it) }
@@ -12676,6 +13279,7 @@ class WhoopBleClient(
         // Reset offload state so the next connect starts a fresh session (port of the backfill
         // flag resets in didDisconnectPeripheral). Timers are handler-posted, so cancel them here.
         backfillStarted = false
+        whoop5SharingOnce.reset()
         // #520: a re-connect must re-read the DIS identity (the strap may be a different one).
         disRead = false
         disSerial = null
@@ -12967,6 +13571,16 @@ class WhoopBleClient(
      * the general [log] stays private. Callers must pass a serial PREFIX, never a full serial.
      */
     fun logIdentity(line: String) = log(line)
+
+    /**
+     * One line per "fetch now" pull, always on, into the same strap log: which sources were connected,
+     * which were asked, what came back, and the reason any of them declined.
+     *
+     * The iPhone writes the same lines (`ForgeConnectedRefresh`), and for the same reason: the first
+     * report of this gesture said three sources had failed, and without the reasons that cost an evening
+     * of theories. A pull is a handful of taps a day, so the line costs nothing when nothing is wrong.
+     */
+    fun logPull(line: String) = log(line)
 
     private fun log(s: String, domain: com.noop.testcentre.TestDomain? = null) {
         // A diagnostic log line must NEVER be able to crash the app. log() runs on the GATT binder

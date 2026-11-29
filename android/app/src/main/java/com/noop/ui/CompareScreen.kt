@@ -1,6 +1,7 @@
 package com.noop.ui
 
 import com.noop.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import android.content.Context
 import androidx.compose.foundation.Canvas
@@ -488,7 +489,7 @@ fun CompareScreen(vm: AppViewModel) {
         // ── Metric picker section (chips + range control)
         item {
         Column(verticalArrangement = Arrangement.spacedBy(Metrics.gap)) {
-            SectionHeader("Metrics", overline = "Overlay 2-4 signals")
+            SectionHeader(stringResource(R.string.forge_cmp_metrics), overline = stringResource(R.string.forge_cmp_overline))
             NoopCard {
                 Column(verticalArrangement = Arrangement.spacedBy(Metrics.gap)) {
                     SegmentedPillControl(
@@ -797,17 +798,17 @@ private fun OverlaySection(
     anyWidened: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Metrics.gap)) {
-        SectionHeader("Overlay", overline = range.phrase, trailing = "${series.size} series")
+        SectionHeader(stringResource(R.string.forge_cmp_overlay), overline = range.phrase, trailing = pluralStringResource(R.plurals.forge_cmp_n_series, series.size, series.size))
         // Anchor the overlay card to the brand-green chrome world; each line keeps its own categorical
         // series colour so the overlaid lines stay distinguishable against the wash.
         NoopCard(tint = Palette.accent) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Overline("Normalized overlay")
+                Overline(stringResource(R.string.compare_normalized_overlay))
                 Text(
                     if (anyWidened) {
-                        "Each line min-max normalized · sparse series widened past ${range.phrase}"
+                        stringResource(R.string.compare_normalized_widened, range.phrase)
                     } else {
-                        "Each line min-max normalized within ${range.phrase}"
+                        stringResource(R.string.compare_normalized_within, range.phrase)
                     },
                     style = NoopType.footnote,
                     color = Palette.textTertiary,
@@ -1256,9 +1257,10 @@ private fun CorrelationSection(series: List<CompareSeries>, range: CompareRange)
 
     Column(verticalArrangement = Arrangement.spacedBy(Metrics.gap)) {
         SectionHeader(
-            "How They Move Together",
-            overline = "Pearson r · ${range.phrase}",
-            trailing = if (pairs.isEmpty()) null else "${pairs.size} pairs",
+            stringResource(R.string.forge_cmp_together),
+            overline = stringResource(R.string.forge_cmp_pearson_range, range.phrase),
+            trailing = if (pairs.isEmpty()) null else
+                pluralStringResource(R.plurals.forge_cmp_n_pairs, pairs.size, pairs.size),
         )
 
         if (pairs.isEmpty()) {

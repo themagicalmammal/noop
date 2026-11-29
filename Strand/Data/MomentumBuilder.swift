@@ -25,6 +25,10 @@ enum MomentumBuilder {
     /// Everything the builder needs, as plain values. Anything the caller cannot supply stays nil and
     /// simply produces no candidate of that kind.
     struct Inputs {
+        /// True while the morning advice decides training (`MorningAdviceReading`, Training Load phase 2): the feed
+        /// then makes no training call of its own (no suggestion, no rest-day call, no action under the recovery
+        /// read), so it can never say "push" under advice to take it easy (owner 2026-11-28).
+        var adviceDecides = false
         /// The day being shown (today, or a navigated past day).
         var day: DailyMetric?
         /// Recent daily rows, oldest→newest, for baselines / streaks / consecutive-day reads.
@@ -70,8 +74,11 @@ enum MomentumBuilder {
         /// The next goal waypoint: what it is called, its value text, and whether it is a weight goal.
         var nextMilestone: (goal: String, value: String, isWeight: Bool)?
 
-        /// Consecutive days meeting a goal, from `StreakCalculator`.
-        var streakDays: Int?
+        /// Consecutive goal WEEKS kept, and the goal they belong to. Weeks, not days: the number comes
+        /// from `GoalTrackingEngine`, which evaluates a goal one calendar week at a time and counts a
+        /// week as kept once its planned steps are done. There is no per-day qualification behind it,
+        /// so printing it as days (which this card did until 2026-11-18) states a span nothing measured.
+        var goalStreak: (weeks: Int, goal: String)?
 
         /// Consecutive straining days immediately before/including today.
         var strainingDaysInARow: Int?
@@ -211,7 +218,7 @@ enum MomentumBuilder {
                 tone: score.map(tone(forCharge:)) ?? .neutral,
                 headline: r.headline,
                 detail: r.detail,
-                actionLine: score.flatMap(recoveryActionLine),
+                actionLine: i.adviceDecides ? nil : score.flatMap(recoveryActionLine),
                 progress: score.map {
                     MomentumProgress(fraction: $0 / 100, label: "\(Int($0.rounded())) / 100",
                                      chipText: "Charge \(Int($0.rounded()))")
@@ -275,7 +282,7 @@ enum MomentumBuilder {
         // tell someone to push in the middle of an already-heavy week, which is how a training app talks
         // people into digging a hole. It also stays quiet when a rest day is being urged, so the screen
         // cannot advise two opposite things at once.
-        if i.isToday, let score = i.day?.recovery, ChargeBand.of(score: score) == .primed || ChargeBand.of(score: score) == .peak,
+        if !i.adviceDecides, i.isToday, let score = i.day?.recovery, ChargeBand.of(score: score) == .primed || ChargeBand.of(score: score) == .peak,
            let load = i.weekLoadRatio, load <= 1.0, (i.strainingDaysInARow ?? 0) < 3 {
             out.append(MomentumMessage(
                 kind: .trainingSuggestion, tone: .positive,
@@ -288,7 +295,7 @@ enum MomentumBuilder {
 
         // Several straining days in a row is the one read here that says something is WRONG, so it
         // carries the critical tone that lets it interrupt (see `MomentumFeed.criticalBonus`).
-        if let run = i.strainingDaysInARow, run >= 3 {
+        if !i.adviceDecides, let run = i.strainingDaysInARow, run >= 3 {
             out.append(MomentumMessage(
                 kind: .restDayNeeded, tone: .critical,
                 headline: String(localized: "\(run) straining days in a row"),
@@ -364,11 +371,19 @@ enum MomentumBuilder {
                 detail: String(localized: "The next waypoint on \(m.goal)."),
                 action: MomentumAction(title: String(localized: "View goal"), destination: .goalJourney)))
         }
-        if let days = i.streakDays, days >= 3 {
+        if let streak = i.goalStreak, streak.weeks >= 3 {
+            // The headline carries the count; the line under it names WHICH goal, rather than saying the
+            // same number again in other words. It deliberately does not say the goal is reached: the
+            // target can still be far away.
+            //
+            // Nor does it say every planned step was done, which is what it claimed until the review of
+            // 2026-11-18. The number comes from `PeriodGoalPace.streak`, which counts a week as kept on
+            // `.achieved` OR `.almost`, so a week of three sessions out of four keeps the run going. "Or
+            // came close" is the whole of what the streak behind the headline actually means.
             out.append(MomentumMessage(
                 kind: .streak, tone: .positive,
-                headline: String(localized: "\(days) days in a row"),
-                detail: String(localized: "You've hit your goal \(days) days running.")))
+                headline: String(localized: "\(streak.weeks) weeks in a row"),
+                detail: String(localized: "Those weeks met your plan for \(streak.goal), or came close.")))
         }
     }
 
@@ -486,6 +501,9 @@ extension MomentumBuilder {
         var strapHoursRemaining: Double?
         var cyclePhaseTitle: String?
         var cycleDayRange: String?
+        /// True when the screen holds today's morning advice (`Repository.trainingGuidance` on Apple, the core's
+        /// guidance on Android): training is then the advice's to call (`Inputs.adviceDecides`).
+        var adviceDecides = false
     }
 
     /// Everything the builder needs, assembled once for either Today screen.
@@ -508,8 +526,9 @@ extension MomentumBuilder {
         i.recoveryRead = (
             headline: MomentumCopy.headline(row: subject, hrvBaseline: c.hrvBaseline),
             detail: MomentumCopy.detail(row: subject, hrvBaseline: c.hrvBaseline,
-                                        carriedCaption: c.carriedCaption)
+                                        carriedCaption: c.carriedCaption, bodyOnly: c.adviceDecides)
         )
+        i.adviceDecides = c.adviceDecides
         i.hrvBaseline = c.hrvBaseline
         i.hrvDeltaPct = MomentumCopy.baselineDeltaPct(row: subject, hrvBaseline: c.hrvBaseline)
 
@@ -554,7 +573,7 @@ extension MomentumBuilder {
                                    value: "\(Int(m.value.rounded())) \(hero.goal.kind.unit)",
                                    isWeight: hero.goal.kind == .weight)
             }
-            if hero.currentStreak > 0 { i.streakDays = hero.currentStreak }
+            if hero.currentStreak > 0 { i.goalStreak = (weeks: hero.currentStreak, goal: hero.goal.title) }
         }
 
         i.openPlannedSessionToday = c.openPlannedSessionToday

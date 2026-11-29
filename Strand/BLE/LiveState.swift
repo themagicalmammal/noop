@@ -589,6 +589,20 @@ public final class LiveState: ObservableObject {
     /// Chunks acked during the current offload session — an honest progress signal (total pending is
     /// unknowable from the protocol, so a count, never a percent).
     @Published public var syncChunksThisSession: Int = 0
+    /// A post-offload scoring pass is waiting out the chain or running. Twin of the Android
+    /// `LiveState.analyzingHistory`, which has published this since its own pacing landed.
+    ///
+    /// The Sleep page needs it. It used to infer "a pass is about to start" from `lastSyncedAt` being
+    /// less than five seconds old, which was tuned to the two-second debounce; with the pass now waiting
+    /// for the chunks to go quiet (see `PostBackfillPacing`) that guess expires mid-wait and the page
+    /// would fall through to its "waiting for last night's sleep" verdict while the night was in fact
+    /// being offloaded. A guess at a state nobody published; now it is published.
+    @Published public var analyzingHistory = false
+    /// Monotonic uptime at which the last historical chunk landed, nil until one has. What
+    /// `PostBackfillPacing` waits on, so the scoring pass follows the CHAIN rather than the two-second
+    /// quiet window on `lastSyncedAt`, which is stamped once per session and fires in the middle of an
+    /// auto-continued offload. Spans sessions on purpose; cleared with the link.
+    @Published public var lastBackfillChunkAt: TimeInterval?
 
     /// Undecodable HISTORICAL_DATA record frames seen this offload session whose raw bytes WERE
     /// preserved to the on-device archive (#77 / #91). Drives the honest "saved on this Mac" sync
@@ -641,6 +655,15 @@ public final class LiveState: ObservableObject {
     /// low-bandwidth 0x2A37 standard Heart Rate profile, so live HR can still flow on a radio that otherwise
     /// looped forever. Informational note for the Live screen; cleared on a clean reconnect or Live re-open.
     @Published public var standardHRMode: String? = nil
+
+    /// Whether the strap is broadcasting its heart rate to anything in range — the strap's OWN answer, not
+    /// what the app's switch says.
+    ///
+    /// Three states, and the third is the point: nil means nobody has asked this strap, which is NOT "off".
+    /// The setting lives on the strap and survives a reinstall, a new phone or an off that never reached
+    /// it, so a wearer can hold a strap that broadcasts around the clock while every switch in the app
+    /// reads off. Written only by a read-back the strap answered (`BLEManager.noteStrapSharingState`).
+    @Published public var strapSharingOn: Bool? = nil
 
     public init() {}
 
@@ -1011,11 +1034,16 @@ public final class LiveState: ObservableObject {
     /// The bundle id matters because the `.ipa` ships unsigned and a re-signer can rewrite it, which changes
     /// how Apple Health identifies this app as a source and which background-task identifiers iOS accepts.
     ///
-    /// The version and build identify nobody. The bundle id is the app's own identifier and normally does
-    /// not either, but `Config/BundleId.xcconfig` exists so someone building from source can set their own
-    /// `BUNDLE_ID_PREFIX`, and that string is whatever they chose. It is printed anyway, and NOT routed
-    /// through `redactPii`, because seeing the real id IS the diagnostic and masking it would defeat the
-    /// point on exactly the builds most likely to need it.
+    /// The version and build identify nobody. The bundle id did, and that is why only its LAST component
+    /// is printed now: `Config/BundleId.xcconfig` lets whoever builds from source set `BUNDLE_ID_PREFIX`,
+    /// and people put their own name there. The owner's did, so his real name rode out in every strap
+    /// log, every scheduled export and every bug report, and the one place it could never be taken back
+    /// from is somebody else's copy of the file (2026-11-16, at his request).
+    ///
+    /// The diagnostic survives the masking, which is why this is not the loss the earlier note feared:
+    /// what it has to answer is whether a re-signer rewrote the id, and a rewrite changes the last
+    /// component too, or replaces it with something that is plainly not this app's. `…noopai` says as
+    /// much about that as the whole string did, without saying who built it.
     ///
     /// Shared by both header builders on purpose: the two used to construct the same `App:` line
     /// independently, which is how a field goes into one export and not the other.
@@ -1023,8 +1051,43 @@ public final class LiveState: ObservableObject {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        let bundleID = Bundle.main.bundleIdentifier ?? "?"
-        return "\(version) (\(build)) \(bundleID)"
+        return "\(version) (\(build)) · \(buildStamp ?? "no build stamp") · \(Self.maskedBundleID)"
+    }
+
+    /// The bundle id with everything before its last component dropped: `com.someone.noopai` prints as
+    /// `…noopai`. An id with no dot in it is masked whole, because then the single component IS whatever
+    /// the builder chose to call it.
+    nonisolated static var maskedBundleID: String {
+        guard let full = Bundle.main.bundleIdentifier, !full.isEmpty else { return "?" }
+        guard let last = full.split(separator: ".").last, full.contains(".") else { return "…" }
+        return "…\(last)"
+    }
+
+    /// WHICH BUILD this is, not just which version — the channel, the commit and the date, as the builder
+    /// supplied them (`NOOP_BUILD_STAMP` → the `NOOPBuildStamp` Info.plist key; every CI build passes it,
+    /// testing builds and releases alike).
+    ///
+    /// Since 2026-11-18 the string LEADS with its channel, `testing` or `release`, so About and the log
+    /// header say which kind of build this is. Nothing else could: a testing build and the release of the
+    /// same train both read "13.0.0" here, and every workflow stamped the bare commit and date. The word
+    /// is the builder's to supply and this property's only to print, as with the rest of the stamp.
+    ///
+    /// Neither number above identifies a build: `MARKETING_VERSION` is the release train, the iOS
+    /// `CURRENT_PROJECT_VERSION` moves once per release and the macOS app's `CFBundleVersion` is a
+    /// literal that has not changed in months. A tester's log therefore read the same whether or not it
+    /// carried the fix the report was about, and the only way to tell was to ask (#47). Android's twin is
+    /// `BuildIdentity`, and both the log header and the About card read this one property, so a log and a
+    /// screenshot of one install cannot name different builds.
+    ///
+    /// Nil on a build that was not stamped, which the readouts say rather than leaving the field out: an
+    /// absent stamp is itself the diagnostic ("not built by CI").
+    nonisolated static var buildStamp: String? {
+        let raw = (Bundle.main.infoDictionary?["NOOPBuildStamp"] as? String) ?? ""
+        let stamp = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // An unexpanded "$(NOOP_BUILD_STAMP)" means the setting reached the plist undefined. That is not a
+        // stamp, and printing it would name a build nobody can look up.
+        guard !stamp.isEmpty, !stamp.hasPrefix("$(") else { return nil }
+        return stamp
     }
 
     /// Scrub personal identifiers from a strap-log line so it's safe to share publicly (#445): BLE MAC
@@ -1313,5 +1376,46 @@ public enum LiveConsoleReadout {
         // half-away-from-zero and Kotlin's Math.round is half-up, identical over the 0...100 this sees.
         if activeIsWhoop { return whoopPct.map { Int($0.rounded()) } }
         return ringPct
+    }
+
+    /// Intervals the rolling RMSSD reads, and the fewest it will answer over.
+    public static let rmssdWindow = 12
+    public static let rmssdMinimumIntervals = 3
+
+    /// The console's rolling RMSSD over the recent R-R buffer, in ms, or nil until enough intervals land.
+    ///
+    /// One place, because the console states this figure on more than one surface and a second spelling
+    /// of it could drift from the first without anyone noticing — the same reason the alarm times resolve
+    /// through one funnel. The arithmetic is `HRVAnalyzer.rmssdRaw`, which is how the whole app measures
+    /// HRV; nothing here re-derives it.
+    ///
+    /// Deliberately the RAW figure over the last `rmssdWindow` intervals: a live indicator, not a clinical
+    /// one. It is gap-unaware on purpose and is blanked on disconnect by `clearBiometrics`, so a reading
+    /// never outlives the stream it came from.
+    public static func rollingRMSSD(_ rr: [Int]) -> Double? {
+        let values = rr.suffix(rmssdWindow).map(Double.init)
+        guard values.count >= rmssdMinimumIntervals else { return nil }
+        return HRVAnalyzer.rmssdRaw(Array(values))
+    }
+
+    /// Whether the console is looking at a live link: a bonded WHOOP, or a ring actually streaming HR.
+    ///
+    /// #218 again, resolved once. A ring streams live HR WITHOUT a WHOOP bond, so `activeConnection` is
+    /// false for it by construction and every surface that forgot the second half read "—" mid-stream.
+    /// `streamingLiveHR` is Oura-only, so this never widens what counts as a link for a WHOOP.
+    public static func isLiveLink(activeConnection: Bool, connected: Bool, streamingLiveHR: Bool) -> Bool {
+        activeConnection || (connected && streamingLiveHR)
+    }
+
+    /// Whether the wearer has the device ON, for the surfaces that say so in a word.
+    ///
+    /// A ring reports a precise live wear state (live-HR presence, charger state, a removal watchdog), so
+    /// it wins when it is there: it drops the moment the ring comes off, unlike a lingering stream flag.
+    /// A WHOOP has no such signal, so it keeps the worn flag with the stream as a fallback — which is what
+    /// stops a stale WRIST_OFF from a previous source reading "off" mid-stream (#218).
+    public static func isWorn(ouraWearState: OuraWearState?, worn: Bool, connected: Bool,
+                              streamingLiveHR: Bool) -> Bool {
+        if let ouraWearState { return ouraWearState == .worn }
+        return worn || (connected && streamingLiveHR)
     }
 }

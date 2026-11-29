@@ -115,17 +115,21 @@ public enum CoreTrainingLoad {
     static func decidePair(store: WhoopStore, ids: [String], merge: Bool, now: Int = Int(Date().timeIntervalSince1970)) async -> Bool {
         let sorted = Array(Set(ids)).sorted()
         guard sorted.count >= 2 else { return false }
+        // True means the store kept the answer. Saying true for a write it refused would leave the card
+        // reporting a merge that the next read undoes, with nothing said.
+        var kept = true
         for index in 1..<sorted.count {
-            try? await store.upsertTrainingSessionPairDecision(.init(
-                leftKey: sorted[0], rightKey: sorted[index], decision: merge ? "merge" : "separate", updatedAtTs: now))
+            kept = (try? await store.upsertTrainingSessionPairDecision(.init(
+                leftKey: sorted[0], rightKey: sorted[index], decision: merge ? "merge" : "separate",
+                updatedAtTs: now))) != nil && kept
         }
         if merge {
             let sessionId = "session|\(sorted[0])"
-            try? await store.upsertTrainingSessionLinks(sorted.map {
+            kept = (try? await store.upsertTrainingSessionLinks(sorted.map {
                 .init(componentKey: $0, sessionId: sessionId, origin: "user", updatedAtTs: now)
-            })
+            })) != nil && kept
         }
-        return true
+        return kept
     }
 
     /// `TrainingLoadModel.ExerciseVO2maxReading`: the latest weekly estimate, what it rests on and how it compares
@@ -151,10 +155,28 @@ public enum CoreTrainingLoad {
         var from: Int, today: String, offset: Int
     }
 
+    /// The last reading and what it was read for, so a second op on the same page (`training.goalReadings`
+    /// right after `training.load`) reuses it instead of reading and pricing the history again.
+    @MainActor private static var last: (key: String, at: Int, reading: LoadReading)?
+
     /// Reads what `TrainingLoadModel.snapshot` reads and runs the shared computation (`TrainingLoadPreparation`).
-    /// Shared by the screen's `read` and the coach's brief (`CoreCoachData.trainingLoadBrief`).
+    /// Shared by the screen's `read` and the coach's brief (`CoreCoachData.trainingLoadBrief`). With
+    /// `reuseWithinSeconds`, a reading for the same inputs that is younger than that is returned as it is.
     static func reading(reader: StoreReader, maxHR: Double, sex: String, dismissedWorkoutSpans: [String],
-                        now: Int = Int(Date().timeIntervalSince1970)) async -> LoadReading {
+                        now: Int = Int(Date().timeIntervalSince1970), reuseWithinSeconds: Int = 0) async -> LoadReading {
+        let key = "\(reader.activeDeviceId)|\(maxHR)|\(sex)|\(dismissedWorkoutSpans.joined(separator: ","))"
+        if reuseWithinSeconds > 0, let cached = await MainActor.run(body: { last }), cached.key == key,
+           now - cached.at <= reuseWithinSeconds {
+            return cached.reading
+        }
+        let fresh = await computeReading(reader: reader, maxHR: maxHR, sex: sex,
+                                         dismissedWorkoutSpans: dismissedWorkoutSpans, now: now)
+        await MainActor.run { last = (key, now, fresh) }
+        return fresh
+    }
+
+    private static func computeReading(reader: StoreReader, maxHR: Double, sex: String, dismissedWorkoutSpans: [String],
+                                       now: Int) async -> LoadReading {
         let store = reader.store
         let cache = CardioLoadCache()
         let days = TrainingLoadPreparation.historyDays

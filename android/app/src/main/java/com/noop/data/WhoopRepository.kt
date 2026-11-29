@@ -603,8 +603,12 @@ class WhoopRepository(
         if (streams.isEmpty) return InsertCounts()
         // Fork (DX23876), Android without Room: a WHOOP strap's frames reach the shared core too, and its Collector
         // and Backfiller bank them in the store this repository reads (CoreShadow). Writing the Kotlin decode as
-        // well would put a second decoding of the same records beside the core's. The counts are what this
-        // batch offered; what the core banked is in CoreShadow's own log, and the history ack waits for it.
+        // well would put a second decoding of the same records beside the core's, so nothing is written here.
+        //
+        // These counts are therefore what this batch OFFERED, not what reached the store: a row the store
+        // already held is counted here all the same. Every caller's reader must say so rather than "banked"
+        // (`ConnectionReadout.linkBankedSummary` still does not, see CORE-ONLY-PLAN). The history ack does not
+        // rely on them: it waits for the core (`CoreShadow.awaitBanked`).
         if (bankedByCore && com.noop.core.CoreShadow.running) {
             return InsertCounts(hr = streams.hr.size, rr = streams.rr.size, events = streams.events.size,
                                 battery = streams.battery.size, spo2 = streams.spo2.size,
@@ -996,32 +1000,6 @@ class WhoopRepository(
         mirror("sleepSession", listOf(sleepKey(session)))
     }
 
-    /** Apply a hand-corrected bed/wake window across a BRIDGED night — every fragment, not just one.
-     *
-     *  A split night displays as one group whose bedtime is the FIRST fragment's onset and whose wake is
-     *  the group's LATEST end, while [updateSleepSessionTimes] edits the single winning fragment. On a
-     *  fragmented night that fragment is usually neither end, so correcting a night "detected too long"
-     *  narrowed an interior block and left both displayed bounds untouched: the save worked and nothing
-     *  the user could see changed. (#1492)
-     *
-     *  Fragments overlapping the new window are clipped to it and marked `userEdited`; fragments left
-     *  entirely outside are retired through [deleteSleepSession], so a DETECTED one is tombstoned and the
-     *  next analyzeRecent cannot re-detect it straight back into the night — without that, a shortened
-     *  night simply grows again on the next pass.
-     *
-     *  A one-fragment group reproduces [updateSleepSessionTimes] exactly (the lone fragment takes both
-     *  drawn bounds), so an unfragmented night keeps its previous behaviour through the same code. */
-    suspend fun updateSleepGroupTimes(group: List<SleepSession>, newStartTs: Long, newEndTs: Long) {
-        val (safeStartTs, safeEndTs) = com.noop.analytics.SleepEditGuard.clampedEditWindow(
-            newStartTs, newEndTs, System.currentTimeMillis() / 1000L,
-        ) ?: return
-        val plan = com.noop.analytics.SleepGroupEdit.plan(group, safeStartTs, safeEndTs)
-        if (plan.clipped.isEmpty()) return
-        dao.upsertSleepSessions(plan.clipped)
-        mirror("sleepSession", plan.clipped.map(::sleepKey))
-        plan.dropped.forEach { deleteSleepSession(it) }
-    }
-
     /** Remove a sleep session entirely , the delete half of [updateSleepSessionTimes] with no
      *  re-insert. (deviceId, startTs) is the primary key, so it uniquely identifies the row, letting
      *  the user clear a misread or spurious night so the day recomputes without it (#281).
@@ -1064,6 +1042,13 @@ class WhoopRepository(
      *  re-created (no raw to re-derive); the caller shows that honest caption. */
     suspend fun allowSleepReDetection(deviceId: String, startTs: Long) =
         dao.deleteDismissedSleep(deviceId, startTs)
+
+    /** Record that the wearer took this night out, so the next analysis pass cannot detect it straight
+     *  back in. The DECISION whether a row wants one is the core's ([com.noop.core.CoreSleepEdit.Retired]
+     *  carries it, from `DismissedSleepSpans.writesTombstoneOnDelete`); where the marker is kept stays
+     *  this platform's, which on Android is the store's own table and on Apple is defaults. */
+    suspend fun markSleepDismissed(deviceId: String, startTs: Long, endTs: Long) =
+        dao.insertDismissedSleep(listOf(DismissedSleep(deviceId, startTs, endTs)))
 
     /** Remove one deletion marker from the Sleep screen's management list without deleting the marker
      *  itself. The detector-facing [dismissedSleeps] read intentionally still returns hidden markers, so
@@ -1313,6 +1298,10 @@ class WhoopRepository(
         dao.upsertAppleDaily(rows)
         mirror("appleDaily", rows.map { listOf(it.deviceId, it.day) })
     }
+    suspend fun upsertAppleStepHours(rows: List<AppleStepHour>) {
+        dao.upsertAppleStepHours(rows)
+        mirror("appleStepHour", rows.map { listOf(it.deviceId, it.ts) })
+    }
 
     // MARK: - Live Sessions (silent guardian, v22). The runner banks the row at start (endTs null) and
     // again at end (totals); the summary reads the recent rows for its guarded-count / streak line.
@@ -1364,7 +1353,7 @@ class WhoopRepository(
     // MARK: - Reads
 
     suspend fun hrSamplesForDevice(deviceId: String, from: Long, to: Long, limit: Int = DEFAULT_LIMIT) =
-        dao.hrSamples(deviceId, from, to, limit)
+        hrInChunks(from, to, limit) { f, t, n -> dao.hrSamples(deviceId, f, t, n) }
 
     /** #856: HR samples over an EXPLICIT id list, deduped by ts with earlier ids winning — the sample
      *  twin of [hrBucketsFor], so a workout's ZONE MINUTES bin the same rows its chart plots and its
@@ -1372,7 +1361,7 @@ class WhoopRepository(
     suspend fun hrSamplesFor(deviceIds: List<String>, from: Long, to: Long, limit: Int = DEFAULT_LIMIT):
         List<HrSample> =
         if (deviceIds.isEmpty()) emptyList()
-        else mergeHrByTs(deviceIds.map { dao.hrSamples(it, from, to, limit) })
+        else mergeHrByTs(deviceIds.map { id -> hrInChunks(from, to, limit) { f, t, n -> dao.hrSamples(id, f, t, n) } })
 
     /** Count and newest timestamp of measured HR per source [hrSamplesUnion] reads, as one opaque string:
      *  an index-only witness of whether a window's heart rate changed, without fetching a row.
@@ -1421,11 +1410,12 @@ class WhoopRepository(
      * A single-WHOOP install resolves [activeDeviceId] to "my-whoop" ⇒ ONE id ⇒ byte-identical read.
      */
     suspend fun hrSamplesUnion(activeDeviceId: String, from: Long, to: Long, limit: Int = DEFAULT_LIMIT):
-        List<HrSample> = mergeHrByTs(rawWhoopSourceIds(activeDeviceId).map { dao.hrSamples(it, from, to, limit) })
+        List<HrSample> = mergeHrByTs(rawWhoopSourceIds(activeDeviceId)
+            .map { id -> hrInChunks(from, to, limit) { f, t, n -> dao.hrSamples(id, f, t, n) } })
 
     /** Raw measured HR only (no v26 PPG-derived union) for the raw-sensor diagnostic export. */
     suspend fun rawHrSamples(deviceId: String, from: Long, to: Long, limit: Int = DEFAULT_LIMIT) =
-        dao.rawHrSamples(deviceId, from, to, limit)
+        hrInChunks(from, to, limit) { f, t, n -> dao.rawHrSamples(deviceId, f, t, n) }
 
     /** v26 PPG-derived HR samples (own stream) for the raw-sensor diagnostic export. (#156) */
     suspend fun ppgHrSamples(deviceId: String, from: Long, to: Long, limit: Int = DEFAULT_LIMIT) =
@@ -1565,8 +1555,14 @@ class WhoopRepository(
             // let StrainScorer return null on a still-too-thin window (never a fabricated number).
             val filledStrain = if (needsStrainFill && strainMaxHR != null) {
                 val samples = dao.hrSamples(hrIds[0], row.startTs, row.endTs, 8000)
+                // Scored against its day's Effort resting heart rate (core `EffortRestingHR`), as the day is.
+                val day = java.time.Instant.ofEpochSecond(row.startTs)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
                 com.noop.analytics.StrainScorer.strain(
-                    samples, maxHR = strainMaxHR, method = effortMethod, sex = strainSex)
+                    samples, maxHR = strainMaxHR,
+                    restingHR = com.noop.core.CoreLiveEffort.effortRestingHR(day)
+                        ?: com.noop.analytics.StrainScorer.defaultRestingHR,
+                    method = effortMethod, sex = strainSex, workout = true)
             } else null
             if (strapNative) {
                 // True mean / peak of the very samples the graph + zones + effort use; FILL a null Effort
@@ -2736,6 +2732,43 @@ class WhoopRepository(
 
         /** Default row cap on range reads. Matches the Swift call sites' bounded scans. */
         const val DEFAULT_LIMIT = 100_000
+
+        /** Rows per hand-over in [hrInChunks]; a few hundred kilobytes of JSON rather than tens of MB. */
+        const val HR_CHUNK = 20_000
+
+        /**
+         * One window's heart rate, fetched as several smaller reads rather than one.
+         *
+         * Every row of a read crosses to the core as JSON and is parsed back here, so while a read is in
+         * flight the same rows exist as text, as a parsed tree and as objects at once. The screens ask for a
+         * lot of them: the full-day chart and the Stress screen for up to 200,000, Today for [DEFAULT_LIMIT].
+         * At that size the text and the tree together are the larger part of the app's heap, and they are
+         * alive only until the rows are built — which is the shape of the out-of-memory report of
+         * 2026-11-19, whose own throwing frame was a 592-byte allocation in an unrelated call.
+         *
+         * The result is the same list, row for row. The statement orders by timestamp ascending and the
+         * limit keeps the earliest rows, so reading forward from a cursor and stopping at [limit] selects
+         * exactly the same rows; `hrSample` is keyed on (deviceId, ts) and the PPG union leaves out a
+         * timestamp the measured stream already has, so no row shares a timestamp with the next chunk's
+         * first, and `ts + 1` skips nothing.
+         */
+        internal suspend fun hrInChunks(from: Long, to: Long, limit: Int,
+                                        read: suspend (Long, Long, Int) -> List<HrSample>): List<HrSample> {
+            if (limit <= HR_CHUNK) return read(from, to, limit)
+            val out = ArrayList<HrSample>(HR_CHUNK)
+            var cursor = from
+            while (out.size < limit && cursor <= to) {
+                val want = minOf(HR_CHUNK, limit - out.size)
+                val chunk = read(cursor, to, want)
+                out.addAll(chunk)
+                // Short of what was asked for means the window is exhausted, whatever is left of the limit.
+                if (chunk.size < want) break
+                val last = chunk.last().ts
+                if (last >= to) break
+                cursor = last + 1
+            }
+            return out
+        }
 
         /**
          * #1911: rolling retention for the v27 PPG waveform table (Swift twin

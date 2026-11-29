@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,11 +79,22 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         com.noop.notif.SessionRatingNavigation.accept(intent)
+        com.noop.widget.WeightNavigation.accept(intent)
+    }
+
+    /** The weight widgets follow the app to the front, as iOS's do (`WeightWidgets.refresh`). */
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { com.noop.widget.WeightWidgets.refresh(applicationContext) } }
+        // The fitness and energy widgets too, as the iPhone publishes them with its main glance (2026-11-28).
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { com.noop.widget.FitnessWidgets.refresh(applicationContext) } }
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { com.noop.widget.DayWidgets.refreshEnergy(applicationContext) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.noop.notif.SessionRatingNavigation.accept(intent)
+        com.noop.widget.WeightNavigation.accept(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         // NOTE: `crash` stays RAW here on purpose. acknowledge() fingerprints what it is given, and
         // pendingCrash() fingerprints the stored file — hand it redacted text and the two hashes never
@@ -132,13 +144,28 @@ class MainActivity : ComponentActivity() {
         // Load the saved "Card transparency" so every frosted card renders at the chosen opacity from launch.
         CardAppearance.init(this)
 
-        // Demo build only: preload a full synthetic dataset so every screen is populated
-        // out of the box (no strap, no import). No-op once seeded; never runs on the full app.
+        // Demo build only: a second PAIRED device (Polar H10) so the Devices screen shows WHOOP (Active)
+        // beside a paired strap out of the box. No-op once seeded, or if a real pairing exists.
+        //
+        // The DAYS are NOT seeded here. There is one demo account and the core writes it
+        // (`DemoDataset`, through `CoreRead.open`), the same one the iPhone seeds, so the two phones show
+        // the same figures. Until 2026-11-19 this line ran Kotlin's own `DemoSeeder` into the same store
+        // and whichever reached it first won: on screen that evening the iPhone read HRV 67 ms over a
+        // 46-to-108 range and this phone 76 ms over 53 to 105, from what was supposed to be one account.
+        // Both seeders refuse a store that already holds days, so it was never a conflict, only a race —
+        // and a race decides which account the wearer gets.
         if (BuildConfig.ENABLE_DEMO) {
+            // The demo account's body, from the same shared dataset, because a history without a person
+            // leaves the calorie goal, the zones and the body pages with nothing to start from.
+            //
+            // Written HERE, before the first screen composes, and not on a background thread beside the
+            // rest: the tiles read the profile (through the energy plan) the moment they appear, so a
+            // person that lands a moment later arrives after the reading that needed it. On a fresh demo
+            // install the Nutrition tile and the Food page both showed a day with no goal until the next
+            // launch (2026-11-19). It is a prefs write and one store-free call into the core, in a demo
+            // build only, and it runs once because it refuses a profile anybody has filled in.
+            runCatching { DemoPerson.seedIfUnset(applicationContext) }
             lifecycleScope.launch(Dispatchers.IO) {
-                runCatching { DemoSeeder.seedIfEmpty(WhoopRepository.from(applicationContext)) }
-                // Also seed a 2nd PAIRED device (Polar H10) so the Devices screen shows WHOOP (Active)
-                // + a paired strap out of the box. No-op once seeded / if a real pairing exists.
                 runCatching {
                     DemoSeeder.seedDemoDeviceIfNeeded((application as NoopApplication).deviceRegistry)
                 }
@@ -171,6 +198,8 @@ class MainActivity : ComponentActivity() {
         // launch-critical setup so a 100MB+ whole-DB zip can never block app startup. Cheap (two prefs
         // reads) when the feature is off, which is the default.
         runCatching { BackupSync.reschedule(applicationContext) }
+        // The automatic Hevy import: re-arm the worker on the chosen interval (cancelled when off or no key).
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { HevyAutoImportScheduler.reschedule(applicationContext) } }
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching { BackupSync.catchUpIfDue(applicationContext) }
         }
@@ -774,8 +803,9 @@ object NoopPrefs {
         of(context).edit().putBoolean(KEY_BUZZ_WHOOP4_WITH_ALARM, enabled).apply()
     }
 
-    /** Launcher-icon preference (v3 "Titanium & Gold"). false = machined-titanium (.IconDefault,
-     *  the default); true = blued/dark-blue titanium (.IconNavy). The actual swap is done by
+    /** Launcher-icon preference (v3 "Titanium & Gold"). false = the Forge mark on stone (.IconDefault,
+     *  the default, iOS's `AppIcon`); true = the gold loop on navy (.IconNavy, iOS's `AppIcon-Navy`).
+     *  The actual swap is done by
      *  enabling exactly one of the two <activity-alias> entries via PackageManager, this bool just
      *  records the user's choice so the App Icon control reflects it across restarts. */
     const val KEY_APP_ICON_NAVY = "noop.appIconNavy"
@@ -860,6 +890,16 @@ object NoopPrefs {
         of(context).edit().putInt(KEY_HC_SYNC_HOURS, hours).apply()
     }
 
+    /** How far back an import reads, in months. See `ImportDepth`; a year unless the wearer chose. */
+    const val KEY_IMPORT_MONTHS = "noop.importMonths"
+
+    fun importMonths(context: Context): Long =
+        of(context).getLong(KEY_IMPORT_MONTHS, com.noop.ingest.ImportDepth.DEFAULT.months)
+
+    fun setImportMonths(context: Context, months: Long) {
+        of(context).edit().putLong(KEY_IMPORT_MONTHS, months).apply()
+    }
+
     fun hcLastSync(context: Context): Long =
         of(context).getLong(KEY_HC_LAST_SYNC, 0L)
 
@@ -882,6 +922,13 @@ object NoopPrefs {
 
     fun setHcVo2MaxAsked(context: Context, asked: Boolean) {
         of(context).edit().putBoolean(KEY_HC_VO2MAX_ASKED, asked).apply()
+    }
+
+    /** Whether the one-shot ask for writing weigh-ins to Health Connect (2026-11-26) has been made. */
+    const val KEY_HC_WEIGHT_ASKED = "noop.hcWeightAsked"
+    fun hcWeightAsked(context: Context): Boolean = of(context).getBoolean(KEY_HC_WEIGHT_ASKED, false)
+    fun setHcWeightAsked(context: Context, asked: Boolean) {
+        of(context).edit().putBoolean(KEY_HC_WEIGHT_ASKED, asked).apply()
     }
 
     /** Like [hcVo2MaxAsked], for the GPS route permission: asked once, a decline is respected. */
@@ -928,6 +975,16 @@ object NoopPrefs {
 
     fun setHcHrFrontier(context: Context, tsSec: Long) {
         of(context).edit().putLong(KEY_HC_HR_FRONTIER, tsSec).apply()
+    }
+
+    /** When the Health Connect writeback last wrote every record of its window (`HealthExportLedger`). Kept out
+     *  of backups on purpose: a restored phone has an empty Health Connect and must write everything once. */
+    const val KEY_HC_FULL_WRITE_AT = "noop.hcFullWriteAtMs"
+
+    fun hcFullWriteAtMs(context: Context): Long = of(context).getLong(KEY_HC_FULL_WRITE_AT, 0L)
+
+    fun setHcFullWriteAtMs(context: Context, atMs: Long) {
+        of(context).edit().putLong(KEY_HC_FULL_WRITE_AT, atMs).apply()
     }
 
     /** Smart alarm: arm the strap's firmware alarm to buzz at a wake time. Default off; default time 07:00. */
@@ -1677,6 +1734,12 @@ fun NoopRoot() {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 appViewModel.ble.onForeground()
+                // A reported problem that moved, at most every six hours, and only this device's own.
+                // With nothing reported it never calls the service at all.
+                appViewModel.viewModelScope.launch {
+                    val changes = com.noop.notif.ReportAnswerNotifier.checkIfDue(context)
+                    com.noop.notif.ReportAnswerNotifier.announce(context, changes)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

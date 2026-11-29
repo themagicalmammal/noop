@@ -56,6 +56,21 @@ struct AppleHealthView: View {
     // Imperial/Metric display preference (D#103). Weight and lean mass (stored kg) re-label to lb here;
     // every other Apple Health metric is unit-agnostic. Display-only.
     @AppStorage(UnitPrefs.systemKey) private var unitSystemRaw = UnitSystem.metric.rawValue
+    /// The wearer's chosen import depth, in months (`ImportDepth`). Stored, so the choice survives the
+    /// screen. The key is spelled as the Android preference is for the sake of anyone reading both
+    /// platforms' settings side by side; nothing reads it across the boundary.
+    @AppStorage("noop.importMonths") private var importMonths = ImportDepth.default.months
+
+    /// The label of one depth step. A function rather than a property on `ImportDepth`, which is pure and
+    /// in a package that holds no user-facing copy.
+    private static func depthLabel(_ depth: ImportDepth) -> String {
+        switch depth {
+        case .oneMonth: return String(localized: "1 month")
+        case .oneYear: return String(localized: "1 year")
+        case .threeYears: return String(localized: "3 years")
+        case .tenYears: return String(localized: "10 years")
+        }
+    }
     private var unitSystem: UnitSystem { UnitSystem(rawValue: unitSystemRaw) ?? .metric }
     /// kg value → the active mass unit, full string with label (e.g. "74.5 kg" / "164.2 lb").
     private func massLabel(_ kg: Double) -> String { UnitFormatter.massFromKilograms(kg, system: unitSystem) }
@@ -393,7 +408,34 @@ struct AppleHealthView: View {
     #if os(iOS)
     @ViewBuilder
     private var liveSyncCard: some View {
-        StrandCard(padding: 20, tint: NoopVisualStyle.skin == .forge ? nil : StrandPalette.metricCyan) {
+        if NoopVisualStyle.skin == .forge {
+            // The new design's settings group: the name above the card (the connection state at its end),
+            // the controls on the card, and the plain explanation as the footer under it.
+            VStack(alignment: .leading, spacing: NoopMetrics.space2) {
+                HStack(alignment: .firstTextBaseline, spacing: NoopMetrics.space2) {
+                    Text("Apple Health (Live)")
+                        .font(StrandFont.footnote.weight(.semibold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(StrandPalette.textSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: NoopMetrics.space2)
+                    if health.auth == .authorized {
+                        StatePill(health.syncing ? "Syncing" : "Connected",
+                                  tone: .positive, pulsing: health.syncing)
+                    }
+                }
+                .padding(.horizontal, NoopMetrics.space4)
+                NoopCard {
+                    VStack(alignment: .leading, spacing: NoopMetrics.space3) {
+                        liveSyncContent
+                    }
+                    .font(SettingsRowFont.value)
+                }
+                liveSyncFooter
+                    .padding(.horizontal, NoopMetrics.space4)
+            }
+        } else {
+        StrandCard(padding: 20, tint: StrandPalette.metricCyan) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
                     Image(systemName: "heart.text.square.fill")
@@ -411,7 +453,31 @@ struct AppleHealthView: View {
                                   tone: .positive, pulsing: health.syncing)
                     }
                 }
+                liveSyncContent
+            }
+        }
+        }
+    }
 
+    /// The plain explanation under the new design's Apple Health card; the shipped design keeps it inside.
+    @ViewBuilder
+    private var liveSyncFooter: some View {
+        switch health.auth {
+        case .unknown, .denied:
+            Text("Read your heart rate, HRV, blood oxygen, respiratory rate, sleep, steps and energy straight from Apple Health, and write NOOP's strap data back: sleep with full stages, continuous heart rate, workouts, nightly vitals, and your profile weight. Everything stays on \(Platform.deviceNounPhrase).")
+                .settingsCaption()
+        case .authorized:
+            Text("Import all Apple Health history once to make older values available to the Coach. Later syncs only refresh recent changes. Missing a metric like weight? Tap Refresh permissions to grant data types added in a later update. To fully disconnect, use Settings › Health › Data Access & Devices › NOOP.")
+                .settingsCaption()
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var liveSyncContent: some View {
+        let forge = NoopVisualStyle.skin == .forge
+        Group {
                 switch health.auth {
                 case .unavailable:
                     Text("Apple Health isn't available on \(Platform.deviceNounPhrase).")
@@ -435,10 +501,12 @@ struct AppleHealthView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                 case .unknown, .denied:
+                    if !forge {
                     Text("Read your heart rate, HRV, blood oxygen, respiratory rate, sleep, steps and energy straight from Apple Health, and write NOOP's strap data back: sleep with full stages, continuous heart rate, workouts, nightly vitals, and your profile weight. Everything stays on \(Platform.deviceNounPhrase).")
                         .font(StrandFont.caption)
                         .foregroundStyle(StrandPalette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
+                    }
                     Button {
                         Task {
                             await health.requestAuthorization()
@@ -505,8 +573,17 @@ struct AppleHealthView: View {
                             .tint(StrandPalette.metricCyan)
                         }
                     } else {
+                        // How far back to read, beside the button that starts it. The label no longer
+                        // says "all", because with a choice of a month that would be untrue; the chooser
+                        // is what names the amount. Twin of the Android `ImportDepthChooser`.
+                        Picker(String(localized: "How much history to import"), selection: $importMonths) {
+                            ForEach(ImportDepth.allCases, id: \.self) { step in
+                                Text(Self.depthLabel(step)).tag(step.months)
+                            }
+                        }
+                        .pickerStyle(.segmented)
                         Button {
-                            health.startFullHistoryImport()
+                            health.startFullHistoryImport(days: ImportDepth.ofMonths(importMonths).days)
                             Task {
                                 while health.fullHistoryImporting {
                                     try? await Task.sleep(for: .milliseconds(250))
@@ -515,7 +592,7 @@ struct AppleHealthView: View {
                                 await load()
                             }
                         } label: {
-                            Label("Import all Apple Health history", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                            Label("Import Apple Health history", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90")
                         }
                         .buttonStyle(.bordered)
                         .tint(StrandPalette.metricCyan)
@@ -574,15 +651,17 @@ struct AppleHealthView: View {
                     .buttonStyle(.bordered)
                     .tint(StrandPalette.metricCyan)
                     .disabled(health.syncing)
+                    if !forge {
                     Text("Import all Apple Health history once to make older values available to the Coach. Later syncs only refresh recent changes. Missing a metric like weight? Tap Refresh permissions to grant data types added in a later update. To fully disconnect, use Settings › Health › Data Access & Devices › NOOP.")
                         .font(StrandFont.footnote)
                         .foregroundStyle(StrandPalette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     Divider().overlay(StrandPalette.hairline)
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Diagnostics", systemImage: "waveform.path.ecg.rectangle")
-                            .font(StrandFont.headline)
+                            .font(forge ? SettingsRowFont.value.weight(.semibold) : StrandFont.headline)
                             .foregroundStyle(StrandPalette.textPrimary)
 
                         if let report = health.lastWritebackReport {
@@ -653,7 +732,6 @@ struct AppleHealthView: View {
                         .foregroundStyle(StrandPalette.statusCritical)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            }
         }
     }
 

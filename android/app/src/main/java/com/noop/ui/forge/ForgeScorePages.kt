@@ -216,7 +216,7 @@ internal fun ForgeEffortPage(viewModel: AppViewModel, effortStored: Double?, cha
     val max = if (scale == EffortScale.WHOOP) 21.0 else 100.0
     fun shown(v: Double) = UnitFormatter.effortValue(v, scale)
     fun whole(v: Double) = shown(v).roundToInt().toString()
-    val target = effortTargetStored(charge)
+    val target = todayEffortTarget(charge)
     val workouts by viewModel.workouts.collectAsState()
     var openWorkout by remember { mutableStateOf<com.noop.data.WorkoutRow?>(null) }
     openWorkout?.let { row -> com.noop.ui.WorkoutDetailSheet(vm = viewModel, row = row, onDismiss = { openWorkout = null }) }
@@ -260,7 +260,7 @@ internal fun ForgeEffortPage(viewModel: AppViewModel, effortStored: Double?, cha
                     Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { openWorkout = row }
                             .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(com.noop.ui.WorkoutEditing.displaySport(row.sport), style = Forge.type.body, color = colors.text)
+                            Text(rememberSessionName(row), style = Forge.type.body, color = colors.text)
                             Text(stringResource(R.string.forge_pair_words,
                                                 java.time.Instant.ofEpochSecond(row.startTs).atZone(ZoneId.systemDefault()).format(clock),
                                                 stringResource(R.string.forge_tw_min, minutes)),
@@ -319,9 +319,16 @@ internal fun ForgeRestPage(viewModel: AppViewModel, rest: Double?, onBack: () ->
         ScoreHero(rest, colors.rest, OrganicMetric.Rest, rest?.let { stringResource(RestWord.of(it)) },
                   stringResource(R.string.forge_rest), sentence)
         model?.let { m ->
+            // Last night's efficiency as the Sleep tab reads it for the same night (`SleepShaped`), so the two
+            // pages cannot disagree; the day rows only give the usual. Steadiness carries the Sleep tab's name.
+            val nightEfficiency = night?.let { n ->
+                val s = SleepSummary.of(n)
+                if (s.inBedMin > 0 && hasStageMinutes(n)) s.asleepMin.toDouble() / s.inBedMin * 100 else null
+            }
+            val efficiency = nightEfficiency?.let { m.efficiency.copy(latest = it) } ?: m.efficiency
             val factors = listOf(stringResource(R.string.forge_sp_hours_need) to m.hoursVsNeeded,
-                                 stringResource(R.string.forge_sl_efficiency) to m.efficiency,
-                                 stringResource(R.string.forge_sp_consistency) to m.consistency,
+                                 stringResource(R.string.forge_sl_efficiency) to efficiency,
+                                 stringResource(R.string.forge_sl_steadiness) to m.consistency,
                                  stringResource(R.string.forge_sl_restorative) to m.restorative)
                 .filter { !((it.second.latest ?: 0.0) == 0.0 && (it.second.typical ?: 0.0) == 0.0) }
             if (factors.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -417,7 +424,8 @@ internal fun ForgeChargePage(viewModel: AppViewModel, onBack: () -> Unit, onHist
         ScorePageHead(stringResource(R.string.forge_charge), overline, onBack)
         ScoreHero(pct, colors.charge, OrganicMetric.Charge, bandWord, stringResource(R.string.forge_charge), null)
         // Only today's own Charge sets today's target; a carried one names its night above instead.
-        if (!carried) effortTargetStored(pct)?.let { t ->
+        val todayTarget = todayEffortTarget(pct)
+        if (!carried) todayTarget?.let { t ->
             Text(stringResource(R.string.forge_ch_target, whole(t.start), whole(t.endInclusive)),
                  style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = colors.effort,
                  textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
@@ -451,8 +459,13 @@ internal fun ForgeChargePage(viewModel: AppViewModel, onBack: () -> Unit, onHist
                     // The value as iOS's `ForgeToday.driverValue` words it: "/min" for breaths, "°C vs usual" for skin.
                     val value = when (d.unit) {
                         com.noop.analytics.ChargeDriverUnit.BREATHS_PER_MINUTE -> f(d.value) + " /min"
+                        // The third place this figure is printed, and the third that got it wrong: the
+                        // unit comes from the wearer's setting (`UnitFormatter.skinTempDeviation`), as
+                        // iOS's `ForgeToday.driverValue` has resolved it since #622.
                         com.noop.analytics.ChargeDriverUnit.CELSIUS_DEVIATION ->
-                            stringResource(R.string.forge_ch_temp_vs_usual, String.format(Locale.getDefault(), "%+.1f", d.value))
+                            stringResource(R.string.forge_ch_temp_vs_usual,
+                                           com.noop.ui.UnitFormatter.skinTempDeviation(
+                                               d.value, com.noop.ui.UnitPrefs.temperature(LocalContext.current)))
                         else -> driverValue(d)
                     }
                     WhyRow(driverLabel(d.label), value, d.deltaPoints.coerceIn(-1, 1), usual,

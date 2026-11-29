@@ -39,6 +39,8 @@ final class NavRouter: ObservableObject {
         case sleep
         /// Today's energy detail. Used by the dedicated iOS Home/Lock-Screen widget.
         case energy
+        /// The Food page. Used by the iOS Nutrition widget (owner, 2026-11-25).
+        case food
         /// #1862: the Coach screen, opened from the Today Coach launcher sheet once the user picks a
         /// suggestion or submits the composer. The launcher deliberately owns no send/stream/consent
         /// surface of its own — it hands the question to the one screen that already has them.
@@ -57,6 +59,8 @@ final class NavRouter: ObservableObject {
         case lab
         /// Backup & Sync, from the bell's notice that the backups would be deleted with the app.
         case backupSync
+        /// How it works, the guide page (`HelpCatalog`): from the tour, a tip or the coach.
+        case howItWorks
 
         var id: String { rawValue }
 
@@ -79,6 +83,15 @@ final class NavRouter: ObservableObject {
 
     /// Consumed by the active Today design to present its existing draft-based editor.
     @Published var presentTodayCustomization = false
+
+    /// A place a help topic's "Show me" asked for (`HelpTarget`). The iOS shell closes what covers it and
+    /// opens the place, then resets this to nil. One funnel for the guide page, the coach and the tips.
+    @Published var requestedHelpTarget: HelpTarget?
+
+    /// Consumed by Today's bell: open the notifications page, for a help topic's "Show me".
+    @Published var presentUpdatesInbox = false
+
+    func open(help target: HelpTarget) { requestedHelpTarget = target }
 
     /// One-shot: `LiveView` reads this on appear to present the in-exercise screen for an already-running
     /// workout (routing alone only reaches the Live root), then clears it. A normal Live visit is
@@ -147,6 +160,7 @@ final class NavRouter: ObservableObject {
     func openSleep() { requestedDestination = .sleep }
     /// Open the expenditure detail behind Today's Energy card.
     func openEnergy() { requestedDestination = .energy }
+    func openFood() { requestedDestination = .food }
 
     /// Posted by a What's New card's button with the link target as the object. The router listens, so
     /// the sheet needs no router of its own, whichever screen presented it.

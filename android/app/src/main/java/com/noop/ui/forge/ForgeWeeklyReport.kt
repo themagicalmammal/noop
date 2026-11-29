@@ -186,12 +186,23 @@ internal fun ForgeWeeklyReportPage(viewModel: AppViewModel, onBack: () -> Unit, 
                 val day = java.time.Instant.ofEpochSecond(row.startTs).atZone(java.time.ZoneId.systemDefault()).dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
                 tiles += { m -> Highlight(m, stringResource(R.string.forge_wr_hardest), colors.effort,
                     if (scale == EffortScale.WHOOP) "%.1f".format(locale, eff(row.strain!!)) else eff(row.strain!!).roundToInt().toString(),
-                    stringResource(R.string.forge_effort), stringResource(R.string.forge_wr_pair, com.noop.ui.WorkoutEditing.displaySport(row.sport), day)) }
+                    stringResource(R.string.forge_effort), stringResource(R.string.forge_wr_pair, rememberSessionName(row), day)) }
             }
         thisWeek.mean { it.asleepMin }?.let { asleep ->
             val detail = lastWeek.mean { it.asleepMin }?.let { (asleep - it).roundToInt() }
             tiles += { m -> Highlight(m, stringResource(R.string.forge_wr_sleep), colors.rest, TodayTimeline.hoursMinutes(asleep),
                 stringResource(R.string.forge_wr_h_avg), detail?.let { d -> stringResource(R.string.forge_wr_min_vs, if (d >= 0) "+" else "−", abs(d)) }) }
+        }
+        // The week's change on the weight trend, from the weight page's own snapshot (owner, 2026-11-26).
+        val weightPage by produceState<com.noop.core.CoreWeight.Page?>(null, coreRevision) {
+            value = withContext(Dispatchers.IO) { runCatching { com.noop.core.CoreWeight.page(context) }.getOrNull() }
+        }
+        val weightFmt = rememberWeightFormat(com.noop.ui.UnitPrefs.system(context))
+        weightPage?.snapshot?.let { w ->
+            w.changes.firstOrNull { it.days == 7 }?.let { change ->
+                tiles += { m -> Highlight(m, stringResource(R.string.wt_title), WEIGHT_TINT.resolve(), weightFmt.mass(w.trendKg), null,
+                    stringResource(R.string.wt_week_trend_change, weightFmt.signed(change.kg))) }
+            }
         }
         thisWeek.mean { it.steps }?.let { steps ->
             val pct = lastWeek.mean { it.steps }?.takeIf { it > 0 }?.let { ((steps - it) / it * 100).roundToInt() }

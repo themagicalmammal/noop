@@ -132,6 +132,17 @@ final class BackupSettingsTests: XCTestCase {
         XCTAssertEqual(destination.string(forKey: "noopSleepStagerMethod"), "v2")
     }
 
+    func testTheLabStagingRecipeSurvivesBackupRestore() throws {
+        let source = try freshDefaults()
+        source.set("trained", forKey: "noopSleepStagingRecipe")
+        let snapshot = BackupSettings.snapshot(from: source)
+        XCTAssertEqual(snapshot["sleep.stagingRecipe"] as? String, "trained")
+        let encoded = try XCTUnwrap(BackupSettings.encode(snapshot))
+        let destination = try freshDefaults()
+        BackupSettings.apply(BackupSettings.decode(encoded), to: destination)
+        XCTAssertEqual(destination.string(forKey: "noopSleepStagingRecipe"), "trained")
+    }
+
     func testSnapshotOmitsUnsetKeysAndMapsHrMaxOverride() throws {
         let defaults = try freshDefaults()
         defaults.set(29, forKey: "profile.age")
@@ -150,6 +161,23 @@ final class BackupSettingsTests: XCTestCase {
         XCTAssertEqual(snap["training.weightUnit"] as? String, "pounds")
         XCTAssertNil(snap["profile.heightCm"], "Never-set keys are omitted, not defaulted")
         XCTAssertNil(snap["profile.sex"])
+    }
+
+    /// The diet plan and the Food page's goal cross a backup (2026-11-28): a restore used to drop them.
+    func testTheDietPlanAndTheFoodGoalSurviveARestore() throws {
+        let source = try freshDefaults()
+        source.set(#"{"form":"mediterranean","goalWeightKg":95}"#, forKey: "food.plan")
+        source.set(2_300.0, forKey: "food.goal.kcal")
+        source.set(30.0, forKey: "food.goal.proteinPercent")
+        source.set("score", forKey: "units.skinTempDisplay")
+        let encoded = try XCTUnwrap(BackupSettings.encode(BackupSettings.snapshot(from: source)))
+        let destination = try freshDefaults()
+        BackupSettings.apply(BackupSettings.decode(encoded), to: destination)
+        XCTAssertEqual(destination.string(forKey: "food.plan"), #"{"form":"mediterranean","goalWeightKg":95}"#)
+        XCTAssertEqual(destination.double(forKey: "food.goal.kcal"), 2_300)
+        XCTAssertEqual(destination.double(forKey: "food.goal.proteinPercent"), 30)
+        XCTAssertNil(destination.object(forKey: "food.goal.fatPercent"), "a goal never set stays unset")
+        XCTAssertEqual(destination.string(forKey: "units.skinTempDisplay"), "score")
     }
 
     func testApplyWritesPlatformKeysAndLeavesUntouchedKeysAlone() throws {

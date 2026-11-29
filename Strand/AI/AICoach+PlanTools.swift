@@ -17,7 +17,8 @@ extension AICoachEngine {
     /// `propose_plan`: record a SUGGESTION. Note what this deliberately cannot do — it cannot accept,
     /// schedule, or activate anything. The proposal sits in `.proposed` until the user taps yes, and the
     /// returned string tells the model to say exactly that rather than describing it as settled.
-    func proposePlanTool(day: String?, sport: String, intent: String,
+    func proposePlanTool(day: String?, sport: String,
+                         sportFamily: PlanProposal.SportFamily? = nil, intent: String,
                          targetEffort: Double?, rationale: String, time: String?,
                          zone: Int? = nil, durationMin: Int? = nil,
                          goalId: String? = nil, goalIds: [String]? = nil) async -> String {
@@ -93,6 +94,9 @@ extension AICoachEngine {
         }
 
         let proposal = PlanProposal(day: dayKey, time: when, sport: trimmedSport,
+                                    // Nil when an older model skipped the field: the matcher then reads
+                                    // the name the way it always did, which that model wrote in English.
+                                    sportFamily: sportFamily,
                                     intent: parsedIntent,
                                     targetEffort: effort,
                                     zone: cleanZone, durationMin: cleanDuration,
@@ -108,7 +112,15 @@ extension AICoachEngine {
         coachAppHooks().planProposed(proposal)
         let adapted = adaptation.evidenceNote.map { " Local adaptation: \($0)" } ?? ""
         let effortNote = correction.map { " \($0)" } ?? ""
-        return "Proposed (NOT scheduled): \(proposal.contextSummary()) on \(dayKey).\(adapted)\(effortNote) "
+        // Training Load plan, phase 2, Q28: a session against today's advice is marked, never refused.
+        var adviceNote = ""
+        if let guidance = repo.trainingGuidance, guidance.today == dayKey,
+           MorningAdvice.conflicts(guidance.advice, hard: parsedIntent == .hard, moderate: parsedIntent == .moderate,
+                                   targetEffort: effort) {
+            adviceNote = " NOTE: this goes against today's advice (\(guidance.advice.stance.rawValue), "
+                + "\(guidance.advice.reason.rawValue)). Say so plainly and let the user decide; nothing is blocked."
+        }
+        return "Proposed (NOT scheduled): \(proposal.contextSummary()) on \(dayKey).\(adapted)\(effortNote)\(adviceNote) "
             + "It's waiting for the user to accept, change or decline it in the app — tell them it's "
             + "there for their yes, and don't refer to it as booked."
     }

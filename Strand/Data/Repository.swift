@@ -94,6 +94,16 @@ struct SleepDeletionSnapshot: Equatable {
     var suppressedWakeDay: String? = nil
 }
 
+extension SleepDeletionSnapshot {
+    /// The shared core's retired row as this layer's snapshot (`SleepNightEdit.Retired`), so the two
+    /// cannot drift apart field by field. `suppressedWakeDay` stays this layer's: only an explicit
+    /// deletion hides a whole wake day, and the core is not told which call was that.
+    init(retired: SleepNightEdit.Retired) {
+        self.init(session: retired.session, ownerDeviceId: retired.ownerDeviceId, endTs: retired.endTs,
+                  motion: retired.motion, sleepState: retired.sleepState)
+    }
+}
+
 /// Result of applying one correction to a displayed, potentially fragmented night. Only fragments
 /// retired because they fell outside the new window are returned; the UI offers those as one Undo.
 struct SleepGroupEditResult {
@@ -180,6 +190,9 @@ final class Repository: ObservableObject {
 
     /// Daily metrics (recovery/strain/sleep/HRV/RHR…) over the recent window, oldest→newest.
     @Published var days: [DailyMetric] = []
+    /// The resting heart rate today's Effort is scored against (`StoreReader.effortRestingHR`), refreshed with
+    /// `days`: a workout recorded today is scored against it so it sits on the same yardstick as its day.
+    private(set) var effortRestingHRToday: Double = StrainScorer.defaultRestingHR
     /// The Charge baselines (HRV, resting HR, respiration) TODAY's Charge is scored against, resolved from the
     /// imported and own daily rows with the engine's own rule (#2525, AI-34: the nights before today),
     /// recomputed on every `refresh()`. For any other day read `chargeBaselines(forDay:)`: since AI-34 every
@@ -244,6 +257,10 @@ final class Repository: ObservableObject {
     /// data load on this so they reload when fresh strap data lands , `today?.day` alone is a stable
     /// date string within a day and would freeze e.g. the Today HR trend until the date rolls over.
     @Published private(set) var refreshSeq = 0
+    /// The names the wearer gave their strength sessions, keyed by `NativeTrainingProjection.titleKey`, re-read
+    /// after every refresh (`scheduleSessionTitlesRefresh`). Every screen that names a workout reads it through
+    /// `Repository.sessionName`, so the list, Today and the reports never call one session two things.
+    @Published var sessionTitles: [String: String] = [:]
     /// Explicit sleep edits can be older than the recent-row refresh window.
     @Published private(set) var sleepPresentationRevision = 0
 
@@ -326,6 +343,33 @@ final class Repository: ObservableObject {
     /// the workout list the query returns.
     var workoutsLog: ((String) -> Void)?
 
+    /// One line per sleep correction, deletion or undo, ALWAYS on (no Test Centre gate): a correction is
+    /// a handful of taps a week, so the line costs nothing, and it is exactly what is missing when
+    /// someone reports that editing a night did nothing. Android has written it since the shared edit
+    /// landed (`AppViewModel.finishSleepChange`); this is the Apple half, in the same wording, so one
+    /// export reads like the other. AppModel wires it to `live.append(log:domain:)`; nil in tests.
+    var sleepEditLog: ((String) -> Void)?
+
+    /// `Sleep edit: 2 block(s), 2026-11-20 23:05 → 2026-11-21 08:47 — saved (1 retired)`, the line
+    /// `finishSleepChange` writes on the other platform, built here so the three callers agree.
+    func logSleepChange(_ what: String, blocks: Int, window: (start: Int, end: Int)?,
+                        outcome: String, retired: Int = 0) {
+        guard let sleepEditLog else { return }
+        var line = "\(what): \(blocks) block(s)"
+        if let window {
+            let stamp = { (ts: Int) -> String in
+                let f = DateFormatter()
+                f.locale = Locale(identifier: "en_US_POSIX")
+                f.dateFormat = "yyyy-MM-dd HH:mm"
+                return f.string(from: Date(timeIntervalSince1970: TimeInterval(ts)))
+            }
+            line += ", \(stamp(window.start)) → \(stamp(window.end))"
+        }
+        line += " — \(outcome)"
+        if retired > 0 { line += " (\(retired) retired)" }
+        sleepEditLog(line)
+    }
+
     /// The user's HRmax + sex, injected once by AppModel so the read path can BACKFILL a strap-native
     /// workout's Effort (strain) on display when its stored value is nil (#961). Default nil (inert): tests
     /// and non-prod inits skip the fill and take the byte-identical untraced path. A live/manual session can
@@ -384,6 +428,9 @@ final class Repository: ObservableObject {
     /// The Strength and Cardio lanes as Readiness reads them (`scheduleReadinessLoadContextRefresh`). Nil
     /// until the first read has finished; Readiness then shows no load signal rather than a guessed one.
     @Published var readinessLoadContext: ReadinessLoadContext?
+    /// Training Load phase 2: the morning advice, "enough?", the offers and the rating to ask for, read with the
+    /// lanes (`refreshTrainingGuidance`). Today, the Effort target, the Training tab and the coach show only this.
+    @Published var trainingGuidance: TrainingGuidanceReader.Snapshot?
     /// The in-flight lane read behind `readinessLoadContext`, and whether another was asked for meanwhile.
     var readinessLoadContextTask: Task<Void, Never>?
     var readinessLoadContextStale = false
@@ -640,10 +687,25 @@ final class Repository: ObservableObject {
     /// `TodayView.lastScoredRecoveryDay` + its #547 future-day guard, so a stale or stray future-dated
     /// scored row can never re-surface AS today.
     nonisolated static func widgetAnchor(days: [DailyMetric], logicalKey: String, localKey: String) -> DailyMetric? {
+        widgetRows(days: days, logicalKey: logicalKey, localKey: localKey).recoveryRow
+    }
+
+    /// The iOS twin of Android `WidgetRows`. Charge alone may carry the freshest strictly-prior scored
+    /// day while today is unscored; Rest (Schlaf) and Effort (Belastung) are today's own accumulation and
+    /// MUST be read from `metricRow`. Showing yesterday's activity there is a false statement, not a
+    /// harmless carry-over. With no row for today at all, the prior scored row keeps the widget non-blank.
+    nonisolated static func widgetRows(
+        days: [DailyMetric], logicalKey: String, localKey: String
+    ) -> (recoveryRow: DailyMetric?, metricRow: DailyMetric?) {
         let todayRow = resolveToday(days: days, logicalKey: logicalKey, localKey: localKey)
-        if todayRow?.recovery != nil { return todayRow }
-        let carriedKey = todayRow?.day ?? logicalKey
-        return days.last(where: { $0.recovery != nil && $0.day < carriedKey })
+        let recoveryRow: DailyMetric?
+        if todayRow?.recovery != nil {
+            recoveryRow = todayRow
+        } else {
+            let carriedKey = todayRow?.day ?? logicalKey
+            recoveryRow = days.last(where: { $0.recovery != nil && $0.day < carriedKey })
+        }
+        return (recoveryRow, todayRow ?? recoveryRow)
     }
 
     /// Live-clock convenience over the pure `widgetAnchor`: resolves the anchor for `now` (defaults to the
@@ -654,6 +716,14 @@ final class Repository: ObservableObject {
     /// MainActor. Tests call the pure 3-arg overload above instead.
     static func widgetAnchor(days: [DailyMetric], now: Date = Date()) -> DailyMetric? {
         widgetAnchor(days: days, logicalKey: logicalDayKey(now), localKey: localDayKey(now))
+    }
+
+    /// Live-clock twin of the per-field selector above; callers that publish a whole snapshot use this so
+    /// they cannot re-derive the two keys (and therefore the two rows) differently.
+    static func widgetRows(
+        days: [DailyMetric], now: Date = Date()
+    ) -> (recoveryRow: DailyMetric?, metricRow: DailyMetric?) {
+        widgetRows(days: days, logicalKey: logicalDayKey(now), localKey: localDayKey(now))
     }
 
     /// #1051-shaped memo for the anchor resolve on the high-frequency live surfaces. Not @Published — pure
@@ -800,6 +870,14 @@ final class Repository: ObservableObject {
         localDayKey(logicalDay(now, rolloverHour: rolloverHour))
     }
 
+    /// Whether a night that ended at `endTs` is "last night": it woke on today's logical day, the day its
+    /// stored row is keyed by. The newest stored night is not last night while the strap has not synced
+    /// the latest one, and calling it so contradicted Today's "no night measured" and the waiting banner
+    /// above it (design critique 2026-11-28). Twin of the Kotlin `isLastNight` in `LogicalDay.kt`.
+    static func isLastNight(endTs: Int, now: Date, rolloverHour: Int = logicalDayRolloverHour) -> Bool {
+        localDayKey(Date(timeIntervalSince1970: TimeInterval(endTs))) == logicalDayKey(now, rolloverHour: rolloverHour)
+    }
+
     /// Start of the logical day (its real calendar midnight) for `now`, in `calendar`'s zone , the anchor
     /// for the Today HR-trend window so it spans from the logical day's 00:00 rather than restarting at the
     /// new calendar midnight while we're still showing yesterday's logical day in the small hours (#144).
@@ -846,6 +924,17 @@ final class Repository: ObservableObject {
         let opened = await task.value
         if let opened { store = opened }
         storeOpenTask = nil
+        #if DEBUG
+        // `--demo-data` writes the shared demo account (`DemoDataset`), the same one Android seeds, so a
+        // screen can be looked at and compared on both phones without a strap. It refuses on a store that
+        // already holds days, and a release build has no such argument.
+        if let opened, CommandLine.arguments.contains("--demo-data") {
+            _ = try? await DemoDataset.seedIfEmpty(store: opened)
+            // A week of meals too, exactly as the core's `seedDemo` writes them for Android. Without it the
+            // demo account ate nothing on this phone and the Nutrition tile was offered on one phone only.
+            _ = await FoodDemoSeed.seedIfEmpty(store: opened)
+        }
+        #endif
         return opened
     }
 
@@ -1137,8 +1226,15 @@ final class Repository: ObservableObject {
     }
 
     /// Checkpoint the WAL into the main DB file if the store is already open, so a file-level
-    /// backup captures everything. No-op (returns false) if no handle exists yet , the caller
-    /// then copies the on-disk files as-is, which still includes the -wal sidecar.
+    /// backup captures everything. Returns false when no handle exists yet, or when the checkpoint
+    /// failed.
+    ///
+    /// False means the export must not proceed, and both callers treat it that way
+    /// (`DataBackup.runExport`, `DataBackup.writeBackup`): a `.noopbak` is a SINGLE zip entry, so
+    /// there is no `-wal` sidecar travelling beside the database the way a folder copy would have
+    /// one, and committed pages still in the WAL would simply be absent. The sentence that used to
+    /// stand here said the caller copies the files as they lie, sidecar included. No caller has done
+    /// that since the archive became one entry.
     func checkpointForBackup() async -> Bool {
         guard let store else { return false }
         do { try await store.checkpointWAL(); return true } catch { return false }
@@ -1313,6 +1409,8 @@ final class Repository: ObservableObject {
         let recoveryEpoch = Baselines.recoveryBaselineEpoch()
         let chargeFromDay = HealthspanWindow.dayKey(fromDay, plus: -ChargeBaselines.windowDays)
         let restTraits = await reader(store).restTraits(from: fromDay, to: toDay)
+        // The resting heart rate today's Effort is scored against, for a workout saved today (`EffortRestingHR`).
+        effortRestingHRToday = await reader(store).effortRestingHR(day: Self.logicalDayKey(now))
         let chargeInputs = ChargeBaselineInputs(
             imported: await unionDailyMetrics(store: store, from: chargeFromDay, to: toDay),
             computed: await unionComputedDailyMetrics(store: store, from: chargeFromDay, to: toDay),
@@ -1418,6 +1516,7 @@ final class Repository: ObservableObject {
         // Readiness reads the Training Load lanes. They come from workouts and heart rate rather than the
         // daily rows, so they are re-read after the publish instead of holding it up.
         scheduleReadinessLoadContextRefresh()
+        scheduleSessionTitlesRefresh()
     }
 
     /// Per-source coverage counts for the Freshness Pipeline card. Pure over the rows already read.
@@ -1839,103 +1938,50 @@ final class Repository: ObservableObject {
     func editSleepGroupTimes(_ group: [CachedSleepSession], newStartTs: Int, newEndTs: Int,
                              allowRelocation: Bool = false) async -> Result<SleepGroupEditResult, SleepEditFailure> {
         guard let store = await ensureStore() else { return .failure(.storeUnavailable) }
-        guard let window = SleepEditGuard.clampedEditWindow(
-            start: newStartTs, end: newEndTs, now: Int(Date().timeIntervalSince1970))
-        else { return .failure(.invalidWindow) }
-        var plan = SleepGroupEdit.plan(group, newStartTs: window.start, newEndTs: window.end)
-        if plan.clipped.isEmpty, allowRelocation {
-            plan = SleepGroupEdit.relocationPlan(group, newStartTs: window.start, newEndTs: window.end)
-        }
-        guard !plan.clipped.isEmpty else { return .failure(.noOverlap) }
-
-        // Resolve every immutable key to the namespace that owns it before mutating anything. Dropped
-        // rows retain the full snapshot (including motion/band-state sidecars) for the grouped Undo.
-        var clippedOwners: [Int: String] = [:]
-        for fragment in plan.clipped {
-            guard let snapshot = await ownedSleepRowSnapshot(store: store,
-                                                              detectedStartTs: fragment.startTs)
-            else { return .failure(.ownerUnresolved) }
-            clippedOwners[fragment.startTs] = snapshot.ownerDeviceId
-        }
-        var retired: [SleepDeletionSnapshot] = []
-        for fragment in plan.dropped {
-            guard let snapshot = await ownedSleepRowSnapshot(store: store,
-                                                              detectedStartTs: fragment.startTs)
-            else { return .failure(.ownerUnresolved) }
-            retired.append(snapshot)
-        }
-
-        // A fragment whose window GREW is re-staged from the raw streams. The pure planner can only
-        // RESHAPE stages that already exist, so for time the old window never covered `SleepWindowReclip`
-        // fills in a fabricated trailing "wake" block. That block then becomes the night's stored truth —
-        // the daily rollup and the Sleep tab both read the stored `stagesJSON` — so extending a night the
-        // detector truncated added hours of "awake", left total sleep exactly where it was, and DROPPED
-        // the Rest score (in-bed grew, asleep did not) instead of correcting it. Re-deriving here is what
-        // the single-session path always did; the group rewrite dropped it.
-        //
-        // Scoped to fragments that grew: a window that only NARROWS has no uncovered time to stage, so it
-        // keeps the cheap re-clip and is byte-identical to before. A night with no dense raw (for example
-        // a genuine import) also keeps the re-clip fallback. This also delivers what
-        // `SleepGroupEdit.relocationPlan` already promises — a moved night prefers a real re-stage when
-        // the target window has the data.
-        let priorBounds = Dictionary(
-            group.map { ($0.startTs, (start: $0.effectiveStartTs, end: $0.endTs)) },
-            uniquingKeysWith: { first, _ in first })
-        var edits: [SleepSessionEditMutation] = []
-        edits.reserveCapacity(plan.clipped.count)
-        for fragment in plan.clipped {
-            guard let owner = clippedOwners[fragment.startTs] else { return .failure(.ownerUnresolved) }
-            let prior = priorBounds[fragment.startTs]
-            let grew = prior.map { fragment.effectiveStartTs < $0.start || fragment.endTs > $0.end } ?? true
-            let stages = grew
-                ? (await restageFromRaw(start: fragment.effectiveStartTs, end: fragment.endTs)
-                    ?? fragment.stagesJSON)
-                : fragment.stagesJSON
-            edits.append(SleepSessionEditMutation(
-                deviceId: owner,
-                detectedStartTs: fragment.startTs,
-                newStartTs: fragment.effectiveStartTs,
-                newEndTs: fragment.endTs,
-                stagesJSON: stages
-            ))
-        }
-        let drops = retired.map {
-            SleepSessionDeleteMutation(deviceId: $0.ownerDeviceId,
-                                       detectedStartTs: $0.session.startTs)
-        }
-
-        // Arm suppression before yielding to the transaction so no concurrent analysis can re-create a
-        // retired detected edge. Restore the old token set if the transaction rolls back.
+        // The planning, the owner resolution, the re-stage of a window that grew and the transaction are
+        // the shared `SleepNightEdit`, so the iPhone and Android cannot differ about what a correction
+        // does. What stays here is the one thing that is this platform's own: WHERE the "the wearer
+        // deleted this" markers live, which on Apple is UserDefaults and on Android the store's own table.
         let priorTombstones = dismissedSleepSpans
-        var nextTombstones = priorTombstones
-        for snapshot in retired
-        where DismissedSleepSpans.writesTombstoneOnDelete(userEdited: snapshot.session.userEdited) {
-            nextTombstones = DismissedSleepSpans.adding(startTs: snapshot.session.startTs,
-                                                       endTs: snapshot.endTs,
-                                                       to: nextTombstones)
+        let result = await SleepNightEdit.editTimes(
+            store: store, ownerIds: sleepOwnerIds, group: group,
+            newStartTs: newStartTs, newEndTs: newEndTs, allowRelocation: allowRelocation,
+            now: Int(Date().timeIntervalSince1970),
+            restage: { start, end in await self.restageFromRaw(start: start, end: end) },
+            // Armed before the transaction, so no concurrent analysis can re-create a retired detected
+            // edge in between; put back below when the write then fails.
+            willRetire: { rows in
+                await MainActor.run {
+                    var next = self.dismissedSleepSpans
+                    for row in rows where row.writesTombstone {
+                        next = DismissedSleepSpans.adding(startTs: row.session.startTs, endTs: row.endTs,
+                                                          to: next)
+                    }
+                    self.dismissedSleepSpans = next
+                }
+            },
+            rollback: { await MainActor.run { self.dismissedSleepSpans = priorTombstones } })
+        switch result {
+        case .failure(let why):
+            logSleepChange("Sleep edit", blocks: group.count,
+                           window: (start: newStartTs, end: newEndTs),
+                           outcome: "refused: \(why.rawValue)")
+            // `noBlocks` cannot reach a caller that passes the displayed night's own blocks, and reads to
+            // the wearer as the same thing as a row that could not be found.
+            return .failure(why == .invalidWindow ? .invalidWindow
+                            : why == .noOverlap ? .noOverlap
+                            : why == .writeFailed ? .writeFailed : .ownerUnresolved)
+        case .success(let done):
+            logSleepChange("Sleep edit", blocks: group.count,
+                           window: (start: newStartTs, end: newEndTs),
+                           outcome: "saved", retired: done.retired.count)
+            sleepPresentationRevision &+= 1
+            await refresh()
+            return .success(SleepGroupEditResult(
+                retired: done.retired.map(SleepDeletionSnapshot.init(retired:)),
+                affectedWakeDays: done.affectedWakeDays,
+                requiresLocalRescore: done.requiresLocalRescore))
         }
-        dismissedSleepSpans = nextTombstones
-        do {
-            let changed = try await store.applySleepGroupEdit(edits: edits, drops: drops)
-            guard changed.edited == edits.count, changed.deleted == drops.count else {
-                dismissedSleepSpans = priorTombstones
-                return .failure(.writeFailed)
-            }
-        } catch {
-            dismissedSleepSpans = priorTombstones
-            return .failure(.writeFailed)
-        }
-        sleepPresentationRevision &+= 1
-        await refresh()
-        let affectedWakeDays = Set(group.map { Self.sleepEndDayKey($0.endTs) }
-            + plan.clipped.map { Self.sleepEndDayKey($0.endTs) })
-        let requiresLocalRescore = (edits.map(\.deviceId) + drops.map(\.deviceId))
-            .contains(where: { $0.hasSuffix("-noop") })
-        return .success(SleepGroupEditResult(
-            retired: retired,
-            affectedWakeDays: affectedWakeDays,
-            requiresLocalRescore: requiresLocalRescore
-        ))
     }
 
     /// Delete ONE sleep session: the `editSleepGroupTimes` path minus the re-stage/re-insert, so the user can
@@ -1965,34 +2011,42 @@ final class Repository: ObservableObject {
     func deleteSleepSession(detectedStartTs: Int, endTs: Int,
                             suppressesWakeDay: Bool = true) async -> SleepDeletionSnapshot? {
         guard let store = await ensureStore() else { return nil }
-        // Snapshot the owning row BEFORE deleting, resolving the owner exactly as the delete does below:
-        // computed source first, imported deviceId as the fallback. A one-second-wide window around the
-        // immutable detected key uniquely identifies the row (the key never moves).
-        guard var snapshot = await ownedSleepRowSnapshot(store: store,
-                                                         detectedStartTs: detectedStartTs) else { return nil }
-        // Record the durable tombstone ONLY for a DETECTED night. A `userEdited` row (a hand-corrected
-        // night or a manually-added nap) is never re-detected, so suppressing its window would needlessly
-        // block a real future night that happens to overlap it.
+        // Finding the owning row, keeping its sidecar series and taking it out of the store are the shared
+        // `SleepNightEdit`; what stays here is where the markers live.
         let priorTombstones = dismissedSleepSpans
-        if DismissedSleepSpans.writesTombstoneOnDelete(userEdited: snapshot.session.userEdited) {
-            dismissedSleepSpans = DismissedSleepSpans.adding(startTs: detectedStartTs, endTs: endTs,
-                                                             to: dismissedSleepSpans)
-            // A fresh delete must offer its row again, even if a hidden token outlived a cap-evicted marker.
-            hiddenDismissedSleepSpans = DeletedSleepList.unhiding(startTs: detectedStartTs, endTs: endTs,
-                                                                  hidden: hiddenDismissedSleepSpans)
-        }
-        // Delete from the same union of possible owners that the Sleep tab reads from.
-        var didDelete = false
-        for ownerDeviceId in sleepOwnerIds {
-            let deleted = (try? await store.deleteSleepSession(
-                deviceId: ownerDeviceId, startTs: detectedStartTs)) ?? 0
-            if deleted > 0 { didDelete = true; break }
-        }
-        guard didDelete else {
-            dismissedSleepSpans = priorTombstones
-            return nil
-        }
-        if suppressesWakeDay {
+        let priorHidden = hiddenDismissedSleepSpans
+        let removed = await SleepNightEdit.deleteNight(
+            store: store, ownerIds: sleepOwnerIds, detectedStartTs: detectedStartTs,
+            // Recorded ONLY for a detected night, and before the row goes: a hand-corrected night or a
+            // hand-added nap is never re-detected, so a marker would only block a real future night that
+            // happens to overlap its window.
+            willRetire: { row in
+                guard row.writesTombstone else { return }
+                await MainActor.run {
+                    self.dismissedSleepSpans = DismissedSleepSpans.adding(
+                        startTs: detectedStartTs, endTs: endTs, to: self.dismissedSleepSpans)
+                    // A fresh delete must offer its row again, even if a hidden token outlived a
+                    // cap-evicted marker.
+                    self.hiddenDismissedSleepSpans = DeletedSleepList.unhiding(
+                        startTs: detectedStartTs, endTs: endTs, hidden: self.hiddenDismissedSleepSpans)
+                }
+            },
+            rollback: {
+                await MainActor.run {
+                    self.dismissedSleepSpans = priorTombstones
+                    self.hiddenDismissedSleepSpans = priorHidden
+                }
+            })
+        logSleepChange("Sleep delete", blocks: 1,
+                       window: (start: detectedStartTs, end: endTs),
+                       outcome: removed == nil ? "refused: notFound" : "saved",
+                       retired: removed == nil ? 0 : 1)
+        guard var snapshot = removed.map(SleepDeletionSnapshot.init(retired:)) else { return nil }
+        // Only an imported night hides its whole wake day: it has no raw data to be detected from again, and a
+        // re-import would bring it back. A detected night is kept out by its tombstone alone. Hiding the day
+        // for it as well hid the real night a wearer slept after deleting a false one (tester report,
+        // 2026-11-24).
+        if suppressesWakeDay, !snapshot.ownerDeviceId.hasSuffix("-noop") {
             let wakeDay = Self.sleepEndDayKey(endTs)
             suppressedSleepWakeDays.insert(wakeDay)
             snapshot.suppressedWakeDay = wakeDay
@@ -2033,18 +2087,15 @@ final class Repository: ObservableObject {
             if let day = snapshot.suppressedWakeDay { suppressedDays.remove(day) }
         }
         suppressedSleepWakeDays = suppressedDays
-        for (owner, owned) in Dictionary(grouping: snapshots, by: \.ownerDeviceId) {
-            _ = try? await store.upsertSleepSessions(owned.map(\.session), deviceId: owner)
-        }
-        for snapshot in snapshots {
-            // Sidecars are not carried by CachedSleepSession, so restore them after the row upsert.
-            _ = try? await store.persistSessionMotion(deviceId: snapshot.ownerDeviceId,
-                                                      sessionStart: snapshot.session.startTs,
-                                                      motionEpochs: snapshot.motion ?? [])
-            _ = try? await store.persistSessionSleepState(deviceId: snapshot.ownerDeviceId,
-                                                         sessionStart: snapshot.session.startTs,
-                                                         states: snapshot.sleepState ?? [])
-        }
+        // Rows and sidecars go back through the shared `SleepNightEdit.restore`; the markers above are
+        // this platform's own.
+        await SleepNightEdit.restore(store: store, rows: snapshots.map {
+            SleepNightEdit.Retired(session: $0.session, ownerDeviceId: $0.ownerDeviceId, endTs: $0.endTs,
+                                   motion: $0.motion, sleepState: $0.sleepState,
+                                   writesTombstone: DismissedSleepSpans.writesTombstoneOnDelete(
+                                       userEdited: $0.session.userEdited))
+        })
+        logSleepChange("Sleep undo", blocks: snapshots.count, window: nil, outcome: "saved")
         sleepPresentationRevision &+= 1
         await refresh()
     }
@@ -2053,30 +2104,12 @@ final class Repository: ObservableObject {
     /// `deleteSleepSession` does (computed first, imported fallback). Returns the row plus the owning
     /// deviceId so undo can restore it into that same namespace.
     private func ownedSleepRowSnapshot(store: WhoopStore, detectedStartTs: Int) async -> SleepDeletionSnapshot? {
-        func row(_ deviceId: String) async -> CachedSleepSession? {
-            let rows = (try? await store.sleepSessions(deviceId: deviceId,
-                                                       from: detectedStartTs, to: detectedStartTs,
-                                                       limit: 4)) ?? []
-            return rows.first { $0.startTs == detectedStartTs }
-        }
-        // Capture the per-epoch motion + band-state series alongside the row (they live in the same
-        // sleepSession row but NOT on CachedSleepSession), so undo can re-persist them after the upsert.
-        // Deleting the row drops those columns, so without this a userEdited night's Deep Timeline motion
-        // + Band Sleep State tracks vanish on undo (Android preserves them). (#65 parity.)
-        func snapshot(_ session: CachedSleepSession, owner: String) async -> SleepDeletionSnapshot {
-            let motion = try? await store.sessionMotion(deviceId: owner, sessionStart: detectedStartTs)
-            let sleepState = try? await store.sessionSleepState(deviceId: owner, sessionStart: detectedStartTs)
-            return SleepDeletionSnapshot(session: session, ownerDeviceId: owner, endTs: session.endTs,
-                                         motion: motion ?? nil, sleepState: sleepState ?? nil)
-        }
-        // Same owner union as the edit/delete paths, so the undo snapshot records the row's REAL owner
-        // (including the canonical source) instead of guessing computed-or-active.
-        for ownerDeviceId in sleepOwnerIds {
-            if let session = await row(ownerDeviceId) {
-                return await snapshot(session, owner: ownerDeviceId)
-            }
-        }
-        return nil
+        // The resolution itself is shared (`SleepNightEdit.snapshot`): the same owner order the reads use,
+        // plus the per-epoch motion and band-state series, which the session type does not carry and a
+        // delete would otherwise drop for good.
+        await SleepNightEdit.snapshot(store: store, ownerIds: sleepOwnerIds,
+                                      detectedStartTs: detectedStartTs)
+            .map(SleepDeletionSnapshot.init(retired:))
     }
 
     /// Durable "user deleted this night" tombstones as "startTs:endTs" strings, persisted in UserDefaults
@@ -2154,6 +2187,23 @@ final class Repository: ObservableObject {
         await refresh()
     }
 
+    /// Reads what `ManualSleepPlan` needs and hands it the decision. The RULE is shared with Android
+    /// (one `decide`); only reading the rows differs by platform.
+    func manualSleepPreflight(startTs: Int, endTs: Int) async -> ManualSleepPlan.Outcome {
+        let now = Int(Date().timeIntervalSince1970)
+        guard let store = await ensureStore(),
+              let window = SleepEditGuard.clampedEditWindow(start: startTs, end: endTs, now: now)
+        else { return .invalidWindow }
+        // A day either side, so a night that starts before the window and ends inside it is seen.
+        let existing = (try? await store.sleepSessions(deviceId: computedDeviceId,
+                                                       from: window.start - 86_400, to: window.end + 86_400,
+                                                       limit: 200)) ?? []
+        return ManualSleepPlan.decide(
+            start: startTs, end: endTs, now: now,
+            existing: existing.map { SleepEditGuard.Span(start: $0.effectiveStartTs, end: $0.endTs) },
+            hasRawData: await restageFromRaw(start: window.start, end: window.end) != nil)
+    }
+
     /// Manually ADD a missed sleep session , typically a daytime NAP the detector didn't pick up (#508).
     /// Stages it from the raw streams over `[startTs, endTs]` (exactly the editing path's `restageFromRaw`),
     /// falling back to a single "awake" block when the strap has no dense data there yet , the post-sync
@@ -2161,13 +2211,17 @@ final class Repository: ObservableObject {
     /// separate session row with `userEdited = 1`, so the recompute overlap guard preserves it and it is
     /// NEVER folded into the night's main sleep (which would mislabel awake daytime as light sleep). Purely
     /// additive , `insertManualSleepSession` no-ops if a session already exists at that exact onset.
-    func addManualNap(startTs: Int, endTs: Int) async {
+    /// Returns whether the row is in the store. A caller that dismisses a sheet on success must have an
+    /// answer: a refused write used to be swallowed here, and the only sign of it was the sleep not being
+    /// there afterwards.
+    @discardableResult
+    func addManualNap(startTs: Int, endTs: Int) async -> Bool {
         // #940 belt-and-braces (same rule as editSleepGroupTimes): a manually-added session can't end in
         // the future or invert; a future nap would otherwise own the tab's newest day as an
         // all-awake phantom exactly like the bad edit did. The clamped end is used verbatim.
         guard let store = await ensureStore(),
               let window = SleepEditGuard.clampedEditWindow(
-                  start: startTs, end: endTs, now: Int(Date().timeIntervalSince1970)) else { return }
+                  start: startTs, end: endTs, now: Int(Date().timeIntervalSince1970)) else { return false }
         let (safeStartTs, safeEndTs) = window
         // Stage from raw over the chosen window; fall back to a single awake block when the strap has no
         // dense data there yet (the self-heal re-stages once raw arrives). A nap's efficiency is the asleep
@@ -2175,11 +2229,14 @@ final class Repository: ObservableObject {
         let stagesJSON = await restageFromRaw(start: safeStartTs, end: safeEndTs)
             ?? AnalyticsEngine.encodeStages([StageSegment(start: safeStartTs, end: safeEndTs, stage: "wake")])
         let efficiency = sleepEfficiency(fromStagesJSON: stagesJSON)
-        _ = try? await store.insertManualSleepSession(
+        // Rows inserted, so a write the store refused (0) and one it already held (0, the ON CONFLICT
+        // no-op) are both told apart from a row that is now there.
+        let inserted = (try? await store.insertManualSleepSession(
             deviceId: computedDeviceId, startTs: safeStartTs, endTs: safeEndTs,
-            efficiency: efficiency, stagesJSON: stagesJSON)
+            efficiency: efficiency, stagesJSON: stagesJSON)) ?? 0
         sleepPresentationRevision &+= 1
         await refresh()
+        return inserted > 0
     }
 
     /// Asleep fraction (light+deep+rem ÷ total in-bed) of a segment-array `stagesJSON`, or nil when the
@@ -2215,7 +2272,8 @@ final class Repository: ObservableObject {
 
     /// The Lab staging switches as `EditedSleepHeal` takes them.
     private static var currentStaging: EditedSleepHeal.Staging {
-        .init(method: PuffinExperiment.sleepStagerMethod(), motionAwareWake: PuffinExperiment.motionAwareWakeEnabled)
+        .init(method: PuffinExperiment.sleepStagerMethod(), motionAwareWake: PuffinExperiment.motionAwareWakeEnabled,
+              recipe: PuffinExperiment.sleepStagingRecipe())
     }
 
     /// Self-heal pass for the edit-races-sync bug. A night edited BEFORE the strap sync imported its raw
@@ -2674,6 +2732,20 @@ final class Repository: ObservableObject {
     }
 
     // MARK: - Cross-source resolver (PR#196)
+
+    /// One Today tile's history, by the route that measure needs (`StoreReader.tileHistory`): the one step
+    /// resolver for steps, one skin-temperature scale, the gallery's source then any other catalogue source
+    /// for the rest. The same door Android reads through, so the two phones cannot fetch a tile's history
+    /// from different places.
+    func tileHistory(key: String, days: Int, skinTempPrefer: SkinTempDisplay.Kind = .absolute) async -> TileHistory {
+        guard let store = await ensureStore() else { return .none }
+        let now = Date()
+        let from = Self.dayString(now.addingTimeInterval(-Double(days) * 86_400))
+        let to = Self.dayString(now.addingTimeInterval(86_400))
+        return await storeReader(store).tileHistory(key: key, from: from, to: to, dailyRows: self.days,
+                                                    suppressedSleepWakeDays: suppressedSleepWakeDays,
+                                                    skinTempPrefer: skinTempPrefer)
+    }
 
     /// Product-facing daily series for a metric across every COMPATIBLE source, freshest-wins. Use this
     /// on surfaces where the user expects the best available signal (Compare/Insights/Stress/Explore/
@@ -3359,6 +3431,11 @@ final class Repository: ObservableObject {
         // #961: capture the injected profile ONCE (a Sendable scalar pair) so each child task can compute a
         // backfill strain off the main actor. nil ⇒ no fill, and the strain slot always comes back nil.
         let strainProfile = self.strainProfile
+        // A filled Effort is scored against its day's Effort resting heart rate (`EffortRestingHR`), as the
+        // day around it is; a day the pass never scored takes the scorer's default.
+        let fillDays = eligibleIndices.map { Self.localDayKey(Date(timeIntervalSince1970: TimeInterval(rows[$0].startTs))) }
+        let effortRestingByDay = strainProfile == nil || fillDays.isEmpty ? [:]
+            : await reader(store).storedEffortRestingHRByDay(fromDay: fillDays.min()!, toDay: fillDays.max()!)
         var reduced: [Int: (avg: Int, peak: Int, strain: Double?)] = [:]
         for chunkStart in stride(from: 0, to: eligibleIndices.count, by: readChunk) {
             let chunk = eligibleIndices[chunkStart..<min(chunkStart + readChunk, eligibleIndices.count)]
@@ -3378,6 +3455,8 @@ final class Repository: ObservableObject {
                     // only the resulting Sendable String crosses into the task.
                     let hrIds = Self.workoutHrDeviceIds(source: rows[idx].source, activeStrapId: deviceId,
                                                         importedIds: importedReadIds)
+                    let effortResting = effortRestingByDay[Self.localDayKey(Date(timeIntervalSince1970: TimeInterval(startTs)))]
+                        ?? StrainScorer.defaultRestingHR
                     group.addTask { [hrIds] in
                         // #836: aggregate in SQLite over the WHOLE window instead of reducing up to 8000
                         // materialised rows. The old read capped at 8000, so a workout longer than ~2h13m
@@ -3402,7 +3481,8 @@ final class Repository: ObservableObject {
                             let samples = (try? await store.hrSamples(deviceId: hrIds[0],
                                                                       from: startTs, to: endTs,
                                                                       limit: 8000)) ?? []
-                            strain = StrainScorer.strain(samples, maxHR: p.hrMax, lowIntensity: .counted)
+                            strain = StrainScorer.strain(samples, maxHR: p.hrMax, restingHR: effortResting,
+                                                         lowIntensity: .counted)
                         } else {
                             strain = nil
                         }

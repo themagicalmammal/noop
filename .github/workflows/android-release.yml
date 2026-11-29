@@ -2,8 +2,8 @@
 #
 # Builds the full flavour's release APK with the shared Swift core, signs it with the release key from the
 # ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets (see android-signing-check.yml), checks that it
-# carries the release certificate, and attaches it to the release `tag` as NOOP-Forge-android-<version>-testing.apk
-# (the Android build is in testing, D9). publish-ios-release.yml calls this after its own job has created the
+# carries the release certificate, and attaches it to the release `tag` as NOOP-android-v<version>-dx.apk, the
+# same shape as the release's IPA and macOS zip. publish-ios-release.yml calls this after its own job has created the
 # release. Run by hand with `dry_run` to prove the build and the signature without uploading anything.
 name: Android release APK
 
@@ -16,6 +16,22 @@ on:
       version:
         required: true
         type: string
+      channel:
+        # Which CHANNEL this APK belongs to, and the ONE place that decides it. Both things a tester
+        # can read - the file's name and the stamp under More - are derived from this below, so an APK
+        # cannot be called a testing build on the download page and name itself a release on screen
+        # (#47). "release" keeps the behaviour the release path has always had.
+        required: false
+        type: string
+        default: release
+      ref:
+        # WHAT to build. `main` is what the release path has always used and stays the default. A
+        # testing build dispatched from a staging branch passes its own sha instead, because the stamp
+        # and the APK would otherwise name a commit this APK was not built from, which is the one
+        # thing the stamp exists to rule out.
+        required: false
+        type: string
+        default: main
   workflow_dispatch:
     inputs:
       version:
@@ -28,6 +44,14 @@ on:
       tag:
         description: "Release tag to attach to when not a dry run (for example v12.2.1-dx)"
         required: false
+      channel:
+        description: "release, or testing for a build attached to the rolling testing release"
+        required: false
+        default: release
+      ref:
+        description: "Branch, tag or FULL 40-character commit sha to build (default main); a short sha fails the checkout"
+        required: false
+        default: main
 
 permissions:
   contents: write
@@ -52,10 +76,10 @@ jobs:
       run:
         working-directory: android
     steps:
-      - name: Checkout main
+      - name: Checkout the tree to build
         uses: actions/checkout@v5
         with:
-          ref: main
+          ref: ${{ inputs.ref || 'main' }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -114,13 +138,25 @@ jobs:
 
       # R8 runs inside the Gradle daemon, and gradle.properties gives it 2 GB for contributors' laptops. On
       # 2026-10-30 minifyFullReleaseWithR8 ran that heap full and thrashed for half an hour; the runner has 16 GB.
+      # The APK carries WHICH BUILD it is, not just which version (#47): `versionName` is the release
+      # train and `versionCode` is 1 on every build, so a tester's strap log could not say whether it
+      # came from the build that carried a fix or the one before it. The stamp is the commit that was
+      # CHECKED OUT (not ${GITHUB_SHA}, which is the dispatch's commit and not necessarily what main
+      # points at by the time this runs) and the date, printed in the log header and under More.
+      # Releases carry it as well, so a report against a release names its build the same way.
       - name: Build the release APK
-        run: ./gradlew assembleFullRelease "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+        env:
+          CHANNEL: ${{ inputs.channel || 'release' }}
+        run: |
+          ./gradlew assembleFullRelease \
+            "-Pnoop.buildStamp=${CHANNEL} $(git rev-parse --short=7 HEAD) $(date -u +%Y-%m-%d)" \
+            "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Check the signature
         id: apk
         env:
           VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel || 'release' }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be X.Y.Z"; exit 1; }
@@ -130,7 +166,14 @@ jobs:
           grep -qi "certificate SHA-256 digest: $RELEASE_CERT_SHA256" "$RUNNER_TEMP/certs.txt" || {
             echo "::error::the APK is not signed with the release certificate"; exit 1;
           }
-          OUT="NOOP-Forge-android-${VERSION}-testing.apk"
+          # The same `channel` that went into the stamp names the file, so the two agree by
+          # construction. A release APK is named like the release's IPA and macOS zip; only a testing
+          # build says "testing" in its name.
+          if [ "${CHANNEL:-release}" = "release" ]; then
+            OUT="NOOP-android-v${VERSION}-dx.apk"
+          else
+            OUT="NOOP-${CHANNEL}-android-v${VERSION}.apk"
+          fi
           cp "$APK" "$RUNNER_TEMP/$OUT"
           echo "file=$RUNNER_TEMP/$OUT" >> "$GITHUB_OUTPUT"
           ls -l "$RUNNER_TEMP/$OUT"

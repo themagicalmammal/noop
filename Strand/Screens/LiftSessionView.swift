@@ -30,8 +30,13 @@ struct LiftSessionView: View {
 
     @State private var showingFinish = false
     @State private var confirmingDiscard = false
-    @State private var sessionRpeText = ""
+    /// Tapped, not typed, since 2026-11-20: the logger has had a picker for per-set effort since it was
+    /// written, and asking for the session with a keyboard beside it was the odd one out.
+    @State private var sessionRpe: Double?
     @State private var saving = false
+    /// The store refused the session. The sheet stays open with every set still on it, because the
+    /// hour of work on this screen exists nowhere else.
+    @State private var saveRefused = false
     /// The two questions finishing can ask. Nil until answered: saving waits for an answer rather than
     /// deciding for the user.
     @State private var unfinishedChoice: UnfinishedChoice?
@@ -653,12 +658,7 @@ struct LiftSessionView: View {
                 NoopCard {
                     VStack(alignment: .leading, spacing: NoopMetrics.gap) {
                         Text("How hard was the whole session? (1–10)").strandOverline()
-                        TextField("7", text: $sessionRpeText)
-                            .textFieldStyle(.plain)
-                            .font(StrandFont.bodyNumber)
-                            .foregroundStyle(StrandPalette.textPrimary)
-                            .numericKeyboard()
-                            .focused($focused, equals: .sessionRpe)
+                        SessionEffortPicker(value: $sessionRpe)
                         Text("This is session RPE. Multiplied by the session's length it gives session load — the one figure that compares across completely different training.")
                             .font(StrandFont.footnote)
                             .foregroundStyle(StrandPalette.textTertiary)
@@ -689,6 +689,12 @@ struct LiftSessionView: View {
                     Text("Choose an option above to save.")
                         .font(StrandFont.footnote)
                         .foregroundStyle(StrandPalette.textTertiary)
+                }
+                if saveRefused {
+                    Text("The session was not saved. Your sets are still here; try Save again.")
+                        .font(StrandFont.footnote)
+                        .foregroundStyle(StrandPalette.statusWarningForeground)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 // A way OUT that records nothing. Until this existed, the only route off this screen
@@ -858,9 +864,9 @@ struct LiftSessionView: View {
             programId: session.programId,
             // Snapshot the name: renaming or deleting the program never rewrites this session.
             programName: session.programName,
-            sessionRpe: LiftFormat.number(sessionRpeText),
+            sessionRpe: sessionRpe,
             note: session.programName)
-        _ = try? await store.upsertLiftSessions([row])
+        let keptSession = (try? await store.upsertLiftSessions([row])) != nil
 
         // `ord` is COMPLETION order, which with out-of-order work is not the plan's order — and it
         // is the order that actually happened, which is what a session should read back as. Sets
@@ -878,7 +884,18 @@ struct LiftSessionView: View {
                 isWarmup: s.isWarmup, startTs: s.startTs, endTs: s.endTs,
                 restSec: s.restSec, note: nil)
         }
-        _ = try? await store.upsertLiftSets(rows)
+        var keptSets = false
+        if keptSession { keptSets = (try? await store.upsertLiftSets(rows)) != nil }
+        // Nothing follows a refused write: not the manual workout, and not the dismissal. An hour of
+        // sets typed into this screen is the most expensive thing in the app to lose, and the screen
+        // used to close on it without a word. A session row without its sets is swept up again, so a
+        // half-written session cannot survive the refusal either.
+        guard keptSets else {
+            if keptSession { _ = try? await store.deleteLiftSession(id: sessionId) }
+            saveRefused = true
+            return
+        }
+        saveRefused = false
         await writeProgram(store: store, plan: engine.plan, sets: finished)
 
         // Through the SAME path a manual workout takes, so it inherits overlap dedup, the engine's

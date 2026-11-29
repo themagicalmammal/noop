@@ -247,7 +247,7 @@ internal fun ForgeTodayTimeline(viewModel: AppViewModel, onSleep: () -> Unit) {
         val todayKey = com.noop.ui.logicalDayNow(zone)
         val sessions = workouts.count { Instant.ofEpochSecond(it.endTs).atZone(zone).toLocalDate() == todayKey }
         TodayTimeline.Entry.DayEnd(eveningStart, sessions, tomorrowPlan?.let { p ->
-            val sport = com.noop.ui.WorkoutEditing.displaySport(p.sport.ifEmpty { p.summary })
+            val sport = com.noop.ui.WorkoutEditing.localizedSport(p.sport.ifEmpty { p.summary })
             p.durationMin?.let { context.getString(R.string.forge_de_tomorrow_min, sport, it) } ?: context.getString(R.string.forge_de_tomorrow, sport)
         }, if (catchUp) bedtime else null)
     } else null
@@ -416,7 +416,7 @@ private fun WorkoutEntry(row: WorkoutRow) {
         row.distanceM?.takeIf { it > 0 }?.let { add(UnitFormatter.distanceFromMeters(it, system)) }
     }.joinToString(" · ")
     // Its sport's own symbol and colour, as iOS's `workoutCard`.
-    FactRow(com.noop.ui.sportIcon(row.sport), forgeSportTint(row.sport), WorkoutEditing.displaySport(row.sport), detail,
+    FactRow(com.noop.ui.sportIcon(row.sport), forgeSportTint(row.sport), rememberSessionName(row), detail,
             row.strain?.let { UnitFormatter.effortDisplay(it, scale).removeSuffix(".0") }, stringResource(R.string.forge_effort))
 }
 
@@ -466,7 +466,7 @@ private fun FactRow(icon: ImageVector, tint: Color, title: String, detail: Strin
 }
 
 private fun time(context: Context, ts: Long): String {
-    val pattern = if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm a"
+    val pattern = if (com.noop.ui.ClockPrefs.uses24Hour(context)) "H:mm" else "h:mm a"
     return Instant.ofEpochSecond(ts).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
 }
@@ -478,7 +478,7 @@ private fun DayEndEntry(e: TodayTimeline.Entry.DayEnd, today: CoreRead.Day?) {
     val colors = Forge.colors
     val format = rememberEffortFormat()
     val effort = today?.effort
-    val target = effortTargetStored(today?.charge)
+    val target = todayEffortTarget(today?.charge)
     Column(verticalArrangement = Arrangement.spacedBy(ForgeMetrics.space2)) {
         Text(stringResource(R.string.forge_de_title), style = Forge.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary)
         if (effort != null && target != null) {

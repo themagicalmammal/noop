@@ -36,6 +36,20 @@ enum PuffinExperiment {
 
     static var broadcastHrEnabled: Bool { UserDefaults.standard.bool(forKey: broadcastHrKey) }
 
+    /// Opt-in for the strap's own STANDARD heart-rate service switch (`TOGGLE_GENERIC_HR_PROFILE`), which
+    /// is a different setting from sharing and now has a different control (Test Centre).
+    ///
+    /// Its own key rather than riding on `broadcastHrKey`, for the reason this repo gives every persistent
+    /// strap write its own: since 2026-11-15 the sharing switch's OFF direction deliberately leaves the
+    /// service alone, so the service needs a switch that can put it back — and consent to share a heart
+    /// rate is not consent to turn off the channel this app reads its own live heart rate on. Default off.
+    /// Mirrors the Android `PuffinExperiment.KEY_STANDARD_HR_SERVICE`.
+    static let standardHrServiceKey = "noopStandardHrService"
+
+    static var standardHrServiceEnabled: Bool {
+        UserDefaults.standard.bool(forKey: standardHrServiceKey)
+    }
+
     /// Opt-in "ECG raw-data gate" (#891): writes the device-config key `enable_raw_data_w_ecg` — the key
     /// the strap's own 115/116 enumeration listed, and which reads `'0'` on a subscription-free WHOOP MG
     /// whose three TOGGLE_LABRADOR commands all ack SUCCESS and emit nothing.
@@ -217,6 +231,14 @@ enum PuffinExperiment {
     }
 
     static var experimentalSleepV2Enabled: Bool { sleepStagerMethod().usesV2Stages }
+
+    /// Lab "Sleep stages (test)": which recipe stages a V2-family night, `SleepStager.StagingRecipe` by raw value.
+    /// Unset or unknown is the standard recipe.
+    static let sleepStagingRecipeKey = "noopSleepStagingRecipe"
+
+    static func sleepStagingRecipe(in defaults: UserDefaults = .standard) -> SleepStager.StagingRecipe {
+        SleepStager.StagingRecipe.resolved(rawValue: defaults.string(forKey: sleepStagingRecipeKey))
+    }
 
     /// Opt-in "HR-from-PPG sub-lag interpolation" (default off): the v26 optical-PPG gap-fill HR estimator
     /// (`PpgHr`) refines its integer autocorrelation lag with a parabolic (Variant A) interpolation of the

@@ -69,6 +69,7 @@ final class HevyConnectModel: ObservableObject {
             }
             isConnected = true
             HevySyncState.isEnabled = true
+            HevySyncState.autoBlocked = false
             phase = .idle
             await sync(repo: repo)
         }
@@ -90,23 +91,10 @@ final class HevyConnectModel: ObservableObject {
             return
         }
 
-        let coordinator = HevySyncCoordinator(fetcher: HevyAPIClient(), store: store)
         do {
-            let summary = try await coordinator.run { [weak self] progress in
+            let (summary, stored) = try await Self.runSync(store: store, repo: repo) { [weak self] progress in
                 Task { @MainActor in self?.phase = .syncing(Self.describe(progress)) }
             }
-            // Refresh the read spine so the new sessions appear in Workouts and on Today. NOT an
-            // analysis pass: a logged set changes no score, so nothing needs re-deriving — see
-            // `HevySyncCoordinator`'s note on why this lane invalidates no day.
-            await repo.refresh()
-            // A logged session is also the workout context the strap energy model prices its heart
-            // rate under, so a sync that changed sessions re-prices the window the model keeps.
-            if summary.fetchedWorkouts + summary.deletedWorkouts > 0 {
-                repo.scheduleEnergyRefresh(coveringStart: 0)
-            }
-
-            let stored = (try? await store.hevyWorkoutCount()) ?? 0
-            HevySyncState.recordSuccess(storedWorkouts: stored, skipped: summary.skipped)
             status = HevySyncState.load()
             report(Self.describe(summary, stored: stored), failed: false)
         } catch {
@@ -115,6 +103,26 @@ final class HevyConnectModel: ObservableObject {
             status = HevySyncState.load()
             report(text, failed: true)
         }
+    }
+
+    /// One run and what follows it, the same whether the wearer tapped "Sync now" or the automatic import
+    /// started it (`HevyAutoImportRunner`), so the two cannot leave the app in different states.
+    static func runSync(store: WhoopStore, repo: Repository,
+                        onProgress: @escaping @Sendable (HevySyncProgress) -> Void = { _ in })
+        async throws -> (HevySyncSummary, Int) {
+        let summary = try await HevySyncCoordinator(fetcher: HevyAPIClient(), store: store).run(onProgress: onProgress)
+        // Refresh the read spine so the new sessions appear in Workouts and on Today. NOT an
+        // analysis pass: a logged set changes no score, so nothing needs re-deriving — see
+        // `HevySyncCoordinator`'s note on why this lane invalidates no day.
+        await repo.refresh()
+        // A logged session is also the workout context the strap energy model prices its heart
+        // rate under, so a sync that changed sessions re-prices the window the model keeps.
+        if summary.fetchedWorkouts + summary.deletedWorkouts > 0 {
+            repo.scheduleEnergyRefresh(coveringStart: 0)
+        }
+        let stored = (try? await store.hevyWorkoutCount()) ?? 0
+        HevySyncState.recordSuccess(storedWorkouts: stored, skipped: summary.skipped)
+        return (summary, stored)
     }
 
     // MARK: - Disconnect
@@ -132,16 +140,32 @@ final class HevyConnectModel: ObservableObject {
     /// trace left; the caller confirms before calling it.
     func disconnectAndForget(repo: Repository) {
         Task {
-            if let store = await repo.storeHandle() {
-                try? await store.deleteAllHevyData()
-            }
-            HevyCredentials.clear()
-            HevySyncState.reset()
-            isConnected = false
-            status = HevySyncState.load()
-            await repo.refresh()
-            repo.scheduleEnergyRefresh(coveringStart: 0)
+            await forgetEverything(delete: {
+                guard let store = await repo.storeHandle() else { return false }
+                return (try? await store.deleteAllHevyData()) != nil
+            }, refresh: {
+                await repo.refresh()
+                repo.scheduleEnergyRefresh(coveringStart: 0)
+            })
+        }
+    }
+
+    /// The two halves, kept apart because only one of them can fail. The key goes whatever happens,
+    /// which is what disconnecting means. Whether the sessions went is the store's answer, and the line
+    /// says that answer: "removed every synced session" was printed either way, to the one person who
+    /// asked for no trace left.
+    func forgetEverything(delete: () async -> Bool, refresh: () async -> Void) async {
+        let removed = await delete()
+        HevyCredentials.clear()
+        HevySyncState.reset()
+        isConnected = false
+        status = HevySyncState.load()
+        await refresh()
+        if removed {
             report(String(localized: "Disconnected and removed every synced session."), failed: false)
+        } else {
+            report(String(localized: "Disconnected, and the key is gone. The synced sessions could not be removed, so they are still here."),
+                   failed: true)
         }
     }
 

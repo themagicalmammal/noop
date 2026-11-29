@@ -73,6 +73,26 @@ final class FoodCatalogTests: XCTestCase {
         XCTAssertEqual(FoodOnline.fields(language: "de-DE"), FoodOnline.fields)
     }
 
+    func testSeveralCountriesAreNotAllRequiredAtOnce() throws {
+        func query(_ url: URL?) throws -> [String: String] {
+            let items = try XCTUnwrap(url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems })
+            return Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        }
+        let one = try query(FoodOnline.searchURL("haferflocken", countries: ["germany"], language: "de"))
+        XCTAssertEqual(one["tag_0"], "germany", "one country is still a filter")
+        let two = try query(FoodOnline.searchURL("haferflocken", countries: ["germany", "portugal"], language: "de"))
+        XCTAssertNil(two["tag_0"], "several countries would be ANDed, so they are not sent as filters")
+        XCTAssertNil(two["tag_1"])
+        XCTAssertTrue(two["fields"]?.hasSuffix(",countries_tags") == true)
+        XCTAssertNil(FoodOnline.searchURL("ha", countries: [], language: "de"), "too short to search")
+
+        let products: [[String: Any]] = [["code": "1", "countries_tags": ["en:france"]],
+                                         ["code": "2", "countries_tags": ["en:portugal"]],
+                                         ["code": "3", "countries_tags": ["en:germany", "en:austria"]]]
+        let order = FoodOnline.ranked(products, countries: ["germany", "portugal"]).compactMap { $0["code"] as? String }
+        XCTAssertEqual(order, ["2", "3", "1"], "products from a chosen country first, each group in search order")
+    }
+
     func testLoggedBlsFoodsAreNamedInTheAppLanguage() async throws {
         let catalog = FoodCatalog(directory: directory)
         try await catalog.prepareBundled()
@@ -183,6 +203,17 @@ final class FoodLogTests: XCTestCase {
         XCTAssertEqual(edited.per100g, entry.per100g)
     }
 
+    func testANewAmountRetiresTheOldPortionName() {
+        let portion = FoodLog.entry(for: oats, grams: 40, at: date("2026-11-08", 7), origin: .search,
+                                    portionLabel: "1 portion (40 g)", id: "p")
+        XCTAssertNil(FoodLog.edited(portion, grams: 80).portionLabel, "80 g is no longer the 40 g portion")
+        XCTAssertEqual(FoodLog.edited(portion, grams: 40).portionLabel, "1 portion (40 g)", "the same amount keeps it")
+        let can = FoodLog.entry(for: oats, grams: 330, at: date("2026-11-08", 7), origin: .search,
+                                portionLabel: "1 of 6 (330 ml)", id: "c")
+        XCTAssertEqual(FoodLog.edited(can, grams: 250).portionLabel, "250 ml", "a drink stays in millilitres")
+        XCTAssertEqual(FoodLog.edited(can, grams: 12.25).portionLabel, "12.3 ml")
+    }
+
     func testMealsGroupByTimeAndByChosenMeal() {
         let a = FoodLog.entry(for: oats, grams: 50, at: date("2026-11-08", 7, 0), origin: .search, id: "a")
         let b = FoodLog.entry(for: oats, grams: 50, at: date("2026-11-08", 7, 30), origin: .search, id: "b")
@@ -203,6 +234,18 @@ final class FoodLogTests: XCTestCase {
         XCTAssertEqual(Calendar.current.component(.minute, from: Date(timeIntervalSince1970: TimeInterval(copies[0].loggedAt))), 15)
     }
 
+    func testRepeatDaysPickTheWeekdaysAfterTheDayUpToTheEnd() {
+        // 2026-11-27 is a Friday. Monday to Friday through 2026-12-08 (a Tuesday).
+        let days = FoodLog.repeatDays(after: "2026-11-27", through: "2026-12-08", weekdays: [2, 3, 4, 5, 6])
+        XCTAssertEqual(days, ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04",
+                              "2026-12-07", "2026-12-08"])
+        XCTAssertEqual(FoodLog.repeatDays(after: "2026-11-27", through: "2026-11-27", weekdays: [6]), [])
+        XCTAssertEqual(FoodLog.repeatDays(after: "2026-11-27", through: "2026-12-31", weekdays: []), [])
+        let years = FoodLog.repeatDays(after: "2026-01-01", through: "2030-01-01", weekdays: Set(1...7))
+        XCTAssertEqual(years.count, FoodLog.maxRepeatDays)
+        XCTAssertEqual(years.first, "2026-01-02")
+    }
+
     func testRecipeIsPer100gOfThePot() throws {
         let milk = FoodItem(id: "bls:M111000", source: .bls, name: "Milch", per100g: NutrientAmounts([.energyKcal: 64]))
         let entries = [FoodLog.entry(for: oats, grams: 80, at: Date(), origin: .search),
@@ -213,6 +256,46 @@ final class FoodLogTests: XCTestCase {
         XCTAssertEqual(item.servingG, 200)
         // (80 × 3.48 + 320 × 0.64) / 400 g × 100 g
         XCTAssertEqual(item.per100g[.energyKcal]!, (278.4 + 204.8) / 4, accuracy: 1e-9)
+    }
+
+    func testASavedMealLogsAgainAsItsFoodsWithTheirAmounts() throws {
+        let milk = FoodItem(id: "bls:M111000", source: .bls, name: "Milch", per100g: NutrientAmounts([.energyKcal: 64]))
+        var loose = FoodLog.entry(for: milk, grams: 200, at: Date(), origin: .coach)
+        loose.foodId = nil
+        let quick = FoodLog.quickEntry(name: "Kantine", kcal: 600, proteinG: nil, carbsG: nil, fatG: nil, at: Date())
+        let entries = [FoodLog.entry(for: oats, grams: 80, at: Date(), origin: .search), loose, quick]
+        let meal = try XCTUnwrap(FoodLog.savedMeal(name: "  Porridge ", from: entries, id: "m"))
+        XCTAssertEqual(meal.name, "Porridge")
+        XCTAssertEqual(meal.items.map(\.grams), [80, 200], "a quick entry has no amount to repeat")
+        XCTAssertEqual(FoodLog.kcal(of: meal), 80 * 3.48 + 200 * 0.64, accuracy: 1e-9)
+
+        let at = date("2026-11-21", 7, 30)
+        let again = FoodLog.entries(of: meal, at: at, kind: .breakfast)
+        XCTAssertEqual(again.map(\.foodId), ["bls:C133000", nil], "a food saved without an id gets no made-up one")
+        XCTAssertEqual(again.map(\.day), ["2026-11-21", "2026-11-21"])
+        XCTAssertTrue(again.allSatisfy { $0.meal == "breakfast" && $0.origin == .copy })
+        XCTAssertEqual(again[1].totals["energy_kcal"], 128)
+        XCTAssertNil(FoodLog.savedMeal(name: "Nur Kantine", from: [quick]))
+        XCTAssertNil(FoodLog.savedMeal(name: " ", from: entries))
+    }
+
+    func testAMealBuiltFromChosenFoodsKeepsEachFoodAndItsFirstSave() throws {
+        let milk = FoodItem(id: "bls:M111000", source: .bls, name: "Milch", per100g: NutrientAmounts([.energyKcal: 64]))
+        let built = try XCTUnwrap(FoodLog.savedMeal(name: "Overnight oats", foods: [(oats, 75), (milk, 300), (milk, 0)],
+                                                    id: "m", now: Date(timeIntervalSince1970: 100)))
+        XCTAssertEqual(built.items.map(\.foodId), ["bls:C133000", "bls:M111000"], "an amount of zero is left out")
+        XCTAssertEqual(built.items.map(\.grams), [75, 300])
+        XCTAssertEqual(built.items[0].per100g["protein_g"], 13.22, "each food keeps its own values")
+
+        var items = built.items
+        items[1].grams = 250
+        let edited = try XCTUnwrap(FoodLog.savedMeal(name: built.name, items: items, id: built.id,
+                                                     createdAt: built.createdAt, now: Date(timeIntervalSince1970: 200)))
+        XCTAssertEqual(edited.id, "m")
+        XCTAssertEqual(edited.createdAt, 100)
+        XCTAssertEqual(edited.updatedAt, 200)
+        XCTAssertEqual(FoodLog.kcal(of: edited), 75 * 3.48 + 250 * 0.64, accuracy: 1e-9)
+        XCTAssertNil(FoodLog.savedMeal(name: "Leer", foods: [(milk, 0)]))
     }
 
     func testFoodLogDaysFeedNutritionReadsAboveHealthAndBelowAManualDay() async throws {

@@ -74,6 +74,8 @@ object ForgeTokens {
         const val hairlineWidth: Float = 1f
         const val headerControlReserveWidth: Float = 168f
         const val headerTextFadeWidth: Float = 48f
+        const val heroGap: Float = 32f
+        const val heroGapUnderCard: Float = 12f
         const val heroRadius: Float = 30f
         const val hypnogramBandMinThickness: Float = 14f
         const val indicatorTrackHeight: Float = 8f
@@ -178,10 +180,14 @@ object ForgeTokens {
         val chargeBright = ForgeColor(light = 0xFF6FDB8E, dark = 0xFF7BE89E)
         val chargeColor = ForgeColor(light = 0xFF34C759, dark = 0xFF30D158)
         val chargeDeep = ForgeColor(light = 0xFF238A45, dark = 0xFF1F7A3D)
+        val coloredRingEffort = ForgeColor(light = 0xFF0A6FD6, dark = 0xFF2B95FF)
+        val coloredRingRest = ForgeColor(light = 0xFF6B9BD6, dark = 0xFFA3C4EC)
+        val coloredRingTrack = ForgeColor(light = 0x1A000000, dark = 0x24FFFFFF)
         val effortBright = ForgeColor(light = 0xFFFFB454, dark = 0xFFFFC670)
         val effortColor = ForgeColor(light = 0xFFFF9500, dark = 0xFFFF9F0A)
         val effortDeep = ForgeColor(light = 0xFFC97400, dark = 0xFFD68200)
         val energyActive = ForgeColor(light = 0xFF4FA300, dark = 0xFFA6FF00)
+        val energyEveryday = ForgeColor(light = 0xFF5FBFD0, dark = 0xFF9AF2F8)
         val energyHighlight = ForgeColor(light = 0xFF6AB80F, dark = 0xFFB4FF2E)
         val energyMovement = ForgeColor(light = 0xFFD9A300, dark = 0xFFFFD60A)
         val energyReference = ForgeColor(light = 0xFF9A8A7C, dark = 0xFFBFB2A6)
@@ -198,9 +204,13 @@ object ForgeTokens {
         val foStrain100 = ForgeColor(light = 0xFFAC583B, dark = 0xFFC56B4A)
         val forgeEmber = ForgeColor(light = 0xFFD94A0A, dark = 0xFFFF6A16)
         val forgeEnergyActive = ForgeColor(light = 0xFFF29100, dark = 0xFFFFB020)
+        val forgeEnergyEveryday = ForgeColor(light = 0xFFF0846A, dark = 0xFFFFA48C)
         val forgeEnergyMovement = ForgeColor(light = 0xFFE0A800, dark = 0xFFFFD84A)
         val forgeEnergyResting = ForgeColor(light = 0xFFE5533D, dark = 0xFFFF6B4A)
         val forgeEnergyTraining = ForgeColor(light = 0xFFEB6A00, dark = 0xFFFF9433)
+        val forgeOnEmber = ForgeColor(light = 0xFFFFFFFF, dark = 0xFF16181D)
+        val forgeOnTrainingAccent = ForgeColor(light = 0xFFFFFFFF, dark = 0xFF000000)
+        val forgeTrainingAccent = ForgeColor(light = 0xFF248A3D, dark = 0xFF30D158)
         val gold = ForgeColor(light = 0xFF3A78C8, dark = 0xFF60A0E0)
         val goldDeep = ForgeColor(light = 0xFF2A5C9E, dark = 0xFF3A78C8)
         val goldDeepText = ForgeColor(light = 0xFFFFFFFF, dark = 0xFFFFFFFF)
@@ -225,6 +235,7 @@ object ForgeTokens {
         val hZone5 = ForgeColor(light = 0xFFFF3B30, dark = 0xFFFF453A)
         val heroBorder = ForgeColor(light = 0x1A000000, dark = 0x1CFFFFFF)
         val heroFill = ForgeColor(light = 0xD9FFFFFF, dark = 0xCC0D0E14)
+        val inkOnBright = ForgeColor(light = 0xFF16181D, dark = 0xFF16181D)
         val liquidHeart = ForgeColor(light = 0xFFD94C64, dark = 0xFFFF6B81)
         val metricAmber = ForgeColor(light = 0xFFFF9500, dark = 0xFFFF9F0A)
         val metricCyan = ForgeColor(light = 0xFF30B0C7, dark = 0xFF40C8E0)

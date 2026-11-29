@@ -381,6 +381,17 @@ final class AppModel: ObservableObject {
         // the registry active id once the store opens. Single-device install keeps "my-whoop" throughout.
         self.ble = BLEManager(state: live, deviceId: deviceId)
         self.repo = Repository(deviceId: deviceId)
+        #if DEBUG
+        // A demo build's account needs a body as much as it needs a history: the calorie goal, the
+        // heart-rate zones, the body composition and AgeLess all start from the profile, and an empty one
+        // leaves them reading nothing while every tile around them is full. Written here, before anything
+        // asks the profile for a weight, and only onto a profile nobody has filled in.
+        if CommandLine.arguments.contains("--demo-data") || CommandLine.arguments.contains("--demo-seed") {
+            DemoPerson.applyIfUnset(to: profile)
+            // The same three goals the Android core writes, from the same shared list.
+            DemoDataset.seedGoalsIfEmpty()
+        }
+        #endif
         self.coach = AICoachEngine(repo: repo)
         // Route the engine's per-day scoring diagnostic into the SAME shareable strap log every other
         // subsystem writes to (PII-scrubbed by `live.append(log:)`), so a bug report ships proof of what
@@ -394,6 +405,9 @@ final class AppModel: ObservableObject {
         // Each emitter re-checks `TestCentre.active(.workouts)` before building a line, so these wirings are
         // inert (one UserDefaults bool read) when the mode is off. `live` is captured strongly, as above.
         self.repo.workoutsLog = { [live] line in live.append(log: line, domain: .workouts) }
+        // Untagged: a sleep correction is rare-event evidence, not a test mode's trace, so it is in the
+        // log whether or not the Test Centre is on — as on Android.
+        self.repo.sleepEditLog = { [live] line in live.append(log: line, domain: nil) }
         self.gpsRecorder.workoutsLog = { [live] line in live.append(log: line, domain: .workouts) }
         // #961: give the read model the user's HRmax + sex so it can backfill a strap-native workout's
         // Effort on display when the stored value is nil (a live/manual session that ended with sparse HR).
@@ -603,7 +617,9 @@ final class AppModel: ObservableObject {
         voiceCoach.onTick = { [weak self] date in
             self?.maintainWorkoutAutoPause(at: date)
             self?.advanceWorkoutGuidance(at: date)
+            self?.advanceRawDonation(at: date)
         }
+        wireRawDonationRecorder()
         gpsRecorder.onAcceptedPoint = { [weak self] point, meters in
             guard let self, let workout = self.activeWorkout, !workout.isPaused,
                   let seconds = point.activeSeconds, let segment = point.segment else { return }
@@ -1034,12 +1050,44 @@ final class AppModel: ObservableObject {
         _ = await intelligence.refreshCurrentDayActivity()
     }
 
+    /// A post-offload refresh is past its cheap half and waiting out the chain, or running its heavy
+    /// pass. A second slice of the same chain re-enters here (every slice stamps `lastSyncedAt`), and
+    /// without this every slice would start its own wait and they would all fall through together the
+    /// moment the chunks went quiet. Twin of the Android `analyzeAfterBackfillScheduled` latch.
+    private var postOffloadRefreshInFlight = false
+    /// A slice landed while the heavy pass was already running, so its days are not in that pass. One
+    /// follow-up is re-armed rather than queued per slice. Twin of `analyzeAfterBackfillPending`.
+    private var postOffloadRefreshPending = false
+
     private func refreshAfterCompletedBackfill() async {
         live.append(log: "Backfill: refreshing dashboard cache from completed sync")
-        // Publish the two continuously-changing activity values first. This reads one calendar day and
-        // writes only steps/Effort; it is intentionally independent of the multi-day sleep/recovery pass
-        // below, which may take minutes on a large local library or be deferred by iOS.
+        // Publish the two continuously-changing activity values first, on EVERY slice. This reads one
+        // calendar day and writes only steps/Effort; it is intentionally independent of the multi-day
+        // sleep/recovery pass below, which may take minutes on a large local library or be deferred by
+        // iOS. It is also what keeps the screen moving during a long offload, which is the job Android's
+        // five-minute pacing cap does there — see PostBackfillPacing.
         await refreshCurrentDayActivity()
+        // A pass is already waiting out this chain or scoring it: re-arm one follow-up and leave. Without
+        // the latch, a ten-minute chain's dozens of slices each started a wait of their own.
+        if postOffloadRefreshInFlight {
+            postOffloadRefreshPending = true
+            return
+        }
+        postOffloadRefreshInFlight = true
+        // Published so the Sleep page can say the night is still being worked on rather than inferring it
+        // from the age of `lastSyncedAt`. Twin of the Android flag of the same name.
+        live.analyzingHistory = true
+        // Wait for the chunks to stop arriving. `lastSyncedAt` is stamped once per offload SESSION, and
+        // an auto-continued chain (#364/#451) is many sessions: the two-second debounce that calls this
+        // fired four seconds into a ten-minute chain and published a night missing four hours, to the
+        // dashboard, the widget and Apple Health (owner's log, 2026-11-22). The chunks know better than
+        // the session boundaries do.
+        let waitStartedAt = ProcessInfo.processInfo.systemUptime
+        while PostBackfillPacing.keepWaiting(now: ProcessInfo.processInfo.systemUptime,
+                                             waitStartedAt: waitStartedAt,
+                                             lastChunkAt: live.lastBackfillChunkAt) {
+            try? await Task.sleep(nanoseconds: UInt64(PostBackfillPacing.pollSeconds * 1_000_000_000))
+        }
         // Score the freshly-offloaded raw data RIGHT NOW rather than waiting for the next 15-minute
         // analyzeRecent tick , otherwise a just-synced night's Charge / Effort / Rest can take up to
         // 15 minutes to appear on a strap-only (no-import) dashboard. analyzeRecent no-ops if a tick is
@@ -1082,6 +1130,18 @@ final class AppModel: ObservableObject {
         // The sync that just completed moves the "strap not synced" reminder three hours ahead.
         rearmSyncReminder()
         #endif
+        // Release the latch before the follow-up, so the re-entry runs its own wait rather than being
+        // turned away by it. A slice that landed while the pass was running is not in that pass, and the
+        // Android twin re-arms exactly one follow-up for the same reason. Bounded by the auto-continue
+        // cap: a re-arm needs a further slice, and a chain hands over at most
+        // `BackfillContinuation.defaultMaxAutoContinues` of them.
+        postOffloadRefreshInFlight = false
+        if postOffloadRefreshPending {
+            postOffloadRefreshPending = false
+            await refreshAfterCompletedBackfill()
+            return   // the follow-up owns the flag from here, and has just cleared it itself
+        }
+        live.analyzingHistory = false
     }
 
     #if os(iOS)
@@ -1147,6 +1207,9 @@ final class AppModel: ObservableObject {
         let started = Date()
         let validatedTarget = targetZone.flatMap { (1...5).contains($0) ? $0 : nil }
         activeWorkout = ActiveWorkout(start: started, sport: resolved, targetZone: validatedTarget)
+        // Raw-motion donation, if the wearer ticked THIS sport. The expectation is only a hint for
+        // spreading the windows; a session that ends early simply stops where it is.
+        RawDonationRecorder.shared.begin(sport: resolved, expected: Self.donationExpectedSeconds)
         workoutWarning = nil
         WorkoutWarningNotifier.clear()
         workoutAutomaticallyPaused = false
@@ -1403,8 +1466,44 @@ final class AppModel: ObservableObject {
         elapsedSeconds < minimumWorkoutSeconds
     }
 
+
+    /// A workout's assumed length when the donation windows are laid out. Not a limit and not a
+    /// promise: a longer session keeps the plan it started with, a shorter one stops early.
+    static let donationExpectedSeconds: TimeInterval = 2700
+
+    /// The donation recorder reaches the strap and the stored IMU through these, so the recorder itself
+    /// stays free of BLE and of this model.
+    private func wireRawDonationRecorder() {
+        let recorder = RawDonationRecorder.shared
+        recorder.startCapture = { [weak self] id in self?.ble.startGroundTruthRawCapture(sessionId: id) ?? false }
+        recorder.stopCapture = { [weak self] in await self?.ble.stopGroundTruthRawCapture() }
+        recorder.strapFamily = { [weak self] in
+            // The decoded firmware LAYOUT, which is what the app actually knows; it is not the
+            // version string the strap would print, and the field name says so.
+            (family: self?.ble.isWhoop5 == true ? "whoop5" : "whoop4",
+             firmware: self?.live.strapRange?.firmwareLayout.map(String.init))
+        }
+        recorder.collectPayload = { id, from, to in
+            // The recording's own files, nothing else: the same segments the collector exports.
+            let segments = ImuSessionFileStore.shared.exportSegments(id, from: Int(from.timeIntervalSince1970),
+                                                                     to: Int(to.timeIntervalSince1970))
+            var payload = Data()
+            for segment in segments { payload.append(segment.data) }
+            return payload
+        }
+    }
+
+    /// One tick of the donation windows. Stops at once when the strap is gone rather than waiting.
+    private func advanceRawDonation(at date: Date) {
+        guard let workout = activeWorkout, !workout.isPaused else { return }
+        RawDonationRecorder.shared.tick(elapsed: workout.elapsed(at: date), strapConnected: live.bonded)
+    }
+
     func endWorkout() {
         guard let w = activeWorkout else { return }
+        // Leaves a pending donation when a window actually recorded; it is sent only if the wearer
+        // presses send on the donation page, never from here.
+        Task { await RawDonationRecorder.shared.finish() }
         let wasGps = activeWorkoutIsGps
         let route = wasGps ? gpsRecorder.capturedRoute() : nil
         let samples = w.samples
@@ -1419,9 +1518,11 @@ final class AppModel: ObservableObject {
         // disagree with its own re-score. Read once here, at save time; the live readout during the
         // session is a transient running estimate and deliberately left alone.
         let restingHR = repo.today?.restingHr.map(Double.init) ?? StrainScorer.defaultRestingHR
+        // Effort on its own resting heart rate, the one its day is scored against (`EffortRestingHR`), so the
+        // day never shows less than this workout; calories keep the day's shown resting HR.
         let strain = samples.count >= 2
             ? StrainScorer.strain(samples, maxHR: Double(profile.hrMax),
-                                  restingHR: restingHR, lowIntensity: .counted) : nil
+                                  restingHR: repo.effortRestingHRToday, lowIntensity: .counted) : nil
         // Estimate calories from the captured HR window so a manual session shows energy too, not just
         // duration/strain (#117). Through `boutKcal`, the session price the day model uses — the figure
         // stored here is later shown as the session's own. The analytics profile, so the basal share is
@@ -1434,7 +1535,7 @@ final class AppModel: ObservableObject {
                                          in: [latest.day: latest.peakMET])
         }
         let kcal = samples.count >= 2
-            // #983: same measured resting HR as the strain above, not nil. The calories model's
+            // #983: the day's measured resting HR, not nil. The calories model's
             // active-vs-resting threshold sits at resting + 30% HRR, so the default silently shifts what
             // counts as active — and #972 already threads it in the rescore path, so leaving it nil here
             // meant a saved workout's kcal disagreed with its own re-score just as its Effort did.
@@ -2682,8 +2783,20 @@ final class AppModel: ObservableObject {
         // (deviceId, day, key) through the repo's live store handle: no new Repository API, no schema
         // change. The UserDefaults timestamp list and confirming buzz above retain the existing path.
         Task { [weak self] in
-            guard let self, let store = await self.repo.storeHandle() else { return }
-            _ = try? await store.upsertMetricSeries([mark.metricPoint], deviceId: self.repo.deviceId)
+            guard let self else { return }
+            // The buzz above already told the wearer the mark registered, and the UserDefaults list did
+            // keep it — but the Sleep screen reads this typed row, so when the store refuses it the mark
+            // is simply absent there. Saying so in the log is the only honest account available on this
+            // path, which has no screen of its own to correct (the Sleep screen's own button takes its
+            // confirmation back instead). Without the line the two accounts differ and nothing says why.
+            let stored: Bool
+            if let store = await self.repo.storeHandle() {
+                stored = (try? await store.upsertMetricSeries([mark.metricPoint, mark.instantPoint],
+                                                              deviceId: self.repo.deviceId)) != nil
+            } else {
+                stored = false
+            }
+            if !stored { self.live.append(log: "Sleep mark not stored") }
         }
     }
 
@@ -3012,6 +3125,8 @@ final class AppModel: ObservableObject {
 
         let result = IllnessSignalEngine.evaluate(inputs, context: context, firedLabels: labels)
         illnessSignal = result
+        // Training Load plan, phase 2, Q22 rule 1: a raised signal turns the morning advice to rest.
+        TrainingGuidancePrefs.illnessRaised = result.level == .raised
         // The amber banner payload reflects the raised / already-unwell levels only (the calmer levels
         // surface in the Health hub's Heads-Up card, never as a scary banner).
         switch result.level {
@@ -3041,7 +3156,9 @@ final class AppModel: ObservableObject {
         StrainTargetNotifier.onDayUpdate(
             day: row.day,
             dayStrain21: row.strain.map { UnitFormatter.effortValue($0, scale: .whoop) },
-            target21: CoupledView.optimalStrainRange(recovery: row.recovery)?.lowerBound,
+            // Today's band as the morning advice capped it (Training Load plan, Q14), the one the ring shows.
+            target21: ((row.day == Repository.localDayKey(Date()) ? TrainingGuidanceAdviceStore.todayBand21() : nil)
+                ?? CoupledView.optimalStrainRange(recovery: row.recovery))?.lowerBound,
             enabled: behavior.strainTargetNudge)
     }
 

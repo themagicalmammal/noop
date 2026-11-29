@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.noop.R
 import com.noop.analytics.VitalBands
@@ -123,7 +125,7 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
     // follow the chosen steps source there too.
     var vitalKey by rememberSaveable { mutableStateOf<String?>(null) }
     fun openMeasure(key: String) = when (key) {
-        "ageless" -> open(MoreDest.AgeLess); "weight" -> open(MoreDest.Body); "stress" -> open(MoreDest.Stress)
+        "ageless" -> open(MoreDest.AgeLess); "weight" -> open(MoreDest.Weight); "stress" -> open(MoreDest.Stress)
         in VITAL_PAGES -> vitalKey = VITAL_PAGES.getValue(key)
         else -> {
             com.noop.ui.ExploreLaunch.pendingKey = when (key) {
@@ -147,6 +149,7 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
         val openMore = LocalForgeOpenMore.current
         val openSettings = LocalForgeOpenSettings.current ?: openMore
         TabHeader(stringResource(R.string.nav_health), onProfile = { openSettings?.invoke() ?: run { settingsOpen = true } },
+                  coach = CoachPage("health", LocalDate.now().toString()), viewModel = viewModel,
                   onSearch = rememberOpenSearch())
 
         // The tab's answer: how many of last night's vitals sat in the wearer's own range, then each by name.
@@ -228,7 +231,9 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
                     }
                     }
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                // Outside the editor a last tile takes the rest of its row, as on iOS (design review 2026-11-28);
+                // while editing the grid keeps its columns so a tile can be carried into the gap.
+                if (editingTiles) repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         if (editingTiles && placed.size < VitalTilePrefs.MAX) {
@@ -255,9 +260,6 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
             else TodayCycleForge(viewModel)
         }
 
-        // Today's food log, one tap from the page, as iOS's `FoodHealthCard`.
-        FoodTodayCard(onOpen = { open(MoreDest.Food) }, onAdd = { FoodArrival.requestAdd(); open(MoreDest.Food) })
-
         // The focus areas as six tiles, as iOS: each lists its pages; Sleep opens the Sleep tab.
         Heading(stringResource(R.string.forge_hf_focus))
         HealthFocusGrid { area -> focus = area }
@@ -268,20 +270,21 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
         HealthWeekInRings(days) { trendsOpen = true }
         ForgeCard(Modifier.fillMaxWidth(), radius = ForgeMetrics.groupedRadius, contentPadding = 0.dp) {
             // The week read back, as iOS's first row of the group (`ForgeRoute.weeklyReport`).
-            HubRow(Icons.Rounded.CalendarMonth, colors.accent, stringResource(R.string.forge_hv_weekly),
-                   stringResource(R.string.forge_hv_weekly_sub)) { weeklyOpen = true }
-            HubDivider()
-            HubRow(Icons.Rounded.ShowChart, colors.charge, stringResource(R.string.nav_trends),
-                   stringResource(R.string.forge_health_trends_sub)) { trendsOpen = true }
-            HubDivider()
+            HealthLinkRow(Icons.Rounded.CalendarMonth, colors.accent, stringResource(R.string.forge_hv_weekly),
+                          stringResource(R.string.forge_hv_weekly_sub)) { weeklyOpen = true }
+            HealthLinkDivider()
+            HealthLinkRow(Icons.Rounded.ShowChart, colors.charge, stringResource(R.string.nav_trends),
+                          stringResource(R.string.forge_health_trends_sub)) { trendsOpen = true }
+            HealthLinkDivider()
             // What works sits between them, as iOS's Long term group lists it.
             if (MoreDest.Insights.shown(context)) {
-                HubRow(Icons.Rounded.Lightbulb, ForgeTokens.Color.systemYellow.resolve(), stringResource(R.string.forge_health_what_works),
-                       stringResource(R.string.forge_health_what_works_sub)) { open(MoreDest.Insights) }
-                HubDivider()
+                HealthLinkRow(Icons.Rounded.Lightbulb, ForgeTokens.Color.systemYellow.resolve(), stringResource(R.string.forge_health_what_works),
+                              stringResource(R.string.forge_health_what_works_sub)) { open(MoreDest.Insights) }
+                HealthLinkDivider()
             }
-            HubRow(Icons.Rounded.GridView, colors.accent, stringResource(R.string.forge_health_all_metrics),
-                   stringResource(R.string.forge_health_all_metrics_sub)) {
+            // All metrics shares More's grid and its neutral colour, as on iOS.
+            HealthLinkRow(Icons.Rounded.GridView, colors.textSecondary, stringResource(R.string.forge_health_all_metrics),
+                          stringResource(R.string.forge_health_all_metrics_sub)) {
                 open(MoreDest.Explore)
             }
         }
@@ -353,9 +356,13 @@ fun ForgeHealthTab(padding: PaddingValues, width: ForgeWidth, viewModel: AppView
     }
 }
 
-/** A tab's own header row, as iOS's `ForgeLargeHeader`: the title with today's date, the profile at the end. */
+/**
+ * A tab's own header row, as iOS's `ForgeLargeHeader`: the title with today's date (or [subtitle]), the coach for
+ * [coach] while it is on, the search and the profile at the end.
+ */
 @Composable
-internal fun TabHeader(title: String, onProfile: () -> Unit, onSearch: (() -> Unit)? = null) {
+internal fun TabHeader(title: String, onProfile: () -> Unit, onSearch: (() -> Unit)? = null, coach: CoachPage? = null,
+                      subtitle: String? = null, viewModel: com.noop.ui.AppViewModel? = null) {
     val locale = Locale.getDefault()
     Row(Modifier.fillMaxWidth().padding(top = ForgeMetrics.space4), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -363,18 +370,25 @@ internal fun TabHeader(title: String, onProfile: () -> Unit, onSearch: (() -> Un
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(title) }
                 withStyle(Forge.type.subhead.toSpanStyle().copy(color = Forge.sceneInk.secondary)) {
                     append("  ")
-                    append(LocalDate.now().format(DateTimeFormatter.ofPattern(
+                    append(subtitle ?: LocalDate.now().format(DateTimeFormatter.ofPattern(
                         DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale)))
                 }
             },
             style = Forge.type.title2, color = Forge.sceneInk.text, maxLines = 1, modifier = Modifier.weight(1f),
         )
+        // The strap's ring on every tab, as iOS's `ForgeLargeHeader`; it opens what Today's ring opens.
+        val openMore = LocalForgeOpenMore.current
+        if (viewModel != null && openMore != null) TodayHeaderBattery(viewModel, openMore)
+        // The coach left of the search, as iOS's `ForgeCoachButton` (owner, 2026-11-21).
+        if (coach != null) ForgeHeaderCoachButton(coach.kind, coach.day)
         // The magnifier before the profile, as iOS's `ForgeSearchButton` in each tab's header.
         if (onSearch != null) {
             Box(Modifier.size(ForgeMetrics.minHitTarget).clickable(role = Role.Button, onClick = onSearch),
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.forge_more_search),
-                     tint = Forge.sceneInk.text, modifier = Modifier.size(22.dp))
+                HeaderCircle {
+                    Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.forge_more_search),
+                         tint = Forge.sceneInk.text, modifier = Modifier.size(18.dp))
+                }
             }
             Spacer(Modifier.size(ForgeMetrics.space1))
         }
@@ -535,7 +549,7 @@ private fun MeasureTile(viewModel: AppViewModel, key: String, modifier: Modifier
     }
     val last = values.lastOrNull()
     val text = last?.let { v -> when (key) {
-        "stress" -> stringResource(when { v < 1.0 -> R.string.forge_vt_low; v < 2.0 -> R.string.forge_vt_medium; else -> R.string.forge_vt_high })
+        "stress" -> stressWord(v)
         "steps" -> java.text.NumberFormat.getIntegerInstance().format(Math.round(v))
         "ageless" -> Math.round(v).toString()
         else -> "%.1f".format(java.util.Locale.getDefault(), v)
@@ -619,6 +633,39 @@ private fun RemoveBadge(modifier: Modifier, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(Icons.Rounded.Close, stringResource(R.string.forge_hv_remove), tint = Forge.colors.surface, modifier = Modifier.size(14.dp))
     }
+}
+
+
+/**
+ * One row of the Long term group, iOS's `ForgeRow` with `plainMark` value for value: the symbol alone in its colour
+ * in a 28 frame, 12 to a 16 semibold title over a 13 subtitle, 16 by 12 of padding, a chevron (owner, 2026-11-28).
+ */
+@Composable
+internal fun HealthLinkRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color,
+                           title: String, subtitle: String?, onClick: () -> Unit) {
+    val colors = Forge.colors
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = ForgeMetrics.space4, vertical = ForgeMetrics.space3),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.size(ForgeMetrics.space3))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = Forge.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = colors.text,
+                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = Forge.type.footnote, color = colors.textSecondary, maxLines = 2) }
+        }
+        Spacer(Modifier.size(ForgeMetrics.space2))
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.textTertiary, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** iOS's `ForgeRowDivider(inset: 56)`: the hairline starts where the row titles do (16 + 28 + 12). */
+@Composable
+private fun HealthLinkDivider() {
+    androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = Forge.colors.divider,
+                                                 modifier = Modifier.padding(start = 56.dp))
 }
 
 /** Vital tiles whose measure has a page of its own, by tile key, to the page's key. */

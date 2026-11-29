@@ -41,6 +41,7 @@ enum NavItem: String, CaseIterable, Identifiable, Hashable {
     case automation = "Automations"
     case smartAlarm = "Smart Alarm"
     case powerSaving = "Power saving"
+    case roadmap = "Project"
     case settings = "Settings"
     case testCentre = "Test Centre"
 
@@ -90,6 +91,7 @@ enum NavItem: String, CaseIterable, Identifiable, Hashable {
         // The case name and rawValue stay `smartAlarm`/"Smart Alarm" as the in-memory nav identifier only.
         case .smartAlarm: return "Alarms"
         case .powerSaving: return "Battery & Recording"
+        case .roadmap: return "Project"
         case .settings: return "Settings"
         case .testCentre: return "Test Centre"
         }
@@ -141,6 +143,7 @@ enum NavItem: String, CaseIterable, Identifiable, Hashable {
         // Mirrors the `titleKey` remap above (#766): the row reads "Alarms", not the raw "Smart Alarm".
         case .smartAlarm: return String(localized: "Alarms")
         case .powerSaving: return String(localized: "Battery & Recording")
+        case .roadmap: return String(localized: "Project")
         case .settings: return String(localized: "Settings")
         case .testCentre: return String(localized: "Test Centre")
         }
@@ -185,6 +188,7 @@ enum NavItem: String, CaseIterable, Identifiable, Hashable {
         case .automation: return "wand.and.stars"
         case .smartAlarm: return "alarm.fill"
         case .powerSaving: return "battery.25"
+        case .roadmap: return "map"
         case .settings: return "gearshape.fill"
         case .testCentre: return "stethoscope"
         }
@@ -225,7 +229,7 @@ struct NavGroup: Identifiable {
         ]),
         NavGroup(title: "Data & App", id: "data_app", items: [
             .devices, .noopLimitations, .dataSources, .appleHealth, .miBand, .backupSync, .fusedRecord,
-            .notifications, .automation, .smartAlarm, .powerSaving, .settings, .testCentre,
+            .notifications, .automation, .smartAlarm, .powerSaving, .roadmap, .settings, .testCentre,
         ]),
     ]
 
@@ -358,6 +362,14 @@ struct RootView: View {
                 await FolderBackup.catchUpIfDue(checkpoint: { await backupRepo.checkpointForBackup() })
             }
         }
+        .task {
+            // The automatic Hevy import. The Mac app usually stays open for days, so instead of a background
+            // wake it looks every half hour whether a run is due; a no-op while the import is off.
+            while !Task.isCancelled {
+                await HevyAutoImportRunner.runIfDue(repo: repo)
+                try? await Task.sleep(nanoseconds: 30 * 60 * 1_000_000_000)
+            }
+        }
         // Honour a cross-screen request to open a top-level destination (e.g. Live's "Manage devices"),
         // then clear it so the same tap can fire again later. Devices maps to the `.devices` sidebar item.
         .activeSessionPresentation()
@@ -386,6 +398,8 @@ struct RootView: View {
             case .sleep: selection = .sleep
             // The Energy widget is iOS-only. A forwarded URL on macOS still lands safely on Today.
             case .energy: selection = .today
+            // The Nutrition widget is iOS-only too; a forwarded URL lands on Today here.
+            case .food: selection = .today
             // #1862: the Today Coach card's launcher hands off here, so the send/stream/consent surface
             // stays in exactly one place.
             case .coach: selection = .coach
@@ -400,6 +414,8 @@ struct RootView: View {
             // A feature introduction in the bell: the Settings pane, which lists Lab.
             case .lab: selection = .settings
             case .backupSync: selection = .backupSync
+            // The guide page is iOS-only; macOS lands on Settings, which lists Help.
+            case .howItWorks: selection = .settings
             case nil: break
             }
             if dest != nil { router.requestedDestination = nil }
@@ -550,6 +566,7 @@ struct RootView: View {
         case .automation: AutomationsView()
         case .smartAlarm: SmartAlarmView()
         case .powerSaving: PowerSavingView()
+        case .roadmap: ProjectHubView()
         case .settings: settingsDetail
         case .testCentre: TestCentreView()
         }

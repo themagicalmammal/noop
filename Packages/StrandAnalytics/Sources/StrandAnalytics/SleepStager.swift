@@ -165,6 +165,21 @@ public enum SleepStager {
     /// stillness keeps a near-waking HR, so only a block that dips clearly (a true second sleep) survives.
     public static let morningReonsetRestingHRMult: Double = 0.90
 
+    // MARK: - H9 evening-stillness nap suppression (DX23876/noop#60)
+
+    // The evening twin of H7: a long still stretch on the sofa before bed (reading, a film) became a separate
+    // "sleep" when it ended more than `nightContinuationGapMin` before the real night, because a window centred
+    // after 20:00 counts as overnight and skips the daytime guard. H9 holds an evening block that a LONGER sleep
+    // follows within `eveningStillnessWindowMin` to the suspected-morning-stillness bar: long enough, a real
+    // dip, then the strap's own "asleep" band state or the deeper re-onset dip. The first half of a genuinely
+    // split night dips far below the day's median and keeps its place.
+
+    /// Local hour (inclusive) from which a block's centre counts as evening; evening runs to midnight.
+    public static let eveningBandStartHour: Int = 20
+    /// A longer sleep that begins within this many minutes after an evening block ends makes the block suspected
+    /// pre-bed stillness.
+    public static let eveningStillnessWindowMin: Int = 180
+
     /// The persisted v18 BAND sleep_state value that means "asleep" (Interpreter's `(sb>>4)&3`: 0 wake /
     /// 1 still / 2 asleep / 3 up). The strap's OWN scored band state — an independent anchor we CONSUME to
     /// confirm a borderline morning re-onset (H7) without re-deriving anything. (#531 / H8 consume)
@@ -393,6 +408,29 @@ public enum SleepStager {
             if g > mx { mx = g }
         }
         return mx
+    }
+
+    /// The hours a day's night can occupy, either side of its local midnight: noon before the day
+    /// through noon on it. Wide enough for any ordinary night, whatever time the wearer went to bed;
+    /// someone who sleeps through an afternoon falls outside it and is read as a day without a night,
+    /// the same answer the engine gave before this existed.
+    public static let nightSpanSeconds = 12 * 3_600
+
+    /// How many gravity rows lie in the night THIS day owns.
+    ///
+    /// The day's read window is 54 hours wide (`dayStart − 30 h` through the night, `StreamReadCap`),
+    /// because the streams either side of a night are needed to score it. "Is there motion to stage this
+    /// night with" is a different question, and counting the window answers it wrongly: gravity reaches
+    /// the store only through the history offload, so a strap whose offload stalls keeps rows from the day
+    /// before yesterday in the window while the night itself has none. Every following night then scored
+    /// as nothing at all, because the heart-rate-only fallback is gated on there being no motion and the
+    /// window said there was some (#2890, reported 2026-11-17).
+    ///
+    /// Unsorted input is counted correctly: the store hands rows ascending, but the count must not depend
+    /// on that.
+    public static func nightMotionRows(_ grav: [GravitySample], dayStart: Int) -> Int {
+        let low = dayStart - nightSpanSeconds, high = dayStart + nightSpanSeconds
+        return grav.reduce(into: 0) { n, g in if g.ts >= low && g.ts <= high { n += 1 } }
     }
 
     /// True when gravity is too sparse for the gravity-only spine to be trusted across gaps:
@@ -662,7 +700,8 @@ public enum SleepStager {
     /// reach them with `@testable`, and nothing outside should be building its own spine.
     public static func hrOnlySessions(day: String, hr: [HRSample], rr: [RRInterval], resp: [RespSample],
                                       minMinutes: Int = minSleepMin,
-                                      traceSink: ((String) -> Void)? = nil) -> [SleepSession] {
+                                      traceSink: ((String) -> Void)? = nil,
+                                      stagingRecipe: StagingRecipe = .standard) -> [SleepSession] {
         let hrS = hr.sorted { $0.ts < $1.ts }
         // ONE sort of the bpm axis, reused for the anchor and for the spread the trace reports.
         let sortedBpm = hrS.map { Double($0.bpm) }.sorted()
@@ -688,8 +727,8 @@ public enum SleepStager {
             if p.stage != "sleep" { continue }
             longestSleepS = max(longestSleepS, p.end - p.start)
             if (p.end - p.start) < minMinutes * 60 { continue }
-            let stages = SleepStagerV2.stageSession(start: p.start, end: p.end, grav: [],
-                                                    hr: hrS, rr: rrS, resp: resp)
+            let stages = stageV2Family(stagingRecipe, start: p.start, end: p.end, grav: [],
+                                       hr: hrS, rr: rrS, resp: resp)
             staged += 1
             if stages.isEmpty { continue }
             // #1884: MEASURED, not nilled. The bounds here are inferred from heart rate, which is why
@@ -1069,6 +1108,35 @@ public enum SleepStager {
         return hour >= daytimeBandStartHour && hour < daytimeBandEndHour
     }
 
+    /// True when the run's CENTRE, in local time, lies between `eveningBandStartHour` and midnight (H9, #60).
+    static func isEveningCenter(_ p: Period, tzOffsetSeconds: Int) -> Bool {
+        let center = p.start + (p.end - p.start) / 2
+        let secOfDay = ((center + tzOffsetSeconds) % secondsPerDay + secondsPerDay) % secondsPerDay
+        return secOfDay / 3_600 >= eveningBandStartHour
+    }
+
+    /// The start of the night that follows an evening block (H9, #60): the first later sleep run that is longer
+    /// than `p` and begins after the continuation gap but within `eveningStillnessWindowMin`. Nil when none does.
+    static func followingNightStart(after p: Period, runs: [Period]) -> Int? {
+        let gap = nightContinuationGapMin * 60, window = eveningStillnessWindowMin * 60
+        return runs.first { r in
+            r.stage == "sleep" && r.start - p.end > gap && r.start - p.end <= window
+                && (r.end - r.start) > (p.end - p.start)
+        }?.start
+    }
+
+    /// H9 (#60): true = KEEP. An evening block the night follows (`nightStart`) must clear the daytime guard and
+    /// then show the strap's own "asleep" state or the deeper re-onset dip, as suspected morning stillness does.
+    /// Without a following night it is untouched.
+    static func passesEveningStillnessGuard(_ p: Period, restingHR: Int?, baseline: Double?, nightStart: Int?,
+                                            bandSleepState: [(ts: Int, state: Int)] = []) -> Bool {
+        guard nightStart != nil else { return true }
+        if !passesDaytimeGuard(p, restingHR: restingHR, baseline: baseline) { return false }
+        if bandStateConfirmsAsleep(p, bandSleepState: bandSleepState) { return true }
+        guard let baseline = baseline, let resting = restingHR else { return false }
+        return Double(resting) <= baseline * morningReonsetRestingHRMult
+    }
+
     /// True when a run's ONSET (start), in LOCAL time, falls OUTSIDE the daytime band — i.e.
     /// the sleep began at night, not during the day. Anchors a continuous-sleep chain: only a
     /// chain that began overnight may carry its tail past the daytime-band start (a late wake).
@@ -1416,7 +1484,8 @@ public enum SleepStager {
                                    useSleepStagerV2: Bool = false,
                                    sleepHRBaseline: Double? = nil,
                                    traceSink: ((String) -> Void)? = nil,
-                                   method: Method? = nil) -> [SleepSession] {
+                                   method: Method? = nil,
+                                   stagingRecipe: StagingRecipe = .standard) -> [SleepSession] {
         let method = method ?? (useSleepStagerV2 ? .v2 : .v1)
         // Sleep & Rest test mode only: when a trace is requested we MUST run the live ladder, not a
         // memoized result, so each gate verdict is emitted for THIS night. The trace is side-effect-
@@ -1427,6 +1496,7 @@ public enum SleepStager {
             return detectSleepUncached(hr: hr, rr: rr, resp: resp, gravity: gravity,
                                        tzOffsetSeconds: tzOffsetSeconds, wristOff: wristOff,
                                        bandSleepState: bandSleepState, method: method,
+                                       stagingRecipe: stagingRecipe,
                                        sleepHRBaseline: sleepHRBaseline, traceSink: traceSink)
         }
         // v7.0.2 perf (#707): the single heaviest analytics call — it sorts the dense full-day gravity
@@ -1449,11 +1519,13 @@ public enum SleepStager {
             wristOff: StreamFingerprint.of(wristOff, ts: { $0.start }, quant: { $0.end }),
             band: StreamFingerprint.of(bandSleepState, ts: { $0.ts }, quant: { $0.state }),
             method: method,
+            recipe: stagingRecipe,
             sleepHRBaseline: sleepHRBaseline)
         return detectSleepCache.value(key) {
             detectSleepUncached(hr: hr, rr: rr, resp: resp, gravity: gravity,
                                 tzOffsetSeconds: tzOffsetSeconds, wristOff: wristOff,
                                 bandSleepState: bandSleepState, method: method,
+                                stagingRecipe: stagingRecipe,
                                 sleepHRBaseline: sleepHRBaseline, traceSink: nil)
         }
     }
@@ -1464,6 +1536,7 @@ public enum SleepStager {
         let tz: Int
         let wristOff: StreamFingerprint; let band: StreamFingerprint
         let method: Method
+        let recipe: StagingRecipe
         let sleepHRBaseline: Double?
     }
     /// ≈ the number of distinct days in a scoring window; FIFO-evicted, holds only small session arrays.
@@ -1478,6 +1551,7 @@ public enum SleepStager {
                                             wristOff: [(start: Int, end: Int)],
                                             bandSleepState: [(ts: Int, state: Int)],
                                             method: Method,
+                                            stagingRecipe: StagingRecipe = .standard,
                                             sleepHRBaseline: Double? = nil,
                                             traceSink: ((String) -> Void)? = nil) -> [SleepSession] {
         let grav = gravity.sorted { $0.ts < $1.ts }
@@ -1701,9 +1775,21 @@ public enum SleepStager {
                     detail: "daytime=true restingHR=\(resting ?? -1) baseline=\(baseline.map { Int($0) } ?? -1) nightTail=false"))
                 continue
             }
+            // H9 (#60): an evening block that the real night follows is held to the morning-stillness bar, so a
+            // still evening on the sofa is not kept as sleep.
+            if !isDaytime, !isNightTail, isEveningCenter(p, tzOffsetSeconds: tzOffsetSeconds),
+               let nightStart = followingNightStart(after: p, runs: runs),
+               !passesEveningStillnessGuard(p, restingHR: resting, baseline: baseline, nightStart: nightStart,
+                                            bandSleepState: bandSleepState) {
+                traceSink?(GateTrace.runLine(index: runIndex, startTs: p.start, endTs: p.end,
+                    verdict: .dropped, gate: "eveningStillness",
+                    detail: "restingHR=\(resting ?? -1) baseline=\(baseline.map { Int($0) } ?? -1) "
+                        + "nightGapMin=\((nightStart - p.end) / 60)"))
+                continue
+            }
             let rawStages = method.usesV2Stages
-                ? SleepStagerV2.stageSession(start: p.start, end: p.end, grav: grav,
-                                             hr: hrS, rr: rrS, resp: respS)
+                ? stageV2Family(stagingRecipe, start: p.start, end: p.end, grav: grav,
+                                hr: hrS, rr: rrS, resp: respS)
                 : stageSession(start: p.start, end: p.end, grav: grav,
                                hr: hrS, rr: rrS, resp: respS)
             // Band sleep_state WAKE-veto: recover INTERIOR false-wake epochs the strap's OWN band

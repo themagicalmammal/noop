@@ -17,6 +17,8 @@ struct TrainingHubView: View {
     @EnvironmentObject private var repo: Repository
     @StateObject private var model = TrainingHubModel()
     @State private var showingStarterPlans = false
+    /// The page's own title has scrolled up under the floating back button (new design, iOS).
+    @State private var headerUnderBar = false
     @State private var showingStart = false
     @State private var showingSchedule = false
     @State private var showingLibrary = false
@@ -128,6 +130,9 @@ struct TrainingHubView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: NoopMetrics.sectionGap) {
                     header
+                        #if os(iOS)
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).minY < 100 } action: { headerUnderBar = $0 }
+                        #endif
                     if !model.loaded {
                         GoalsContextCard(context: .training)
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
@@ -140,16 +145,22 @@ struct TrainingHubView: View {
                         routinesCard
                         recentCard
                         TrainingActivityHeatmap(days: model.activityDays)
-                        TrainingMuscleMapCard(history: model.resolvedHistory)
+                        // Under the new design the muscle map lives on its own page (Strength › Muscles), reached
+                        // from the rows below; a second full map here repeated it (design review 2026-11-28).
+                        if !forgeHubSkin { TrainingMuscleMapCard(history: model.resolvedHistory) }
                         analysisCard
                     }
                     DemoScrollBottomAnchor()
                 }
-        #if os(iOS)
-        .modifier(StatusBarContentFade())
-        #endif
                 .padding(NoopMetrics.screenPadding)
             }
+            #if os(iOS)
+            // On the scroll view, not on its content: on the content the fade scrolled away with it and the page ran
+            // under the clock and the back button. Under the new design it reaches below the floating back button,
+            // which has no bar of its own, once the title has scrolled up there; at rest the title keeps its place
+            // (design review 2026-11-28).
+            .modifier(StatusBarContentFade(extraTop: NoopVisualStyle.skin == .forge && headerUnderBar ? 52 : 0))
+            #endif
             .forgeScreenBackground()
             #if DEBUG
             // Analysis migration required: no. This only lets screenshot QA reach the existing end
@@ -527,11 +538,12 @@ struct TrainingHubView: View {
             .buttonStyle(.plain)
             .accessibilityHint(Text("Routine options"))
             Button { start([routine]) } label: {
+                // The Training tab's own colour, as its other start buttons (one colour per place).
                 Image(systemName: "play.fill")
                     .font(StrandFont.subhead)
-                    .foregroundStyle(StrandPalette.forgeOnAccent)
+                    .foregroundStyle(StrandPalette.forgeOnTrainingAccent)
                     .frame(width: 44, height: 44)
-                    .background(StrandPalette.forgeAccent, in: Circle())
+                    .background(StrandPalette.forgeTrainingAccent, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Start \(routine.title)"))
@@ -1017,7 +1029,11 @@ struct StrengthWorkoutSummaryView: View {
         NoopCard {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: NoopMetrics.gap)],
                       alignment: .leading, spacing: NoopMetrics.gap) {
-                fact("Elapsed", duration(summary.elapsedDurationS))
+                // The time beside "Active" above, shown only when pauses made it longer: two equal times
+                // in one summary read as two different facts.
+                if summary.elapsedDurationS - summary.activeDurationS >= 60 {
+                    fact("Elapsed", duration(summary.elapsedDurationS))
+                }
                 fact("Warm-up sets", summary.warmupSetCount.formatted())
                 fact("Exercises", summary.exerciseCount.formatted())
                 if summary.loadedVolumeKg > 0 { fact("Loaded volume", volume(summary.loadedVolumeKg)) }
@@ -1160,7 +1176,10 @@ struct StrengthWorkoutSummaryView: View {
                         }
                         ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { index, set in
                             HStack(spacing: 8) {
-                                Text(set.phase == .warmup ? "W" : (index + 1).formatted())
+                                // Numbered as in the logger: working sets from one, warm-ups as W.
+                                Text(set.phase == .warmup ? "W"
+                                     : NativeWorkoutEngine.workingSetNumber(of: index, in: exercise.sets)
+                                        .map { $0.formatted() } ?? "—")
                                     .font(StrandFont.caption.weight(.bold)).frame(width: 22)
                                     .foregroundStyle(set.phase == .warmup ? StrandPalette.textTertiary
                                                                           : StrandPalette.textSecondary)
@@ -1313,8 +1332,9 @@ struct StrengthWorkoutSummaryView: View {
         loadedPhysiology = true
     }
 
+    /// "3 min" or "1 hr, 5 min" in the reader's language. "0:03" read as three seconds as easily as minutes.
     private func duration(_ seconds: Int) -> String {
-        Duration.seconds(max(0, seconds)).formatted(.time(pattern: .hourMinute))
+        Duration.seconds(max(60, seconds)).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
     }
 
     private func volume(_ kilograms: Double) -> String {
@@ -1433,8 +1453,15 @@ struct NativeWorkoutLoggerView: View {
     @State private var plateRequest: TrainingPlateRequest?
     @State private var replacementExerciseId: UUID?
     @State private var confirmingPartialFinish = false
+    /// The finish sheet, where the session is rated before it is saved. Android has asked since its
+    /// logger was written; this screen saved with no rating at all, and the only screen that did ask
+    /// (`LiftSessionView`) is not reachable from anywhere (2026-11-20).
+    @State private var finishing = false
+    @State private var sessionRpe: Double?
     @State private var confirmingDiscard = false
     @FocusState private var focusedSetField: TrainingSetField?
+    /// What is typed into the focused decimal field, kept as typed until focus moves on.
+    @State private var typedDecimals: [TrainingSetField: String] = [:]
     @State private var historyRequest: TrainingHistoryRequest?
     @State private var effortRequest: EffortPickerRequest?
     @State private var restRequest: TrainingRestRequest?
@@ -1507,6 +1534,8 @@ struct NativeWorkoutLoggerView: View {
                 // their exercises every set and stay put, which would otherwise jump on every check.
                 // The pad covers the lower half; the row being typed moves to the middle.
                 .onChangeCompat(of: focusedSetField) { field in
+                    // A field starts from its stored value each time it gains focus.
+                    typedDecimals.removeAll()
                     guard let field else { return }
                     withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(field.setId, anchor: .center) }
                 }
@@ -1609,15 +1638,16 @@ struct NativeWorkoutLoggerView: View {
             .alert("Workout", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(model.errorMessage ?? "") }
-            .confirmationDialog("Incomplete sets", isPresented: $confirmingPartialFinish,
-                                titleVisibility: .visible) {
-                Button("Finish completed sets", role: .destructive) { finishNow() }
+            .sheet(isPresented: $finishing) { finishSheet }
+            // Alerts, not confirmation dialogs: on a phone with iOS 26 a dialog on this long view became a
+            // popover pointing at whatever row sat near the top, nowhere near the button that asked.
+            .alert("Incomplete sets", isPresented: $confirmingPartialFinish) {
+                Button("Save completed sets") { finishing = true }
                 Button("Keep logging", role: .cancel) {}
             } message: {
                 Text("Some sets are incomplete. Only completed sets will be saved.")
             }
-            .confirmationDialog("Discard this workout?", isPresented: $confirmingDiscard,
-                                titleVisibility: .visible) {
+            .alert("Discard this workout?", isPresented: $confirmingDiscard) {
                 Button("Discard workout", role: .destructive) { discardNow() }
                 Button("Keep logging", role: .cancel) {}
             } message: {
@@ -1625,7 +1655,10 @@ struct NativeWorkoutLoggerView: View {
             }
             .onChange(of: model.watchFinishRequested) { requested in
                 guard requested else { return }
-                requestFinish()
+                // From the watch the session ends where the wearer pressed it. Opening the rating sheet on
+                // the phone would leave the workout hanging on a screen they are not looking at, so this
+                // path saves without a rating, as it did before the sheet existed.
+                finishNow()
             }
             .onChange(of: scenePhase) { phase in
                 if phase == .active { model.appReturnedToForeground() }
@@ -1641,7 +1674,10 @@ struct NativeWorkoutLoggerView: View {
                 for index in 0..<min(3, model.draft.exercises[1].sets.count) { model.toggleSet(exerciseIndex: 1, setIndex: index) }
             }
             #endif
-            .onAppear { TrainingRestNotification.loggerOnScreen = true }
+            .onAppear {
+                TrainingRestNotification.loggerOnScreen = true
+                TrainingRestNotification.requestPermissionIfUndetermined()
+            }
             .onDisappear { TrainingRestNotification.loggerOnScreen = false }
             .onAppear {
                 guard !model.isRetrospective else { return }
@@ -2458,7 +2494,8 @@ struct NativeWorkoutLoggerView: View {
             } label: {
                 let prefix = set.effort?.scale == .rir ? "R" : ""
                 EffortBadge(text: prefix + (set.effort?.value.formatted(.number.precision(.fractionLength(0...1))) ?? "—"),
-                            color: set.effort.map { EffortChoice.color(for: $0) })
+                            color: set.effort.map { EffortChoice.color(for: $0) },
+                            onInset: isNextSet && forgeSkin)
                     .frame(width: SetColumns.effort, height: 32)
             }
             .buttonStyle(.plain)
@@ -2668,12 +2705,25 @@ struct NativeWorkoutLoggerView: View {
         return TrainingPreferences.weightStep(for: equipment)
     }
 
-    /// Typed entry commits when the field loses focus or the keyboard's Done button is pressed; the
-    /// number format follows the reader's locale, including its decimal separator.
+    /// While the field has focus it shows exactly what was typed, so "12." stays on the screen on the way
+    /// to "12.5". A field bound to the number re-rendered "12." as "12" after each keystroke and "12.5"
+    /// became 125 (tester report 2026-11-28). Every keystroke that reads as a number is stored at once,
+    /// with "," and "." both taken as the decimal separator, whichever the keypad offers. Without focus
+    /// the field shows the stored value in the reader's locale, without grouping, so an edit cannot read
+    /// a thousands separator as a decimal one.
     private func decimalField(_ value: Double?, field: TrainingSetField, suggested: Bool = false,
                               onCommit: @escaping (Double?) -> Void) -> some View {
-        TextField("—", value: Binding(get: { value }, set: { onCommit($0) }),
-                  format: .number.precision(.fractionLength(0...2)))
+        let stored = value.map { $0.formatted(.number.grouping(.never).precision(.fractionLength(0...2))) } ?? ""
+        return TextField("—", text: Binding(
+            get: { focusedSetField == field ? (typedDecimals[field] ?? stored) : stored },
+            set: { typed in
+                typedDecimals[field] = typed
+                if typed.trimmingCharacters(in: .whitespaces).isEmpty {
+                    onCommit(nil)
+                } else if let number = LiftFormat.number(typed) {
+                    onCommit(number)
+                }
+            }))
             .trainingNumberKeyboard(decimal: true)
             .focused($focusedSetField, equals: field)
 
@@ -2838,18 +2888,32 @@ struct NativeWorkoutLoggerView: View {
                 model.setReps(exerciseIndex: exerciseIndex, setIndex: setIndex, reps: reps)
             }
         } label: {
-            Text(previous.map { TrainingSetText.cell($0, mode: mode, unilateral: unilateral, unit: weightUnit) } ?? "—")
-                .font(StrandFont.caption.monospacedDigit())
-                .foregroundStyle(StrandPalette.textTertiary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(minWidth: SetColumns.previous, maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
+            VStack(spacing: 0) {
+                Text(previous.map { TrainingSetText.cell($0, mode: mode, unilateral: unilateral, unit: weightUnit) } ?? "—")
+                // Last time's effort under its numbers, on the scale of the effort badge beside it.
+                if let effort = previousEffort(previous) {
+                    Text(verbatim: TrainingSetText.effort(effort))
+                }
+            }
+            .font(StrandFont.caption.monospacedDigit())
+            .foregroundStyle(StrandPalette.textTertiary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(minWidth: SetColumns.previous, maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(previous == nil || set.isCompleted)
         .accessibilityLabel(Text("Last time"))
-        .accessibilityValue(Text(previous.map { previousSetSummary($0, mode: mode, unilateral: unilateral) } ?? "—"))
+        .accessibilityValue(Text(verbatim: [previous.map { previousSetSummary($0, mode: mode, unilateral: unilateral) } ?? "—",
+                                            previousEffort(previous).map(TrainingSetText.effort)]
+            .compactMap { $0 }.joined(separator: ", ")))
+    }
+
+    /// Last time's effort on the scale the wearer reads now (RIR is 10 − RPE), nil when the effort column is off.
+    private func previousEffort(_ previous: TrainingPerformanceHistory.PerformedSet?) -> TrainingEffortRating? {
+        guard effortPreference != .off, let effort = previous?.effort else { return nil }
+        return effort.converted(to: effortPreference == .rir ? .rir : .rpe)
     }
 
     /// Rest, note and progression as one row of small buttons above the sets.
@@ -2995,7 +3059,44 @@ struct NativeWorkoutLoggerView: View {
         if validation.state == .partial {
             confirmingPartialFinish = true
         } else {
-            finishNow()
+            finishing = true
+        }
+    }
+
+    /// Rating the session before it is saved, as Android's own finish sheet asks: the question, the
+    /// rating as badges to tap, what session RPE is for, and what saving adds to the week's goals.
+    ///
+    /// One way out. A separate "Skip" would save in exactly the same way and read as a second choice,
+    /// which is why the older lift sheet dropped its own; no rating chosen is simply no rating.
+    private var finishSheet: some View {
+        ScreenScaffold(title: "Finish session",
+                       subtitle: "One number for the whole session, so a leg day can be compared with a run.") {
+            VStack(alignment: .leading, spacing: NoopMetrics.sectionGap) {
+                NoopCard {
+                    VStack(alignment: .leading, spacing: NoopMetrics.gap) {
+                        Text("How hard was the whole session? (1–10)").strandOverline()
+                        SessionEffortPicker(value: $sessionRpe)
+                        Text("This is session RPE. Multiplied by the session's length it gives session load — the one figure that compares across completely different training.")
+                            .font(StrandFont.footnote)
+                            .foregroundStyle(StrandPalette.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                GoalSessionPreviewNote(
+                    row: WorkoutRow(startTs: model.draft.startedAt,
+                                    endTs: Int(Date().timeIntervalSince1970),
+                                    sport: "Strength Training", source: "native-training",
+                                    durationS: Date().timeIntervalSince1970 - Double(model.draft.startedAt),
+                                    energyKcal: nil, avgHr: nil, maxHr: nil, strain: nil, distanceM: nil,
+                                    zonesJSON: nil, notes: nil, steps: nil),
+                    workingSets: NativeWorkoutEngine.completionValidation(for: model.draft).completedSetCount)
+                Button("Save session") {
+                    model.sessionRPE = sessionRpe
+                    finishing = false
+                    finishNow()
+                }
+                .buttonStyle(.noopPrimary)
+            }
         }
     }
 
@@ -3394,6 +3495,14 @@ private extension View {
     func trainingNumberKeyboard(decimal: Bool) -> some View {
         #if os(iOS)
         keyboardType(decimal ? .decimalPad : .numberPad)
+            // A tap on a set's number selects it, so the next digits replace it. Without this the cursor
+            // landed where the finger did and digits went in beside the old value: "6" became "56" or "556"
+            // repetitions, and the logger copied that into every later set (simulator walk-through 2026-11-27).
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                guard let field = note.object as? UITextField,
+                      field.keyboardType == .decimalPad || field.keyboardType == .numberPad else { return }
+                DispatchQueue.main.async { field.selectAll(nil) }
+            }
         #else
         self
         #endif

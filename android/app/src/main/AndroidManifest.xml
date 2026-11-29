@@ -129,6 +129,7 @@
     <uses-permission android:name="android.permission.health.WRITE_DISTANCE" />
     <uses-permission android:name="android.permission.health.READ_VO2_MAX" />
     <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_WEIGHT" />
     <uses-permission android:name="android.permission.health.READ_BODY_FAT" />
     <uses-permission android:name="android.permission.health.READ_LEAN_BODY_MASS" />
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
@@ -196,7 +197,8 @@
           point is split into two <activity-alias> elements below (.IconDefault / .IconNavy), each
           carrying the LAUNCHER filter and a different launcher icon. Settings → "App Icon" enables
           exactly one alias at runtime via PackageManager.setComponentEnabledSetting, which is what
-          lets the user swap the machined-titanium and blued-titanium icons without a reinstall. The
+          lets the user swap the two icons without a reinstall, as iOS swaps `AppIcon` for
+          `AppIcon-Navy`; both are cut from that same iOS artwork (2026-11-19). The
           activity stays exported so the enabled alias can target it. (#v3-titanium-gold)
         -->
         <activity
@@ -218,8 +220,8 @@
 
         <!--
           Launcher icon aliases. Exactly one is ever enabled (see SettingsScreen "App Icon"):
-            .IconDefault — machined-titanium icon (@mipmap/ic_launcher), enabled by default.
-            .IconNavy    — blued/dark-blue titanium icon (@mipmap/ic_launcher_navy), disabled.
+            .IconDefault — the Forge mark on stone (@mipmap/ic_launcher), enabled by default.
+            .IconNavy    — the gold loop on navy (@mipmap/ic_launcher_navy), disabled.
           Both target MainActivity and carry the MAIN/LAUNCHER filter, so whichever is enabled is the
           one home-screen entry point. Toggling them is what re-paints the launcher icon at runtime.
         -->
@@ -277,7 +279,7 @@
              gated by the Notifications-screen settings. Does nothing until access is granted + enabled. -->
         <service
             android:name="com.noop.notif.NoopNotificationListener"
-            android:label="NOOP wrist alerts"
+            android:label="@string/notif_listener_label"
             android:exported="false"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
@@ -362,7 +364,7 @@
         <receiver
             android:name="com.noop.widget.CoachBriefWidgetReceiver"
             android:exported="true"
-            android:label="Coach Brief">
+            android:label="@string/widget_coach_brief_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -370,6 +372,217 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/coach_brief_widget_info" />
         </receiver>
+
+
+        <!-- 2026-11-28: the iPhone's fitness and day widgets Android lacked (FitnessWidgets.kt, DayWidgets.kt). -->
+        <receiver
+            android:name="com.noop.widget.SleepFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_sleep">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_sleep_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.HrvFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_hrv">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_hrv_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.RestingHrFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_rhr">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_rhr_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.ChargeWeekFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_charge_week">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_charge_week_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.EffortWeekFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_effort_week">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_effort_week_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.StepsFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_steps">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_steps_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.WeightFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_weight">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_weight_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.WorkoutsFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_workouts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_workouts_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.ConsistencyFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_consistency">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_consistency_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.VitalsFitnessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_vitals">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_fitness_vitals_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.RingsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_rings">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_rings_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.ForgeTodayWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_forge_today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_forge_today_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.EnergyWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_energy">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_energy_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.FoodWidgetReceiver"
+            android:exported="true"
+            android:label="@string/fw_name_food">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_food_info" />
+        </receiver>
+
+        <!-- Owner decisions 2026-11-26: the four weight widgets (iOS WeightTrackerWidgets) and their colour choice. -->
+        <receiver
+            android:name="com.noop.widget.WeightTrendWidgetReceiver"
+            android:exported="true"
+            android:label="@string/wt_widget_name_trend">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weight_trend_widget_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.WeightMonthWidgetReceiver"
+            android:exported="true"
+            android:label="@string/wt_widget_name_month">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weight_month_widget_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.WeightFiguresWidgetReceiver"
+            android:exported="true"
+            android:label="@string/wt_widget_name_figures">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weight_figures_widget_info" />
+        </receiver>
+        <receiver
+            android:name="com.noop.widget.WeightEventWidgetReceiver"
+            android:exported="true"
+            android:label="@string/wt_widget_name_event">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weight_event_widget_info" />
+        </receiver>
+        <activity
+            android:name="com.noop.widget.WeightWidgetConfigureActivity"
+            android:exported="true"
+            android:theme="@style/Theme.NOOP">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <!-- Parity plan 2.3: the goals widget (iOS NOOPGoalWidget), drawn from what the app stored. -->
         <receiver

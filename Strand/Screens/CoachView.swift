@@ -298,11 +298,16 @@ struct CoachView: View {
         // rebuild mid-flight cannot send it twice, and gated on `isConfigured` so an unconfigured handoff
         // (which the launcher does not produce, but a future caller might) degrades to showing setup
         // rather than a failed request.
+        //
+        // Sent through `startSend`, the engine's own task, never awaited here: clearing `pendingPrompt` changes this
+        // task's id, and SwiftUI cancels a `.task(id:)` whose id changes, so an awaited send was cancelled before
+        // its request left. The question then sat in the chat with no answer (found 2026-11-22: every "ask the
+        // coach" button on a page).
         .task(id: coach.pendingPrompt) {
             guard let prompt = coach.pendingPrompt, !prompt.isEmpty else { return }
             coach.pendingPrompt = nil
             guard coach.isConfigured else { return }
-            await coach.send(prompt)
+            coach.startSend(prompt)
         }
         // Tapping the daily check-in notification (routed here by RootTabView) runs a real check-in —
         // a look BACK at what happened, not a re-run of the morning brief. Its own once-a-day lock.
@@ -391,8 +396,14 @@ struct CoachView: View {
     /// The chat's title: a named conversation wins, else the coach's own name.
     private var headerTitle: String {
         coach.activeConversation?.title.isEmpty == false
-            ? coach.activeConversation!.title
+            ? Self.shownTitle(coach.activeConversation!.title)
             : identityStore.identity.name
+    }
+
+    /// A conversation's title as shown. The engine stores the English placeholder "New chat" for a chat nobody
+    /// named yet; shown as stored it read English in every other language.
+    static func shownTitle(_ stored: String) -> String {
+        stored.isEmpty || stored == "New chat" ? String(localized: "New chat") : stored
     }
 
     /// One compact glass row instead of a button bar stacked over a 64pt centred avatar. The old header
@@ -436,7 +447,7 @@ struct CoachView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(coach.activeConversation?.title.isEmpty == false
-                                 ? coach.activeConversation!.title
+                                 ? Self.shownTitle(coach.activeConversation!.title)
                                  : String(localized: "\(identityStore.identity.name), your coach"))
 
             // The plan book. The dot means something is waiting for YOUR answer — the coach can propose,
@@ -568,10 +579,12 @@ struct CoachView: View {
                     //
                     // Only after a FINISHED reply, never mid-stream: chips appearing under half an answer
                     // invite a tap that discards the rest of it.
-                    if coach.messages.isEmpty {
-                        suggestionChips.padding(.top, 4)
-                    } else if !coach.cardSuggestions.isEmpty {
+                    // A page's own suggestions (the header button, `openedFromPage`) beat the general
+                    // starter set even in an empty thread: they are about what the person was looking at.
+                    if !coach.cardSuggestions.isEmpty {
                         cardSuggestionChips.padding(.top, 4)
+                    } else if coach.messages.isEmpty {
+                        suggestionChips.padding(.top, 4)
                     } else if showsFollowUpChips {
                         suggestionChips.padding(.top, Self.groupGap)
                             .transition(.opacity)
@@ -782,6 +795,8 @@ struct CoachView: View {
                     Spacer(minLength: 0)
                 }
             } else if !message.text.isEmpty {
+                // The coach's "Show me" marker (`HelpCatalog`) never shows as text; it becomes a button below.
+                let shown = HelpCatalog.split(message.text)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 8) {
                         assistantGutter(groupStart: groupStart)
@@ -792,11 +807,11 @@ struct CoachView: View {
                             // swap isn't visible. See CoachStreamingText.swift.
                             if isStreaming(message) {
                                 HStack(alignment: .bottom, spacing: 3) {
-                                    CoachStreamingText(text: message.text, animated: !reduceMotion)
+                                    CoachStreamingText(text: shown.text, animated: !reduceMotion)
                                     CoachStreamCaret(animated: !reduceMotion)
                                 }
                             } else {
-                                Markdown(message.text)
+                                Markdown(shown.text)
                                     .markdownTheme(.strand)
                                     .textSelection(.enabled)
                             }
@@ -814,8 +829,8 @@ struct CoachView: View {
                             .padding(.vertical, 4)
                             .frame(maxWidth: Self.readingWidth, alignment: .leading)
                             .contextMenu {
-                                copyButton(message.text)
-                                shareButton(message.text)
+                                copyButton(shown.text)
+                                shareButton(shown.text)
                                 if isLastAssistant(message) {
                                     Button { coach.regenerate() } label: {
                                         Label("Regenerate", systemImage: "arrow.clockwise")
@@ -833,7 +848,19 @@ struct CoachView: View {
                         Spacer(minLength: 0)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Coach said: \(message.text)")
+                    .accessibilityLabel("Coach said: \(shown.text)")
+
+                    #if os(iOS)
+                    if let topic = shown.topic, let target = topic.target, !isStreaming(message) {
+                        Button { navRouter.open(help: target) } label: {
+                            Label("Show me", systemImage: "arrow.right.circle.fill")
+                                .font(StrandFont.footnote.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .padding(.leading, Self.assistantAvatarSize + 8)
+                        .accessibilityHint(Text(topic.title))
+                    }
+                    #endif
 
                     // "The coach got in touch" — a brief, a nudge or the weekly review looks exactly like
                     // an answer otherwise, so an unprompted message reads as a reply to a question the
@@ -1053,6 +1080,7 @@ struct CoachView: View {
         case .proposePlan:             Text("A session proposed for you to accept or change")
         case .proposeGoalSetup:        Text("A goal and routines prepared for your review")
         case .proposeDietChange:       Text("A change to your diet plan, waiting on the plan page")
+        case .foodLog:                 Text("What you logged eating, its notes and goals")
         case .showCard:                Text("One of your own figures, shown as a card")
         case .findHevyExercises:       Text("The exercises in your Hevy catalogue")
         case .hevyRoutines:            Text("The routines saved in your Hevy account")
@@ -1634,7 +1662,9 @@ extension View {
     /// Present the Coach chat over a screen: fullScreenCover on iOS, a sheet on macOS (no
     /// fullScreenCover there). The engine is passed in (a `View` extension can't read the caller's
     /// @EnvironmentObject) and re-injected so the presented chat inherits it. Used by the Today entries.
-    @ViewBuilder func coachCover(isPresented: Binding<Bool>, coach: AICoachEngine) -> some View {
+    /// `halfSheet` (the redesign, owner 2026-11-21) opens it as a sheet that comes up halfway and pulls to full
+    /// height, so the page the question is about stays in sight.
+    @ViewBuilder func coachCover(isPresented: Binding<Bool>, coach: AICoachEngine, halfSheet: Bool = false) -> some View {
         let content = NavigationStack {
             CoachView()
                 .environmentObject(coach)
@@ -1648,10 +1678,22 @@ extension View {
                     }
                 }
         }
+        // A header's page frames only the questions asked while the chat it opened is up. What arrived while the
+        // chat was open (a brief written as it opened) has been seen, so the unread dot does not outlive it.
+        let closed = {
+            coach.clearEntryPage()
+            coach.markCoachMessagesSeen()
+        }
         #if os(iOS)
-        self.fullScreenCover(isPresented: isPresented) { content }
+        if halfSheet {
+            self.sheet(isPresented: isPresented, onDismiss: closed) {
+                content.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            }
+        } else {
+            self.fullScreenCover(isPresented: isPresented, onDismiss: closed) { content }
+        }
         #else
-        self.sheet(isPresented: isPresented) { content }
+        self.sheet(isPresented: isPresented, onDismiss: closed) { content }
         #endif
     }
 }

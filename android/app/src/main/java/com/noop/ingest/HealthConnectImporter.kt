@@ -27,6 +27,7 @@ import com.noop.analytics.FitnessAgeEngine
 import com.noop.analytics.HydrationStore
 import com.noop.analytics.RouteMath
 import com.noop.data.AppleDaily
+import com.noop.data.AppleStepHour
 import com.noop.data.DailyMetric
 import com.noop.data.ImportSummary
 import com.noop.data.MetricSeriesRow
@@ -85,8 +86,30 @@ object HealthConnectImporter {
     internal const val HC_DEVICE = "health-connect"
     private const val HC_WORKOUT_SOURCE = "health-connect"
 
-    /** Read window: a wide ~10-year span ending now. Health Connect itself caps retention. */
-    private const val WINDOW_YEARS = 10L
+
+    /**
+     * What a run that read successfully and found nothing says.
+     *
+     * Named because [importAll] has to tell that apart from a block that FAILED, and `ImportSummary`
+     * cannot: a failure and an empty import have the same shape, empty counts and a message. Changing
+     * that shape would change a type the Apple side shares, so the discriminator is this one value
+     * rather than a new field — and it is a constant, not a literal in two places, so the two cannot
+     * drift into disagreeing.
+     */
+    private const val NOTHING_FOUND = "No Health Connect data found to import."
+
+    /**
+     * Opt-in profile weight sync, in one place because two callers need it: the whole-window [import] at
+     * its end, and [importAll] after its last block. Best-effort — a profile write must not sink an
+     * otherwise good import — but a cancelled import still stops here rather than carrying on.
+     */
+    private suspend fun syncProfileWeight(context: Context, repo: WhoopRepository) {
+        try {
+            HealthConnectWeightSync.syncFromRepository(context, repo)
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+        }
+    }
 
     /** Page size for paginated readRecords() calls. */
     private const val PAGE_SIZE = 5000
@@ -181,7 +204,7 @@ object HealthConnectImporter {
 
     /**
      * Read access to records older than 30 days. Without it Health Connect serves an app only the last 30 days, so the
-     * "bring your history" import (a [WINDOW_YEARS] window) quietly stopped at a month (2026-11-11). Asked together with
+     * "bring your history" import (a multi-year window) quietly stopped at a month (2026-11-11). Asked together with
      * the data types; a Health Connect that does not know it simply leaves it out of the grant.
      */
     const val HISTORY_PERMISSION = "android.permission.health.READ_HEALTH_DATA_HISTORY"
@@ -204,7 +227,7 @@ object HealthConnectImporter {
         types.any { it.permission in granted }
 
     /**
-     * Hydration import window, in days (#949) — deliberately much shorter than [WINDOW_YEARS].
+     * Hydration import window, in days (#949) — deliberately much shorter than the import's own depth.
      *
      * Imported water is stored as one REPLACED row per day, and every day in the window is written
      * (0.0 included) so a drink deleted in the source app disappears here too. Over the 10-year window
@@ -396,13 +419,110 @@ object HealthConnectImporter {
     fun client(context: Context): HealthConnectClient = HealthConnectClient.getOrCreate(context)
 
     /**
-     * Read all configured record types, aggregate per local day, and upsert into [repo].
-     * Assumes [PERMISSIONS] have already been granted. Returns [ImportSummary.failure] when
-     * Health Connect is unavailable or the permissions are not actually granted.
+     * Read all configured record types, aggregate per local day, and upsert into [repo], a month at a
+     * time and newest month first.
      *
-     * [heightCm] is the user's profile height, used ONLY to derive BMI on days that carry a weight
-     * (Health Connect has no BMI record, unlike Apple Health). Pass 0.0 to skip BMI derivation.
+     * Assumes [PERMISSIONS] have already been granted. Returns [ImportSummary.failure] when Health
+     * Connect is unavailable or the permissions are not actually granted. [heightCm] is the user's
+     * profile height, used ONLY to derive BMI on days that carry a weight (Health Connect has no BMI
+     * record, unlike Apple Health); pass 0.0 to skip BMI derivation.
+     *
+     * Fork (DX23876), 2026-11-22. [import] reads its whole window in one pass, and most of what it reads
+     * is folded per day as it goes — but not all: `activeKcalRecords` and `totalKcalRecords` hold one
+     * entry per calorie record, which a provider writing fifteen-minute buckets makes hundreds of
+     * thousands of over ten years, and `workoutSamples` holds every heart-rate sample of every session.
+     * A tester's log of 2026-11-22 counted 2 269 462 records in one pass, with two such passes running at
+     * once, on a phone that gives an app a few hundred megabytes. A month at a time, the peak is a month.
+     *
+     * Newest first, because that is the order in which data is missed, and because a run that is killed
+     * has then banked the weeks anybody would look at first. [ImportBlocks] carries the block split and
+     * the boundary rule that keeps a night from being lost at it.
+     *
+     * The work that belongs to the import rather than to a month happens once: the announcement, the
+     * legacy refile and the water window on the first block, the strap-coverage read here, the run stamp
+     * at the end. A failing block ends the import, as a failing read always has.
      */
+    suspend fun importAll(
+        context: Context,
+        repo: WhoopRepository,
+        heightCm: Double = 0.0,
+        types: Set<ImportType>? = null,
+        // How far back to read, in months. Null means the wearer's choice (`ImportDepth`, a year by
+        // default). Read here rather than at each caller, so every entry point — the periodic auto-sync,
+        // Data Sources, onboarding — honours it without each of them having to remember to.
+        months: Long? = null,
+    ): ImportSummary {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val depthMonths = months ?: NoopPrefs.importMonths(context)
+        val blocks = ImportBlocks.monthly(start = today.minusMonths(depthMonths), end = today, zone = zone)
+        if (blocks.isEmpty()) return ImportSummary.failure(SOURCE, "The import window is empty.")
+
+        // Read ONCE for the whole import: it is a store read over every strap source and cannot change
+        // between two blocks of one run. Passed down so no block reads it again.
+        val coveredDays: Set<String> = buildSet {
+            for (id in strapSourceIds(repo)) addAll(strapDays(repo, id))
+        }
+
+        // Said once, before the first block: an import that brings a year when the wearer expected a
+        // decade is otherwise indistinguishable in a log from one that failed to find the rest.
+        ImportProgress.note(
+            context,
+            "Import Health Connect: reading $depthMonths month(s) back, " +
+                "${blocks.size} block(s), newest first",
+        )
+
+        val counts = HashMap<String, Int>()
+        var firstDay: String? = null
+        var lastDay: String? = null
+        var failure: ImportSummary? = null
+
+        for ((index, block) in blocks.withIndex()) {
+            ImportProgress.note(context, ImportBlocks.blockLine(index, blocks.size, block))
+            val summary = import(
+                context = context,
+                repo = repo,
+                heightCm = heightCm,
+                types = types,
+                window = block,
+                coveredDays = coveredDays,
+                isFirstBlock = index == 0,
+            )
+            // A failure is the import's failure, as it always was: a read that could not be completed
+            // leaves a window half imported, and reporting the rest as a success would hide that.
+            if (summary.counts.isEmpty() && summary.message != NOTHING_FOUND) {
+                failure = summary
+                break
+            }
+            for ((table, n) in summary.counts) counts[table] = (counts[table] ?: 0) + n
+            summary.firstDay?.let { d -> if (firstDay == null || d < firstDay!!) firstDay = d }
+            summary.lastDay?.let { d -> if (lastDay == null || d > lastDay!!) lastDay = d }
+        }
+
+        // Once, after the last block, so it reads everything the import wrote rather than one month's
+        // worth. See the skipped call inside [import].
+        syncProfileWeight(context, repo)
+
+        val total = counts.values.sum()
+        // Stamped once, with the whole import's totals. Per block it would have reported the last month
+        // as the import, and on the empty path "ran and found nothing" is still worth separating from
+        // "never ran" (#1735).
+        recordImportRun(context, rows = total, throughDay = lastDay)
+        failure?.let { return it }
+        return ImportSummary(
+            source = SOURCE,
+            counts = counts,
+            firstDay = firstDay,
+            lastDay = lastDay,
+            // NOT [NOTHING_FOUND], which is a block's "this month held no records". An import that
+            // brought no rows usually found plenty and had already imported all of it, and telling the
+            // wearer nothing was found would be a different and untrue claim. This is the sentence the
+            // whole-window import has always ended on.
+            message = if (total == 0) "Nothing new to import from Health Connect."
+            else "Imported $total rows from Health Connect.",
+        )
+    }
+
     suspend fun import(
         context: Context,
         repo: WhoopRepository,
@@ -410,22 +530,48 @@ object HealthConnectImporter {
         // Null means "whatever the user has selected", resolved AFTER the grant-based migration below. A
         // non-lazy default is evaluated at CALL time, before the migration could widen it.
         types: Set<ImportType>? = null,
+        // The month this call is responsible for. Mandatory: every caller goes through [importAll], and
+        // the whole-window alternative was an unreachable second path that each guard below had to ask
+        // about. The read covers the block's range (a night wider than it owns, see [ImportBlocks]) and
+        // the write covers only the days it owns, so two blocks cannot replace each other's rows.
+        window: ImportBlocks.Block,
+        // The strap-coverage set, read once by [importAll] rather than once per block: it is a store read
+        // over every strap source and does not change between two blocks of one import.
+        coveredDays: Set<String>,
+        // Whether this call is the import's FIRST block, which owns the work that belongs to the import
+        // rather than to a month: announcing it ([ImportProgress.begin], which also clears the problem
+        // list), the one-off legacy refile, and the water window — a REPLACE with zero-fill over the last
+        // thirty days, which an older block would write as zeros and erase.
+        isFirstBlock: Boolean,
     ): ImportSummary {
         if (sdkStatus(context) != HealthConnectClient.SDK_AVAILABLE) {
             return ImportSummary.failure(SOURCE, "Health Connect is not available on this device.")
         }
 
+        // Fork (DX23876), 2026-11-15: from here on the import is doing work that can take minutes, so it
+        // says where it is ([ImportProgress]). The caller ends it, in a finally, because this function
+        // returns from a dozen places.
+        // Once per IMPORT, not once per block: it also clears the problem list, so a later block would
+        // throw away what an earlier one could not read.
+        if (isFirstBlock) ImportProgress.begin(context, SOURCE)
+
         // Refile any legacy Health Connect data that landed in the shared "apple-health" bucket before
         // #34 BEFORE importing, so a re-import refiles cleanly instead of duplicating across both sources.
-        try { repo.refileLegacyHealthConnect() } catch (_: Exception) { /* best-effort */ }
+        if (isFirstBlock) try { repo.refileLegacyHealthConnect() } catch (e: Exception) {
+            ImportProgress.quietFailure(context, "refiling legacy rows", e.message ?: e::class.java.simpleName)
+        }
         // #112 follow-up heal: purge the shadow rows earlier imports wrote while the covered-days
         // gate missed active-strap ids — sparse HC-shaped "my-whoop" sleep/daily rows sitting over
         // nights the strap's computed ("-noop") source already covers. Runs BEFORE this import's
         // own gate is read so the healed coverage is what gets consulted. Idempotent, best-effort
         // like the refile above.
-        try { repo.purgeHcShadowedStrapDays() } catch (_: Exception) { /* best-effort */ }
+        try { repo.purgeHcShadowedStrapDays() } catch (e: Exception) {
+            ImportProgress.quietFailure(context, "purging shadowed strap days", e.message ?: e::class.java.simpleName)
+        }
         // Other apps' meals for the energy plan, with every import, not only when the Food page opens.
-        try { FoodHealthConnect.importDays(context) } catch (_: Exception) { /* best-effort */ }
+        try { FoodHealthConnect.importDays(context) } catch (e: Exception) {
+            ImportProgress.quietFailure(context, "reading meals", e.message ?: e::class.java.simpleName)
+        }
 
         val client = client(context)
 
@@ -455,8 +601,7 @@ object HealthConnectImporter {
 
         val zone = ZoneId.systemDefault()
         val end = Instant.now()
-        val start = LocalDate.now(zone).minusYears(WINDOW_YEARS).atStartOfDay(zone).toInstant()
-        val filter = TimeRangeFilter.between(start, end)
+        val filter = TimeRangeFilter.between(window.readStart, window.readEnd)
         // #528: skip our own writes on import (see readAll / isSelfWritten).
         val selfPackage = context.packageName
         val selectedRecordTypes = readableRecordTypes(effectiveTypes, granted)
@@ -470,7 +615,13 @@ object HealthConnectImporter {
             onRecord: (T) -> Unit,
         ): Boolean {
             if (type !in selectedRecordTypes) return false
-            return readAll(client, type, range, selfPackage, onRecord)
+            // Every read goes through here, so this is the one place that can name what the import is on
+            // without a reporting call beside each of the eighteen call sites below — where the next one
+            // added would be the one that forgets.
+            ImportProgress.step(context, ImportProgress.Step.READING, type.simpleName)
+            val kindKey = ImportType.entries.firstOrNull { it.recordType == type }?.storageKey
+            return readAll(client, type, range, selfPackage,
+                           onFailure = { ImportProgress.problem(context, kindKey, it) }, onRecord = onRecord)
         }
 
         // Per-day accumulators. Keyed by "YYYY-MM-DD" (local).
@@ -510,6 +661,16 @@ object HealthConnectImporter {
         val hcSleepSessions = ArrayList<Pair<String, SleepSession>>()
         // Sessions whose route Health Connect holds back until the wearer allows routes there ([routesAwaitingConsent]).
         var routesHeldBack = 0
+        // The phone's steps per HOUR and per source, for the core's gap rule: a walk inside a stretch the
+        // strap never delivered is offered only when the phone's steps in those hours speak for it
+        // (ActivityCandidates.gapWalks). iOS fills the same `appleStepHour` table from HealthKit, so the
+        // rule itself lives in the core once and Android only supplies the data. Keyed by the start of a
+        // LOCAL hour, because that is the key the rule looks an hour up by, and held to the last
+        // [HOURLY_STEPS_DAYS] rather than to the decade the day aggregates cover.
+        val stepsByHourBySource = HashMap<Long, HashMap<String, Long>>()
+        val hourlyStepsFrom = LocalDate.now(zone).minusDays(HOURLY_STEPS_DAYS)
+            .atStartOfDay(zone).toEpochSecond()
+        var stepsReadOk = false
 
         try {
             // --- Steps ---
@@ -517,10 +678,19 @@ object HealthConnectImporter {
             // walk, so summing across sources double-counts (~2x). Sum WITHIN a source (keyed by the record's
             // dataOrigin package), then take the MAX source per day at write-out, mirroring the de-overlap
             // already shipped on iOS/macOS and the Android XML importer.
-            readSelected(StepsRecord::class) { r ->
+            // Whether the steps read FINISHED. The hourly rows below are replaced wholesale, so a read
+            // that died on a later page would write part of an hour over a complete figure; the day
+            // aggregates only ever read low, which the write-out already lives with.
+            stepsReadOk = readSelected(StepsRecord::class) { r ->
                 val b = bucket(dayOf(r.startTime, r.startZoneOffset))
                 val src = r.metadata.dataOrigin.packageName
                 b.stepsBySource[src] = (b.stepsBySource[src] ?: 0L) + r.count
+                spreadOverHours(r.startTime, r.endTime, r.count, zone) { hour, steps ->
+                    if (hour >= hourlyStepsFrom) {
+                        val byHour = stepsByHourBySource.getOrPut(hour) { HashMap() }
+                        byHour[src] = (byHour[src] ?: 0L) + steps
+                    }
+                }
             }
             // --- Total calories burned (basal + active) ---
             // #589: per-SOURCE sums, max-across-sources at write-out (same overlap reasoning as steps).
@@ -637,6 +807,11 @@ object HealthConnectImporter {
             readSelected(ExerciseSessionRecord::class) { r ->
                 val startS = r.startTime.epochSecond
                 val endS = r.endTime.epochSecond
+                // Dropped at the READ, not at the write, unlike the per-day rows above: `workouts`,
+                // `workoutDays` and `workoutSamples` are index-parallel, so a session skipped later would
+                // have to be removed from three places at once. A workout is keyed by the day it STARTED,
+                // so the block that owns that day is the one whose read range contains its start.
+                if (!window.owns(localDayKey(r.startTime, r.startZoneOffset, zone))) return@readSelected
                 // #1205: read the GPS route when the provider attached one. Health Connect gates
                 // route data behind a SEPARATE permission (READ_EXERCISE_ROUTES) that cannot be
                 // requested via the standard dialog — it is granted in Settings or via
@@ -693,7 +868,8 @@ object HealthConnectImporter {
             // replacement).
             //
             // Cost: was two FULL record-list scans per workout, O(workouts × kcal records). At
-            // WINDOW_YEARS = 10 and ~15-minute provider buckets each list runs to hundreds of thousands
+            // at the longest depth ([ImportDepth.TEN_YEARS]) and ~15-minute provider buckets each list
+            // runs to hundreds of thousands
             // of rows, so a first import paid that per workout. Now sorted once into a KcalIndex and
             // range-scanned per window — the fix the previous version of this comment nominated.
             // Sorted ONCE for the whole pass, not per workout: two O(n log n) sorts replace the
@@ -814,7 +990,10 @@ object HealthConnectImporter {
         // revoked rather than simply leaving it be.
         // Hydration tracking is opt-in and default OFF, so an import must not quietly populate a feature
         // the user has turned off — and skipping it saves writing a window of rows nothing will read.
-        if (hydrationReadOk &&
+        // `isFirstBlock` is false for every block but the first: the write below is a REPLACE over a
+        // thirty-day window with zero-fill, and a block whose months lie outside that window would write
+        // it as zeros and erase the water. The newest block runs first, so the window is in its range.
+        if (isFirstBlock && hydrationReadOk &&
             HealthPermission.getReadPermission(HydrationRecord::class) in granted &&
             NoopPrefs.hydrationTracking(context)
         ) {
@@ -823,8 +1002,11 @@ object HealthConnectImporter {
                 .map { today.minusDays(it.toLong()).toString() }
             try {
                 HydrationStore.setImported(repo, HydrationStore.importWindow(windowDays, hydrationMl))
-            } catch (_: Exception) {
-                // Best-effort: a hydration write failure must not sink an otherwise good import.
+            } catch (e: Exception) {
+                // Best-effort: a hydration write failure must not sink an otherwise good import. It is
+                // data the wearer chose, though, so it is said rather than swallowed.
+                ImportProgress.problem(context, ImportType.HYDRATION.storageKey,
+                                       e.message ?: e::class.java.simpleName)
             }
         }
 
@@ -838,15 +1020,17 @@ object HealthConnectImporter {
         // there" cannot be told from "Health Connect never imported it" without this: the log had per-source
         // row counts but nothing about WHEN they last moved. Mirrors the sync.lastWriteOkAt pattern the
         // strap-write path already uses. Best-effort - a stamp failure must not sink a good import.
-            // Stamped on the EMPTY path too, deliberately: "ran and found nothing" and "never ran" are
-            // different diagnoses and this is the only line that separates them.
-            recordImportRun(context, rows = 0, throughDay = null)
             return ImportSummary(
                 source = SOURCE,
                 counts = emptyMap(),
-                message = "No Health Connect data found to import.",
+                message = NOTHING_FOUND,
             )
         }
+
+        // Everything is read; what follows turns it into rows. The strap-coverage read below is already
+        // part of that, and it is a store read over every strap source, so it belongs on this side of the
+        // line rather than looking like a stalled last record type.
+        ImportProgress.step(context, ImportProgress.Step.SORTING)
 
         // Days the strap already covers: read ONCE so we never clobber richer strap data. This is
         // the UNION across EVERY strap-native source id — the canonical raw "my-whoop" + computed
@@ -857,9 +1041,6 @@ object HealthConnectImporter {
         // so without them the sparse HC backfill (recovery/strain/stages = null) shadows the computed
         // day and blanks Today / regresses Sleep stages (#112). Each read is wrapped so a missing
         // source is empty, not fatal; HC still gap-fills any day the strap did NOT cover.
-        val coveredDays: Set<String> = buildSet {
-            for (id in strapSourceIds(repo)) addAll(strapDays(repo, id))
-        }
 
         val appleRows = ArrayList<AppleDaily>(acc.size)
         val dailyRows = ArrayList<DailyMetric>(acc.size)
@@ -871,6 +1052,10 @@ object HealthConnectImporter {
         val metricSeriesRows = ArrayList<MetricSeriesRow>(acc.size)
 
         for ((day, a) in acc) {
+            // A block writes only its own days. The read reaches a night further back so a session that
+            // began before the block still lands in the day it belongs to; that day is the previous
+            // block's, and writing it here would replace its row with one built from a night alone.
+            if (!window.owns(day)) continue
             // #589: de-overlap the per-source maps by MAX (sum within a source, max across sources) so a
             // phone+watch pair doesn't double-count the day's steps / calories. Mirrors the iOS/macOS and
             // Android-XML de-overlap (stepsBySource.values.max()).
@@ -951,10 +1136,22 @@ object HealthConnectImporter {
         }
 
         // Persist. Register the devices we write under so name() lookups resolve.
+        ImportProgress.step(context, ImportProgress.Step.SAVING)
         try {
             if (appleRows.isNotEmpty()) {
                 repo.upsertDevice(HC_DEVICE, name = "Health Connect")
                 repo.upsertAppleDaily(appleRows)
+            }
+            // The phone's steps per hour, for the core's gap rule. Same #589 de-overlap as the day total:
+            // the MAX source for an hour, never the sum across sources. Only from a read that finished,
+            // since an hour's row is replaced and a partial one would write over a complete figure.
+            val hourRows = if (!stepsReadOk) emptyList() else stepsByHourBySource.mapNotNull { (hour, bySource) ->
+                val steps = maxSourceLong(bySource)
+                if (steps > 0L) AppleStepHour(deviceId = HC_DEVICE, ts = hour, steps = steps.toInt()) else null
+            }
+            if (hourRows.isNotEmpty()) {
+                repo.upsertDevice(HC_DEVICE, name = "Health Connect")
+                repo.upsertAppleStepHours(hourRows)
             }
             if (metricSeriesRows.isNotEmpty()) repo.upsertMetricSeries(metricSeriesRows)
             if (dailyRows.isNotEmpty()) {
@@ -963,7 +1160,9 @@ object HealthConnectImporter {
             }
             // #983: write the collected sleep sessions under WHOOP, but ONLY for days the strap does not
             // already cover (same guard as the daily rows) so a real strap night is never shadowed.
-            val sleepRows = hcSleepSessions.filter { it.first !in coveredDays }.map { it.second }
+            val sleepRows = hcSleepSessions
+                .filter { it.first !in coveredDays && window.owns(it.first) }
+                .map { it.second }
             if (sleepRows.isNotEmpty()) {
                 repo.upsertDevice(WHOOP, name = "WHOOP")
                 repo.upsertSleepSessions(sleepRows)
@@ -979,18 +1178,16 @@ object HealthConnectImporter {
                 fileWorkoutHeartRate(context, workouts, workoutSamples)
             }
         } catch (e: Exception) {
+            ImportProgress.problem(context, kindKey = null, reason = e.message ?: e::class.java.simpleName)
             return ImportSummary.failure(SOURCE, "Saving Health Connect data failed: ${e.message}")
         }
 
         // Opt-in profile weight sync. Hooked here rather than at the callers so every entry point
         // (periodic auto-sync, Data Sources, onboarding) keeps the profile current. Best-effort like the
         // import stamp below: a profile write must not sink an otherwise good import.
-        try {
-            HealthConnectWeightSync.syncFromRepository(context, repo)
-        } catch (e: Exception) {
-            // Best-effort, but a cancelled import must still stop here rather than carry on.
-            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
-        }
+        //
+        // NOT here: it reads what the import has written so far, so it belongs after the LAST block,
+        // where it sees the whole import rather than one month. [importAll] makes that one call.
 
         val counts = buildMap {
             if (appleRows.isNotEmpty()) put("appleDaily", appleRows.size)
@@ -1008,17 +1205,12 @@ object HealthConnectImporter {
         val lastDay = touchedDays.lastOrNull()
 
         val total = counts.values.sum()
-        // #1735: record that an import RAN and what it brought. "Hours after a ride it still is not
-        // there" cannot be told from "Health Connect never imported it" without this: the log had per-source
-        // row counts but nothing about WHEN they last moved. Mirrors the sync.lastWriteOkAt pattern the
-        // strap-write path already uses. Best-effort - a stamp failure must not sink a good import.
-        recordImportRun(context, rows = total, throughDay = lastDay)
         return ImportSummary(
             source = SOURCE,
             counts = counts,
             firstDay = firstDay,
             lastDay = lastDay,
-            message = if (total == 0) "Nothing new to import from Health Connect."
+            message = if (total == 0) NOTHING_FOUND
             else "Imported $total rows from Health Connect.",
         )
     }
@@ -1052,10 +1244,15 @@ object HealthConnectImporter {
         // #589: per-SOURCE sums so the live top-up de-overlaps a phone+watch pair exactly like [import]
         // (sum within a source, MAX across sources), instead of summing them into a ~2x inflated count.
         val stepsBySource = HashMap<String, Long>()
+        // Today's steps per hour and per source, for the core's gap rule (see the spread below).
+        val stepsByHourBySource = HashMap<Long, HashMap<String, Long>>()
+        val todayStart = today.atStartOfDay(zone).toEpochSecond()
         val selfPackage = context.packageName // #528: skip our own writes (see readAll / isSelfWritten)
         // readAll swallows a failed read (the map stays empty), so a flaky provider degrades to the stored
-        // row below rather than clobbering it with zero.
-        readAll(
+        // row below rather than clobbering it with zero. Whether it finished matters for the HOURLY rows
+        // too, and for them it is worse: an hour's row is REPLACED, so a read that died on a later page
+        // would write a third of an hour over the complete figure the last full import left.
+        val stepsReadOk = readAll(
             client, StepsRecord::class,
             // #1002: reach back an extra day. The FILTER is in the phone's zone but the day key below is
             // now the record's own, and a record whose offset sits EAST of the phone's zone can belong to
@@ -1071,9 +1268,20 @@ object HealthConnectImporter {
             // agrees with [import]'s dayOf(r.startTime, r.startZoneOffset). #1002: keyed by the
             // record's own offset for that agreement; `today` stays the phone's zone, which is what
             // "today" means for a live top-up of the screen you are looking at.
+            val src = r.metadata.dataOrigin.packageName
             if (localDayKey(r.startTime, r.startZoneOffset, zone) == dayKey) {
-                val src = r.metadata.dataOrigin.packageName
                 stepsBySource[src] = (stepsBySource[src] ?: 0L) + r.count
+            }
+            // Today's hours too, or the core's gap rule has no phone steps for today until the next full
+            // import and simply never fires for the day the wearer is looking at. Spread over the hours a
+            // record touches exactly as [import] does, keeping only the hours of today: a record that
+            // started yesterday contributes the part that falls after midnight, and nothing before it is
+            // rewritten from this partial read.
+            spreadOverHours(r.startTime, r.endTime, r.count, zone) { hour, steps ->
+                if (hour >= todayStart) {
+                    val byHour = stepsByHourBySource.getOrPut(hour) { HashMap() }
+                    byHour[src] = (byHour[src] ?: 0L) + steps
+                }
             }
         }
         val sum = maxSourceLong(stepsBySource) // #589 de-overlap: max source, not cross-source sum
@@ -1091,6 +1299,11 @@ object HealthConnectImporter {
         try {
             if (existing == null) repo.upsertDevice(HC_DEVICE, name = "Health Connect")
             repo.upsertAppleDaily(listOf(updated))
+            val hourRows = if (!stepsReadOk) emptyList() else stepsByHourBySource.mapNotNull { (hour, bySource) ->
+                val steps = maxSourceLong(bySource)
+                if (steps > 0L) AppleStepHour(deviceId = HC_DEVICE, ts = hour, steps = steps.toInt()) else null
+            }
+            if (hourRows.isNotEmpty()) repo.upsertAppleStepHours(hourRows)
         } catch (e: Exception) {
             return existing?.steps
         }
@@ -1114,6 +1327,9 @@ object HealthConnectImporter {
         type: KClass<T>,
         filter: TimeRangeFilter,
         selfPackage: String = "",
+        // What went wrong, for a caller that can say so. Defaulted, because the two reads outside an
+        // import (the Today steps top-up) have nowhere to put it; every read INSIDE one passes it.
+        onFailure: (String) -> Unit = {},
         onRecord: (T) -> Unit,
     ): Boolean {
         var pageToken: String? = null
@@ -1127,6 +1343,7 @@ object HealthConnectImporter {
                         pageToken = pageToken,
                     )
                 )
+                ImportProgress.read(response.records.size)
                 for (record in response.records) {
                     // #528: never re-ingest what NOOP itself wrote to Health Connect, or "share back"
                     // + import would double-count our own daily totals (steps / active energy / sleep).
@@ -1141,6 +1358,10 @@ object HealthConnectImporter {
             // keep whatever was read, so every other data type still comes in (issue #34). The reads
             // accumulate into shared buckets, so a partial type is simply absent, never corrupt.
             android.util.Log.w("HealthConnect", "read of ${type.simpleName} failed; skipping: ${e.message}")
+            // Android's own log is not in an exported strap log and a wearer never sees it, so a type
+            // Health Connect refuses used to leave the import reporting a cheerful count for data that
+            // simply was not there.
+            onFailure(e.message ?: e::class.java.simpleName)
             return false
         }
         return true
@@ -1267,7 +1488,7 @@ object HealthConnectImporter {
      *
      * What it does fix is travel and relocation: a record written at 01:30 in Tokyo is the 16th to
      * the person who made it, but a phone now set to `Europe/London` resolves the same instant to
-     * the 15th. `WINDOW_YEARS` is 10, so one import keys a decade of history that way, and importing
+     * the 15th. At the longest depth one import keys a decade of history that way, and importing
      * again after moving re-keys the same records differently — which surfaces as a doubled day
      * beside a gap rather than as an obviously wrong timestamp.
      *
@@ -1279,6 +1500,57 @@ object HealthConnectImporter {
     internal fun localDayKey(instant: Instant, offset: ZoneOffset?, zone: ZoneId): String =
         // Not `LocalDate.ofInstant` (API 34): minSdk is 26 and desugaring is off.
         instant.atZone(offset ?: zone).toLocalDate().toString()
+
+    /**
+     * `count` steps of one record handed to [emit] per LOCAL hour its window touches, split in proportion
+     * to how much of the window falls in each hour.
+     *
+     * Health Connect hands over step records of whatever length the writing app chose, and the core's gap
+     * rule (`ActivityCandidates.gapWalks`) asks what the phone counted in ONE hour, so putting a long
+     * record's whole count into the hour it started in would move steps into an hour the wearer was not
+     * walking in. Hour starts come from the zone, not from arithmetic on the epoch, because a local hour
+     * does not begin on a unix hour in a half-hour zone, and the rule looks an hour up by that key.
+     *
+     * A window of zero length belongs to the hour it starts in. Rounding leftovers go to the last hour, so
+     * the parts add up to `count` exactly. A window longer than [MAX_HOURLY_SPREAD_HOURS] is left out
+     * entirely: no honest hour can be named for it, and the day total has it anyway.
+     */
+    internal fun spreadOverHours(start: Instant, end: Instant, count: Long, zone: ZoneId,
+                                 emit: (Long, Long) -> Unit) {
+        if (count <= 0L) return
+        val from = start.epochSecond
+        val to = maxOf(from, end.epochSecond)
+        if (to - from > MAX_HOURLY_SPREAD_HOURS * 3_600L) return
+        var cursor = start.atZone(zone).withMinute(0).withSecond(0).withNano(0)
+        val hours = ArrayList<Pair<Long, Long>>()      // hour start, overlapping seconds
+        while (true) {
+            val hourStart = cursor.toEpochSecond()
+            val hourEnd = cursor.plusHours(1).toEpochSecond()
+            if (hourStart >= to && hours.isNotEmpty()) break
+            hours.add(hourStart to maxOf(0L, minOf(to, hourEnd) - maxOf(from, hourStart)))
+            if (hourEnd >= to) break
+            cursor = cursor.plusHours(1)
+        }
+        val span = hours.sumOf { it.second }
+        if (span <= 0L) { emit(hours.first().first, count); return }
+        var left = count
+        for ((index, hour) in hours.withIndex()) {
+            val steps = if (index == hours.size - 1) left else count * hour.second / span
+            if (steps > 0L) emit(hour.first, steps)
+            left -= steps
+        }
+    }
+
+    /** Longest record the hourly split will speak for; beyond it no single hour can be named. */
+    internal const val MAX_HOURLY_SPREAD_HOURS = 6
+
+    /**
+     * How far back hourly step rows are written, in days. [WINDOW_YEARS] is the window for the DAY
+     * aggregates; keeping hourly rows for the same decade would be ~87,600 rows written one statement at a
+     * time on every import, for a rule (`ActivityCandidates.gapWalks`) that only ever reads the last few
+     * days. iOS bounds the same table the same way: a one-time 90-day backfill, then its sync window.
+     */
+    internal const val HOURLY_STEPS_DAYS = 90L
 
     /**
      * #589 de-overlap for a per-source step map: SUM is already folded WITHIN each source by the read
@@ -1332,7 +1604,8 @@ object HealthConnectImporter {
      * walking the whole list (#835 follow-up).
      *
      * The post-pass calls [sumKcalInWindow] twice per workout, and each call scanned every record in the
-     * import window. `WINDOW_YEARS` is 10 and providers write these in ~15-minute buckets, so each list
+     * import window. At the longest depth that is ten years, and providers write these in ~15-minute
+     * buckets, so each list
      * runs to hundreds of thousands of rows: the shape is O(workouts x records), which the original
      * comment flagged as "fine at realistic sizes; if a multi-year import ever makes it hurt, sort both
      * lists by start and range-scan". This is that.

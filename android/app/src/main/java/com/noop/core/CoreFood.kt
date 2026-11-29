@@ -14,6 +14,8 @@ object CoreFood {
         val json: JSONObject, val id: String, val source: String, val name: String, val brand: String?,
         val servingG: Double?, val servingLabel: String?, val per100g: Map<String, Double>, val barcode: String?,
         val estimatedFrom: String? = null, val estimatedCount: Int = 0,
+        /** A drink, measured in millilitres; one package piece and how many the pack holds (core `FoodItem`). */
+        val liquid: Boolean = false, val packageAmount: Double? = null, val packageCount: Int? = null,
     ) {
         fun scaled(grams: Double): Map<String, Double> = per100g.mapValues { it.value * grams / 100.0 }
     }
@@ -35,7 +37,17 @@ object CoreFood {
     data class Day(val day: String, val meals: List<Meal>, val totals: Map<String, Double>, val otherKcal: Double?, val otherSource: String?)
     data class Pack(val country: String, val iso: String, val rows: Int, val builtAt: String, val sha256: String)
     data class Label(val per100: Map<String, Double>, val servingAmount: Double?, val complete: Boolean)
-    data class CartLine(val item: Item, val grams: Double, val portionLabel: String? = null)
+    data class CartLine(val item: Item, val grams: Double, val portionLabel: String? = null) {
+        companion object {
+            /** A one-tap add: the stated portion keeps its name, a drink its millilitres (iOS `FoodItemRow.quickLine`). */
+            fun quick(item: Item, amount: Double, portionName: (String) -> String): CartLine {
+                val serving = item.servingG?.let { kotlin.math.abs(it - amount) < 0.01 } == true
+                val named = if (serving) item.servingLabel?.let(portionName) else null
+                val text = if (amount % 1.0 == 0.0) amount.toLong().toString() else "%.1f".format(java.util.Locale.ROOT, amount)
+                return CartLine(item, amount, named ?: if (item.liquid) "$text ml" else null)
+            }
+        }
+    }
 
     private fun call(op: String, args: JSONObject = JSONObject()): JSONObject? {
         if (!SwiftCore.available) return null
@@ -56,7 +68,22 @@ object CoreFood {
         json, json.optString("id"), json.optString("source"), json.optString("name"), json.text("brand"),
         json.number("servingG"), json.text("servingLabel"), numbers(json.optJSONObject("per100g")), json.text("barcode"),
         json.text("estimatedFrom"), json.optJSONArray("estimatedKeys")?.length() ?: 0,
+        json.optBoolean("liquid", false), json.number("packageAmount"),
+        json.number("packageCount")?.toInt(),
     )
+
+    /** One choice in the amount dialog, from the core (`FoodPortions`): [kind] is serving, lastTime, piece,
+     *  halfPack, wholePack or amount; [amount] is grams, or millilitres for a drink. */
+    data class Portion(val kind: String, val label: String?, val count: Int?, val amount: Double)
+
+    fun portions(item: Item, lastGrams: Double?): List<Portion> {
+        val args = JSONObject().put("item", item.json)
+        lastGrams?.let { args.put("lastGrams", it) }
+        val array = call("food.portions", args)?.optJSONArray("options") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            array.optJSONObject(i)?.let { Portion(it.optString("kind"), it.text("label"), it.number("count")?.toInt(), it.optDouble("amount")) }
+        }
+    }
 
     private fun entry(json: JSONObject) = Entry(
         json.optString("id"), json.optLong("loggedAt"), json.optString("day"), json.text("meal"), json.text("foodId"),
@@ -74,6 +101,9 @@ object CoreFood {
         val array = json?.optJSONArray(key) ?: return emptyList()
         return (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(::entry) }
     }
+
+    /** The entries a core reply carries, for the kept meals' log (`CoreFoodNotes.log`). */
+    fun entriesOf(json: JSONObject): List<Entry> = entries(json)
 
     /** Builds the BLS search file on first use. */
     fun prepare(): Boolean = call("food.prepare")?.optBoolean("ok") == true
@@ -136,6 +166,15 @@ object CoreFood {
     fun copy(ids: List<String>, days: List<String>): List<Entry> =
         entries(call("food.copy", JSONObject().put("ids", JSONArray(ids)).put("days", JSONArray(days))))
 
+    /** The days after [day] up to and including [until] on one of [weekdays] (Apple numbering, 1 = Sunday), from
+     *  the core's `FoodLog.repeatDays`. */
+    fun repeatDays(day: String, until: String, weekdays: List<Int>): List<String> {
+        val json = call("food.repeatDays", JSONObject().put("day", day).put("until", until).put("weekdays", JSONArray(weekdays)))
+            ?: return emptyList()
+        val days = json.optJSONArray("days") ?: return emptyList()
+        return (0 until days.length()).map { days.getString(it) }
+    }
+
     fun setHealthId(id: String, healthId: String?) {
         call("food.setHealthId", JSONObject().put("id", id).put("healthId", healthId ?: JSONObject.NULL))
     }
@@ -179,20 +218,6 @@ object CoreFood {
     data class Goals(val kcal: Double, val basis: String, val burnKcal: Double, val planDeltaKcal: Double,
                      val proteinG: Double?, val carbsG: Double?, val fatG: Double?)
 
-    /** The calorie goal (the plan's or the wearer's fixed one) and its macro split (`FoodTargets` in the core). */
-    fun goals(measured: Double?, allDays: Double?, formula: Double?, delta: Double?, fixedKcal: Double?,
-              protein: Double?, carbs: Double?, fat: Double?): Goals? {
-        val args = JSONObject()
-        listOf("measuredMeanKcal" to measured, "allDaysMeanKcal" to allDays, "formulaTdeeKcal" to formula, "dailyDeltaKcal" to delta,
-               "fixedKcal" to fixedKcal, "proteinPercent" to protein, "carbsPercent" to carbs, "fatPercent" to fat)
-            .forEach { (k, v) -> v?.let { args.put(k, it) } }
-        val json = call("food.goals", args) ?: return null
-        val c = json.optJSONObject("calories") ?: return null
-        val m = json.optJSONObject("macros")
-        return Goals(c.optDouble("kcal"), c.optString("basis"), c.optDouble("burnKcal"), c.optDouble("planDeltaKcal"),
-                     m?.optDouble("proteinG"), m?.optDouble("carbsG"), m?.optDouble("fatG"))
-    }
-
     fun nutrients(day: String, sex: String, age: Int, weightKg: Double?, heightCm: Double?, energyKcal: Double?,
                   span: String = "week"): NutrientReport? {
         val args = JSONObject().put("day", day).put("sex", sex).put("age", age).put("span", span)
@@ -223,12 +248,34 @@ object CoreFood {
     fun onlineBarcode(code: String, language: String): Item? =
         call("food.onlineBarcode", JSONObject().put("code", code).put("language", language))?.let(::item)
 
-    /** The cart's products with missing nutrients borrowed from the closest BLS food; unchanged ones as they were. */
-    fun coachEnrich(items: List<Item>): List<Item>? {
+    /**
+     * The cart's products worked over by the coach once: what each is made of, so the nutrition score can count
+     * it, and, when [fillGaps] is set, its missing nutrients borrowed from the closest BLS food. Unchanged ones
+     * come back as they were.
+     */
+    fun coachEnrich(items: List<Item>, fillGaps: Boolean, classify: Boolean = true): List<Item>? {
         val array = JSONArray(); items.forEach { array.put(it.json) }
-        val json = call("coach.foodEnrich", JSONObject().put("items", array)) ?: return null
+        val json = call("coach.foodEnrich", JSONObject().put("items", array).put("fillGaps", fillGaps)
+            .put("classify", classify)) ?: return null
         return items(json).takeIf { it.size == items.size }
     }
+
+    /**
+     * Just logged products classified after the log is saved, so logging never waits for the model
+     * (`coach.foodClassifyLater`, iOS `AICoachEngine.classifyingLogged`). [kept] are the products as stored,
+     * [originals] as found, whose ingredient lists the stored copies do not keep. Returns at once.
+     */
+    fun coachClassifyLater(kept: List<Item>, originals: List<Item>) {
+        val keptArray = JSONArray(); kept.forEach { keptArray.put(it.json) }
+        val originalArray = JSONArray(); originals.forEach { originalArray.put(it.json) }
+        call("coach.foodClassifyLater", JSONObject().put("items", keptArray).put("originals", originalArray))
+    }
+
+    /**
+     * The wearer's own foods kept before the coach classified products, classified once each, a few per call
+     * (`AICoachEngine.classifyingKeptFoods`). Returns how many were, so the page knows to work its notes out again.
+     */
+    fun coachClassifyKept(): Int = call("coach.foodClassifyKept")?.optInt("classified") ?: 0
 
     fun coachReadsPhotos(): Boolean = call("coach.foodPhotos")?.optBoolean("reads") == true
 

@@ -88,6 +88,19 @@ final class FoodLogStoreTests: XCTestCase {
         XCTAssertEqual(recent.first?.lastLoggedAt, 5_000)
     }
 
+    func testAKeptDrinkKeepsItsPackage() async throws {
+        let store = try await WhoopStore.inMemory()
+        let cans = CustomFood(id: "own:cola", name: "Cola", per100g: ["energy_kcal": 42], origin: .online,
+                              createdAt: 1, updatedAt: 1, liquid: true, packageAmount: 330, packageCount: 6)
+        let saved = try await store.saveCustomFood(cans)
+        XCTAssertTrue(saved)
+        let read = try await store.customFood(id: "own:cola")
+        XCTAssertEqual(read, cans, "millilitres and the six-pack come back as saved")
+        let refused = try await store.saveCustomFood(CustomFood(id: "own:x", name: "x", per100g: [:], origin: .own,
+                                                                createdAt: 1, updatedAt: 1, packageAmount: 0))
+        XCTAssertFalse(refused, "a package of nothing is not stored")
+    }
+
     func testCustomFoodsRecipesAndFavourites() async throws {
         let store = try await WhoopStore.inMemory()
         let muesli = CustomFood(id: "own:1", name: "Müsli", barcode: "4000000000017", per100g: ["energy_kcal": 430],
@@ -112,6 +125,68 @@ final class FoodLogStoreTests: XCTestCase {
         try await store.setFoodFavourite(.init(foodId: "own:1", name: "Müsli", addedAt: 5), on: false)
         let none = try await store.foodFavourites()
         XCTAssertTrue(none.isEmpty)
+    }
+
+    /// What a food is made of travels with it (v92): the store keeps the text without reading it, and an older
+    /// food that has none reads back as none rather than as an empty string.
+    func testACustomFoodKeepsItsClassification() async throws {
+        let store = try await WhoopStore.inMemory()
+        let classification = #"{"shares":{"nuts":0.35},"wholeGrainShare":0.4,"freeSugarShare":0.8,"author":"coach","version":1}"#
+        let granola = CustomFood(id: "own:2", name: "Granola", per100g: ["energy_kcal": 433], origin: .online,
+                                 createdAt: 1, updatedAt: 1, classification: classification)
+        let savedGranola = try await store.saveCustomFood(granola)
+        XCTAssertTrue(savedGranola)
+        let stored = try await store.customFood(id: "own:2")
+        XCTAssertEqual(stored?.classification, classification)
+        let plain = CustomFood(id: "own:3", name: "Gouda", per100g: ["energy_kcal": 356], origin: .online,
+                              createdAt: 1, updatedAt: 1)
+        let savedPlain = try await store.saveCustomFood(plain)
+        XCTAssertTrue(savedPlain)
+        let storedPlain = try await store.customFood(id: "own:3")
+        XCTAssertNil(storedPlain?.classification)
+    }
+
+    func testSavedMealsKeepTheirFoodsInOrderNewestFirst() async throws {
+        let store = try await WhoopStore.inMemory()
+        let breakfast = FoodSavedMeal(id: "m1", name: "Frühstück", items: [
+            .init(foodId: "bls:C133000", name: "Haferflocken", grams: 80, per100g: ["energy_kcal": 348]),
+            .init(foodId: nil, name: "Milch", grams: 300, per100g: ["energy_kcal": 64]),
+        ], createdAt: 1, updatedAt: 1)
+        let lunch = FoodSavedMeal(id: "m2", name: "Mittag", items: [
+            .init(foodId: "bls:G000000", name: "Brokkoli", grams: 200, per100g: ["energy_kcal": 35]),
+        ], createdAt: 2, updatedAt: 2)
+        let savedBreakfast = try await store.saveFoodMeal(breakfast)
+        let savedLunch = try await store.saveFoodMeal(lunch)
+        XCTAssertTrue(savedBreakfast && savedLunch)
+        let meals = try await store.foodMeals()
+        XCTAssertEqual(meals, [lunch, breakfast])
+
+        // Saving again under the same id replaces the items instead of adding to them.
+        var renamed = breakfast
+        renamed.name = "Porridge"
+        renamed.items = [breakfast.items[0]]
+        renamed.updatedAt = 3
+        try await store.saveFoodMeal(renamed)
+        let afterRename = try await store.foodMeals()
+        XCTAssertEqual(afterRename, [renamed, lunch])
+
+        let deleted = try await store.deleteFoodMeal(id: "m2")
+        XCTAssertTrue(deleted)
+        let left = try await store.foodMeals()
+        XCTAssertEqual(left.map(\.id), ["m1"])
+    }
+
+    func testASavedMealWithoutNameOrAmountIsRefused() async throws {
+        let store = try await WhoopStore.inMemory()
+        let item = FoodRecipe.Item(foodId: nil, name: "Apfel", grams: 150, per100g: ["energy_kcal": 52])
+        let noName = try await store.saveFoodMeal(.init(id: "a", name: "  ", items: [item], createdAt: 1, updatedAt: 1))
+        let noItems = try await store.saveFoodMeal(.init(id: "b", name: "Snack", items: [], createdAt: 1, updatedAt: 1))
+        var zero = item
+        zero.grams = 0
+        let noAmount = try await store.saveFoodMeal(.init(id: "c", name: "Snack", items: [zero], createdAt: 1, updatedAt: 1))
+        XCTAssertFalse(noName || noItems || noAmount)
+        let meals = try await store.foodMeals()
+        XCTAssertTrue(meals.isEmpty)
     }
 
     func testCompletelyLoggedDaysAreMarkedAndUnmarked() async throws {

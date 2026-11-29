@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -122,8 +124,8 @@ internal fun TrainingPlannedToday(routine: CoreTraining.Routine, onStart: () -> 
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth().background(colors.inset.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp).background(colors.effort.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = colors.effort, modifier = Modifier.size(18.dp))
+            Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { // the list rows' one mark (iOS, review 2026-11-28)
+                Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = colors.effort, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(ForgeMetrics.space3))
             Column(Modifier.weight(1f)) {
@@ -166,8 +168,8 @@ internal fun TrainingRoutineRow(routines: List<CoreTraining.Routine>, onStart: (
             Column(Modifier.width(150.dp).height(140.dp).background(colors.surface, RoundedCornerShape(12.dp))
                        .combinedClickable(role = Role.Button, onClick = { onStart(routine) }, onLongClick = { onEdit(routine) })
                        .semantics { contentDescription = label }.padding(14.dp)) {
-                Box(Modifier.size(40.dp).background(colors.effort.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = colors.effort, modifier = Modifier.size(20.dp))
+                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { // the list rows' one mark (iOS, review 2026-11-28)
+                    Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = colors.effort, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 Text(routine.title, style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = colors.text,
@@ -181,8 +183,8 @@ internal fun TrainingRoutineRow(routines: List<CoreTraining.Routine>, onStart: (
             val prompt = stringResource(R.string.forge_tr_coach_create_prompt)
             Column(Modifier.width(150.dp).height(140.dp).background(colors.surface, RoundedCornerShape(12.dp))
                        .clickable(role = Role.Button) { onAsk(prompt) }.padding(14.dp)) {
-                Box(Modifier.size(40.dp).background(colors.effort.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.effort, modifier = Modifier.size(20.dp))
+                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { // the list rows' one mark (iOS, review 2026-11-28)
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.effort, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 Text(stringResource(R.string.forge_tr_coach_create), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
@@ -194,8 +196,10 @@ internal fun TrainingRoutineRow(routines: List<CoreTraining.Routine>, onStart: (
 }
 
 /** The last five sessions of any kind as one grouped list, as iOS's `recentActivities`, Effort on the right. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TrainingRecentList(workouts: List<WorkoutRow>, onOpen: (WorkoutRow) -> Unit) {
+internal fun TrainingRecentList(workouts: List<WorkoutRow>, viewModel: com.noop.ui.AppViewModel,
+                                onEdit: (WorkoutRow, Boolean) -> Unit, onOpen: (WorkoutRow) -> Unit) {
     val colors = Forge.colors
     val now = System.currentTimeMillis() / 1000
     val rows = workouts.filter { it.startTs >= now - 30 * 86_400 }.sortedByDescending { it.startTs }.take(5)
@@ -205,6 +209,7 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, onOpen: (WorkoutRow)
         return
     }
     val effortFormat = rememberEffortFormat()
+    val titles = rememberSessionTitles(rows)
     val zone = java.time.ZoneId.systemDefault()
     val locale = java.util.Locale.getDefault()
     val dayFormat = java.time.format.DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
@@ -215,20 +220,24 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, onOpen: (WorkoutRow)
             if (i > 0) Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
             val start = java.time.Instant.ofEpochSecond(row.startTs).atZone(zone)
             val minutes = ((row.durationS ?: (row.endTs - row.startTs).coerceAtLeast(0).toDouble()) / 60).toInt()
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 12.dp)
+            var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            Box {
+            Row(Modifier.fillMaxWidth().combinedClickable(role = Role.Button, onClick = { onOpen(row) }, onLongClick = { menu = true })
+                    .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
                     .semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.CenterVertically) {
                 val tint = forgeSportTint(row.sport)
-                Box(Modifier.size(38.dp).background(tint.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(com.noop.ui.sportIcon(row.sport), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { // the list rows' one mark (iOS, review 2026-11-28)
+                    Icon(com.noop.ui.sportIcon(row.sport), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(ForgeMetrics.space3))
                 Column(Modifier.weight(1f)) {
-                    Text(com.noop.ui.WorkoutEditing.displaySport(row.sport), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
-                         color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Two lines each, as iOS, so a long name or a distance is not cut (design critique 2026-11-28).
+                    Text(sessionName(row, titles), style = Forge.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                         color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val distance = row.distanceM?.takeIf { it > 0 }?.let { " · " + com.noop.ui.UnitFormatter.distanceFromMeters(it, distanceSystem) }.orEmpty()
                     Text(stringResource(R.string.forge_lw_when, start.format(dayFormat), start.format(clock),
                                         stringResource(R.string.forge_tw_min, minutes)) + distance,
-                         style = Forge.type.caption, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                         style = Forge.type.caption, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 row.strain?.let { e ->
                     Spacer(Modifier.width(ForgeMetrics.space2))
@@ -237,8 +246,13 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, onOpen: (WorkoutRow)
                         Text(stringResource(R.string.forge_effort), style = Forge.type.caption, color = colors.textSecondary)
                     }
                 }
-                Spacer(Modifier.width(ForgeMetrics.space2))
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.textTertiary, modifier = Modifier.size(18.dp))
+                // Visible, as in the classic list (owner, 2026-11-21): the redesign had no way to delete from here.
+                // The menu hangs from the button, as iOS's; a long press on the row opens the same one there.
+                Box {
+                    ForgeWorkoutMoreButton { menu = true }
+                    ForgeWorkoutMenu(viewModel, row, expanded = menu, onDismiss = { menu = false }, onEdit = onEdit)
+                }
+            }
             }
         }
     }
@@ -249,18 +263,8 @@ internal fun TrainingRecentList(workouts: List<WorkoutRow>, onOpen: (WorkoutRow)
 internal fun TrainingGroupRow(icon: ImageVector, tint: Color, title: String, subtitle: String, divider: Boolean, onClick: () -> Unit) {
     val colors = Forge.colors
     if (divider) Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(ForgeMetrics.hairline).background(colors.divider))
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = ForgeMetrics.space4, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(28.dp).background(tint, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-        }
-        Spacer(Modifier.width(ForgeMetrics.space3))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Forge.type.body, color = colors.text)
-            Text(subtitle, style = Forge.type.caption, color = colors.textSecondary, maxLines = 2)
-        }
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.textTertiary, modifier = Modifier.size(18.dp))
-    }
+    // The symbol alone in its colour, as the Health and Sleep rows and iOS's `ForgeRow(plainMark:)` (critique 2026-11-28).
+    HealthLinkRow(icon, tint, title, subtitle, onClick)
 }
 
 /** The four analysis rows under Key metrics, as iOS's `analysis` group. */

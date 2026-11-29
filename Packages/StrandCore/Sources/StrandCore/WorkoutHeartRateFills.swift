@@ -99,7 +99,7 @@ public enum WorkoutHeartRateFills {
                                                  WorkoutHeartRateFill.appleRestingWindowDays)
         // Health Connect's resting heart rate reaches the daily rows of days the strap does not cover, so the same
         // read finds it there.
-        let own = await reader.restingHrByDay(fromDay: firstDay, toDay: lastDay)
+        let own = await reader.fillRestingHRByDay(fromDay: firstDay, toDay: lastDay)
         let now = Int(Date().timeIntervalSince1970)
         var keys: [WorkoutKey] = []
         var fills: [WorkoutHeartRateFillRow] = []
@@ -152,7 +152,7 @@ public enum WorkoutHeartRateFills {
                                                   -WorkoutHeartRateFill.appleRestingWindowDays)
         let lastDay = WeeklyDigestEngine.addDays(StoreReader.localDayKey(Date(timeIntervalSince1970: TimeInterval(last))),
                                                  WorkoutHeartRateFill.appleRestingWindowDays)
-        let own = await reader.restingHrByDay(fromDay: firstDay, toDay: lastDay)
+        let own = await reader.fillRestingHRByDay(fromDay: firstDay, toDay: lastDay)
         var apple: [String: Double] = [:]
         for metric in try await store.dailyMetrics(deviceId: MetricResolver.appleHealthSource, from: firstDay, to: lastDay) {
             if let value = metric.restingHr, value > 0 { apple[metric.day] = Double(value) }
@@ -214,13 +214,20 @@ public enum WorkoutHeartRateFills {
                 offset += page.count
             }
         }
-        let candidates = rows.filter {
+        // A native session is deliberately never written to the `workout` table, so the pages above cannot
+        // see one and no fill was ever computed for it: the list showed every recorded strength session
+        // without heart rate and without its effort (#51). Its read-time envelope already carries the
+        // source family and the natural key the overlay looks under, so projecting it here is enough.
+        let native = await reader.pagedNativeWorkoutRows(from: from, to: to)
+            .map(NativeTrainingProjection.workoutRow)
+        let candidates = Self.oneCandidatePerFillKey((native + rows).filter {
             WorkoutSource.classify($0.source).isWearerLogged && $0.avgHr == nil && $0.endTs > $0.startTs
-        }
+        })
         guard let first = candidates.map(\.startTs).min(),
               let last = candidates.map(\.startTs).max() else { return .untouched }
-        let own = await reader.restingHrByDay(fromDay: StoreReader.localDayKey(Date(timeIntervalSince1970: TimeInterval(first))),
-                                              toDay: StoreReader.localDayKey(Date(timeIntervalSince1970: TimeInterval(last))))
+        let firstDay = StoreReader.localDayKey(Date(timeIntervalSince1970: TimeInterval(first)))
+        let lastDay = StoreReader.localDayKey(Date(timeIntervalSince1970: TimeInterval(last)))
+        let own = await reader.fillRestingHRByDay(fromDay: firstDay, toDay: lastDay)
         let now = Int(Date().timeIntervalSince1970)
         var keys: [WorkoutKey] = []
         var fills: [WorkoutHeartRateFillRow] = []
@@ -242,6 +249,69 @@ public enum WorkoutHeartRateFills {
         guard !keys.isEmpty else { return .untouched }
         try await store.replaceWorkoutHeartRateFills(fills, keys: keys)
         return Outcome(filled: fills.count, wrote: true)
+    }
+
+    /// Scores the Effort stored on each recorded or confirmed strap workout starting in `[from, to]` again from
+    /// the band's trace, against its day's Effort resting heart rate (`EffortRestingHR`), under the fills' own
+    /// coverage rule (`WorkoutHeartRateFill.resolve`). Such a value is stored when the session is saved (a live
+    /// recording, a confirmed suggestion) and so followed no later change to how Effort is scored; the wearer
+    /// never types one. A row the band does not cover well enough, or on a day the pass stored no Effort resting
+    /// rate for, keeps its value, and an import keeps what its source gave it. The rebuild's workout heart-rate step runs it over the whole history (2026-11-25).
+    /// Returns the number of rows whose Effort changed.
+    public static func rescoreRecordedEffort(reader: StoreReader, from: Int, to: Int, maxHR: Double) async throws -> Int {
+        let store = reader.store
+        var changed = 0
+        for id in StoreReader.rawWhoopSourceIds(activeDeviceId: reader.activeDeviceId, registeredWhoopIds: []) {
+            var rows: [WorkoutRow] = []
+            var offset = 0
+            while true {
+                let page = try await store.workouts(deviceId: id, from: from, to: to, limit: 500, offset: offset)
+                rows += page
+                if page.count < 500 { break }
+                offset += page.count
+            }
+            let candidates = rows.filter {
+                WorkoutSource.classify($0.source).isWearerLogged && $0.strain != nil && $0.endTs > $0.startTs
+            }
+            guard let first = candidates.map(\.startTs).min(), let last = candidates.map(\.startTs).max() else {
+                continue
+            }
+            let resting = await reader.storedEffortRestingHRByDay(
+                fromDay: StoreReader.localDayKey(Date(timeIntervalSince1970: TimeInterval(first))),
+                toDay: StoreReader.localDayKey(Date(timeIntervalSince1970: TimeInterval(last))))
+            var updated: [WorkoutRow] = []
+            for row in candidates {
+                try Task.checkCancellation()
+                let day = StoreReader.localDayKey(Date(timeIntervalSince1970: TimeInterval(row.startTs)))
+                let band = await reader.hrSamples(from: row.startTs, to: row.endTs, limit: 20_000)
+                // A day the pass stored no Effort resting rate for keeps the session's value: it is not scored
+                // against a default, as a fill without a resting rate stays empty.
+                guard let restingHR = resting[day],
+                      let strain = WorkoutHeartRateFill.resolve(
+                        band: band, watchMinutes: [], start: row.startTs, end: row.endTs, maxHR: maxHR,
+                        restingHR: restingHR)?.strain,
+                      strain != row.strain else { continue }
+                updated.append(WorkoutRow(
+                    startTs: row.startTs, endTs: row.endTs, sport: row.sport, source: row.source,
+                    durationS: row.durationS, energyKcal: row.energyKcal, avgHr: row.avgHr, maxHr: row.maxHr,
+                    strain: strain, distanceM: row.distanceM, zonesJSON: row.zonesJSON, notes: row.notes,
+                    steps: row.steps))
+            }
+            if !updated.isEmpty {
+                _ = try await store.upsertWorkouts(updated, deviceId: id)
+                changed += updated.count
+            }
+        }
+        return changed
+    }
+
+    /// One candidate per fill key, keeping the first. The key is start and sport, and a native session can
+    /// still have the legacy manual recording of the same session beside it; the native row is passed in
+    /// first because that is the row the list shows (`StoreReader.hidingLegacyStrengthRecordings`), and so
+    /// the row the stored fill is read back under.
+    private static func oneCandidatePerFillKey(_ rows: [WorkoutRow]) -> [WorkoutRow] {
+        var seen = Set<String>()
+        return rows.filter { seen.insert("\($0.startTs)|\($0.sport)").inserted }
     }
 
     /// The fill namespace a row's stored fill lives in, or nil for a source that is never filled.

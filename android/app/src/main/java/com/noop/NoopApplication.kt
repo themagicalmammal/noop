@@ -9,6 +9,7 @@ import com.noop.ble.SourceCoordinator
 import com.noop.ble.SourceIdentity
 import com.noop.ble.WhoopBleClient
 import com.noop.ble.WhoopModel
+import com.noop.data.ActiveDeviceResolution
 import com.noop.data.DeviceRegistry
 import com.noop.data.WhoopDatabase
 import com.noop.data.WhoopRepository
@@ -67,6 +68,8 @@ class NoopApplication : Application() {
         // Fork (DX23876), Android plan D-5: load the shared Swift core on the main thread (its main actor binds
         // there) and log its recipe; nothing reads it yet.
         com.noop.core.SwiftCore.start(this)
+        // The core's daily pass paces and spaces itself while no NOOP screen is in front, as on iOS.
+        com.noop.core.CoreForeground.install(this)
         // Android without Room (docs/fork/android/CORE-ONLY-PLAN.md): the data access runs in the core's store,
         // and the core scores every day; the Kotlin engine stands down whenever the core is in this build.
         com.noop.core.CoreDb.init(this)
@@ -74,7 +77,8 @@ class NoopApplication : Application() {
         com.noop.core.CoreMath.enabled = { com.noop.core.SwiftCore.available }
         com.noop.analytics.SleepStageHealer.coreRestage = { id, start, end ->
             val experiment = com.noop.ble.PuffinExperiment.from(this)
-            com.noop.core.CoreMath.restage(id, start, end, experiment.sleepStagerMethod, experiment.motionAwareWake)
+            com.noop.core.CoreMath.restage(id, start, end, experiment.sleepStagerMethod, experiment.motionAwareWake,
+                                           experiment.sleepStagingRecipe)
         }
     }
 
@@ -124,6 +128,25 @@ class NoopApplication : Application() {
      */
     fun onActiveDeviceAdopted(newId: String) {
         if (newId.isNotEmpty() && newId != activeDeviceId) activeDeviceId = newId
+    }
+
+    /**
+     * Follow the registry after something re-pointed the active device behind this process's back, and
+     * follow it with BOTH things that hold the id: this handle and the live source.
+     *
+     * The merge of several WHOOP entries used to move only the source. The registry then read
+     * `whoop-<serial>` while this handle still said `my-whoop`, an id the merge had just emptied, so the
+     * scoring pass and the screens worked under a device with no days and Today reported "No data" until
+     * the process was restarted (#53, finding 2). Which id that is, is [ActiveDeviceResolution]'s
+     * answer, so the merge and serial adoption cannot drift apart.
+     */
+    suspend fun adoptActiveDeviceFromRegistry() {
+        val active = ActiveDeviceResolution.resolve(
+            registrySays = runCatching { deviceRegistry.activeDeviceId() }.getOrNull(),
+            inUse = activeDeviceId,
+        )
+        onActiveDeviceAdopted(active)
+        sourceCoordinator.reconcileActiveDevice(active)
     }
 
     /**
@@ -227,10 +250,7 @@ class NoopApplication : Application() {
             // A merge is a rare event, so its evidence goes into the strap log the wearer can share
             // whether or not Test Centre is on.
             log = { ble.externalLog(it) },
-            onFinished = {
-                val active = deviceRegistry.activeDeviceId() ?: activeDeviceId
-                sourceCoordinator.reconcileActiveDevice(active)
-            },
+            onFinished = { adoptActiveDeviceFromRegistry() },
         )
     }
 

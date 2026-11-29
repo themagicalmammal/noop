@@ -55,6 +55,26 @@ struct ForgeSettingsView<DeviceRow: View>: View {
                 }
                 .buttonStyle(.plain)
 
+                // Its own card above everything: one tap from the top of Settings, with no heading,
+                // no badge and no count. Someone who does not care never notices it.
+                section(nil) {
+                    NavigationLink(value: MoreDestination.howItWorks) {
+                        ForgeRow(systemImage: "questionmark.circle.fill", tint: ForgeColor.accent,
+                                 title: String(localized: "Quick guide"),
+                                 subtitle: String(localized: "Where things are and how they work"), compact: true)
+                    }
+                    ForgeRowDivider()
+                    // Understanding sits together at the top (design review 2026-11-28): the guide and how the scores
+                    // are made. "Data and help" below keeps what is set (calculations) and what is checked
+                    // (diagnostics), so no two rows promise the same.
+                    NavigationLink(value: ForgeSettingsRoute.scoringGuide) {
+                        ForgeRow(systemImage: "gauge.with.dots.needle.67percent", tint: .green,
+                                 title: String(localized: "How NOOP scores"),
+                                 subtitle: String(localized: "The three scores explained, and your own model"), compact: true)
+                    }
+                    ForgeRowDivider()
+                    pageRow(.roadmap)
+                }
                 group("You", [.goals])
                 section("Strap and devices") {
                     NavigationLink(value: ForgeSettingsRoute.strap) {
@@ -69,7 +89,7 @@ struct ForgeSettingsView<DeviceRow: View>: View {
                 }
                 section("Alerts") {
                     NavigationLink(value: MoreDestination.settingsPage(.notifications)) {
-                        ForgeRow(systemImage: "bell.badge.fill", tint: .red, title: String(localized: "Alerts and reminders"),
+                        ForgeRow(systemImage: "bell.badge.fill", tint: SettingsPage.notifications.forgeTint, title: String(localized: "Alerts and reminders"),
                                  subtitle: String(localized: "Lock Screen, wrist alerts and reminders"), compact: true)
                     }
                 }
@@ -79,13 +99,11 @@ struct ForgeSettingsView<DeviceRow: View>: View {
                     ForgeRowDivider()
                     pageRow(.calculations)
                     ForgeRowDivider()
-                    NavigationLink(value: ForgeSettingsRoute.scoringGuide) {
-                        ForgeRow(systemImage: "gauge.with.dots.needle.67percent", tint: .green,
-                                 title: String(localized: "How NOOP scores"),
-                                 subtitle: String(localized: "The three scores explained, and your own model"), compact: true)
+                    NavigationLink(value: MoreDestination.settingsPage(.help)) {
+                        ForgeRow(systemImage: SettingsPage.help.icon, tint: SettingsPage.help.forgeTint,
+                                 title: String(localized: "Diagnostics"),
+                                 subtitle: String(localized: "Test centre, error reports and strap logs"), compact: true)
                     }
-                    ForgeRowDivider()
-                    pageRow(.help)
                 }
                 section(nil) {
                     pageRow(.lab)
@@ -117,7 +135,7 @@ struct ForgeSettingsView<DeviceRow: View>: View {
 
     private func pageRow(_ page: SettingsPage) -> some View {
         NavigationLink(value: MoreDestination.settingsPage(page)) {
-            ForgeRow(systemImage: page.icon, tint: Self.tint(page),
+            ForgeRow(systemImage: page.icon, tint: page.forgeTint,
                      title: String(localized: page.title), subtitle: String(localized: page.subtitle), compact: true)
         }
     }
@@ -137,15 +155,6 @@ struct ForgeSettingsView<DeviceRow: View>: View {
             }
             ForgeGroup { rows }
                 .buttonStyle(.plain)
-        }
-    }
-
-    /// The prototype keeps the settings tiles to three system colours, so no area shouts louder than another.
-    private static func tint(_ page: SettingsPage) -> Color {
-        switch page {
-        case .profile, .goals, .batteryRecording, .todayTrends, .calculations: return .green
-        case .strapActions, .notifications, .siri, .help, .training: return .orange
-        case .coach, .strap, .appearance, .languageUnits, .dataBackup, .lab, .about: return .indigo
         }
     }
 }

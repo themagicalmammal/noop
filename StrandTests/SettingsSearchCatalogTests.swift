@@ -29,6 +29,7 @@ final class SettingsSearchCatalogTests: XCTestCase {
 
     func testSettingsHubListsEveryPageExactlyOnceInStableOrder() {
         XCTAssertEqual(SettingsHubLayout.allPages, [
+            .roadmap,
             .profile, .goals,
             .strap, .batteryRecording, .strapActions,
             .training, .todayTrends, .notifications, .coach, .siri,
@@ -39,11 +40,12 @@ final class SettingsSearchCatalogTests: XCTestCase {
         XCTAssertEqual(Set(SettingsHubLayout.allPages), Set(SettingsPage.allCases))
     }
 
-    /// The six pages that are complete screens of their own carry exactly one section each, so a search
+    /// The pages that are complete screens of their own carry exactly one section each, so a search
     /// hit on them names the screen it opens and never a card that page does not draw.
-    func testStandaloneScreensAreExactlyTheSixScreenPages() {
+    func testStandaloneScreensAreExactlyTheSevenScreenPages() {
         let standalone = SettingsPage.allCases.filter(\.isStandaloneScreen)
-        XCTAssertEqual(standalone, [.goals, .batteryRecording, .strapActions, .notifications, .coach, .siri])
+        XCTAssertEqual(standalone, [.roadmap, .goals, .batteryRecording, .strapActions, .notifications,
+                                    .coach, .siri])
         for page in standalone {
             XCTAssertEqual(page.sectionIDs.count, 1, "\(page.rawValue) is one screen, so one section")
         }
@@ -82,7 +84,8 @@ final class SettingsSearchCatalogTests: XCTestCase {
         XCTAssertTrue(SettingsSearchCatalog.section(.batteryRecording, matches: "battery"))
         XCTAssertTrue(SettingsSearchCatalog.section(.heartRateSharing, matches: "zwift"))
         XCTAssertTrue(SettingsSearchCatalog.section(.calculation, matches: "day start"))
-        XCTAssertTrue(SettingsSearchCatalog.section(.lab, matches: "ageless"))
+        // AgeLess left Lab on 2026-11-28 and is always on, so Lab no longer answers "ageless".
+        XCTAssertFalse(SettingsSearchCatalog.section(.lab, matches: "ageless"))
         XCTAssertTrue(SettingsSearchCatalog.section(.coach, matches: "api key"))
     }
 

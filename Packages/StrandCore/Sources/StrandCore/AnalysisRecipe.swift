@@ -246,7 +246,57 @@ public enum AnalysisRecipe {
     // (`WorkoutHeartRateFills.fillHealthConnect`), as Apple Health's workouts get theirs; the `.workoutHeartRate` step
     // runs it over the whole history. It rides on AI-35, which is in no release or testing build yet.
     // The full rebuild re-derives every day; no stored input is rewritten.
-    public static let currentVersion = 35
+    // AI-36 (2026-11-18, fork) fills the sessions recorded in Training. A native session is never written to
+    // the `workout` table, so the recorded fill pass could not see one and no session ever got its average,
+    // peak or Effort in the lists; the pass now projects the native log alongside the table
+    // (`WorkoutHeartRateFills.fillRecorded`, #51). Its own number because AI-35 has since shipped: the
+    // testing build of 2026-11-14 (`7b8d2d928`) carries it, which supersedes the clause above. The
+    // `.workoutHeartRate` step runs the pass over the whole history, so every session already recorded or
+    // imported gets its fill; no stored input is rewritten.
+    // AI-37 (2026-11-21, fork) collapses the session another app copied back into the phone's health
+    // store under a different sport name into NOOP's own row (`WorkoutSource.crossSportSameSession`,
+    // Refs #2929). The dedup the Workouts list reads is the same one the energy model prices the day
+    // from (`EnergyModelRefresh.workoutIntervals`), so a day that carried both rows was priced from
+    // whichever sport came first in the list — an imported "Walking" beside the strap's own "Spazieren"
+    // for one walk, 636 such pairs in the owner's history. Its own number because AI-36 has shipped: the
+    // testing build of 2026-11-20 (`048b50a38`) carries it. The full rebuild re-derives every day's
+    // energy from the collapsed list; no stored input is rewritten.
+    // AI-38 (2026-11-25, fork) lets a deleted night block only the nights that mostly lie inside it
+    // (`DismissedSleepSpans.isSuppressed`). Any overlap used to be enough, so a real night that began in a
+    // deleted false one (awake in bed from 2 to 4 am, asleep after) was dropped whole (tester report,
+    // 2026-11-24). Its own number because AI-37 has shipped: the testing build of 2026-11-23 (`3f392132f`)
+    // carries it. The full rebuild detects every night again under the new rule; nothing the wearer entered
+    // is rewritten, and a tombstone stays where it was. The same unshipped recipe carries the wearer's sleep
+    // marks bounding the night they fall in (`SleepMarkBounds`, 2026-11-25): only taps stored with their time
+    // from now on bound anything, so the rebuild changes no night from before.
+    // AI-38 also carries Effort's day rule and resting heart rate (2026-11-25, #2438): a day counts nothing
+    // below 50 % HRR, inside a workout or not, and never scores below its strongest workout
+    // (`StrainScorer.LowIntensity.day`); Effort, its bouts and the filled workouts are scored against a resting
+    // heart rate halfway between the night's lowest five minutes and its mean (`EffortRestingHR`), stored per
+    // day as `rhr_effort`. The full rebuild scores every day and fills every workout again, and scores the
+    // Effort stored on recorded and confirmed sessions again from the band (`rescoreRecordedEffort`); nothing
+    // the wearer entered is rewritten.
+    // AI-38 also carries the evening sofa rule (2026-11-28, DX23876/noop#60, `SleepStager` H9): a still evening
+    // block that a longer night follows within three hours is held to the morning-stillness bar, so the rebuild
+    // detects every night again without the sofa naps; a night the wearer edited or deleted stays as it was.
+    // AI-38 also carries the body mass each day is priced at (2026-11-27): `CausalWeightResolver` decays its
+    // ten-day EWMA per calendar day instead of per weigh-in, so a reading after weeks without one is taken
+    // almost whole instead of moving the value by 18 % (the owner was priced at 208.7 kg for six weeks after
+    // weighing 205.6). The full rebuild prices every day's `activeKcalEst` and detected workouts again with
+    // that weight; no weigh-in is rewritten, and daily weigh-ins resolve exactly as before.
+    // AI-39 (2026-11-28, fork, Training Load plan §8 Q20) stores each day's active minutes: minutes at 40 % of
+    // the heart-rate reserve and above, inside sessions by heart rate alone and outside them only where the
+    // strap counted steps in the same minute (`ActiveMinutes.day`, four `active_min_*` series under the
+    // computed id). "Enough?" reads them for the WHO weekly minutes. Its own number because AI-38 has shipped:
+    // the testing build of 2026-11-28 (`a4aa0ab71`) carries it. The full rebuild scores every day again, which
+    // writes the four series for the whole history; no stored input is rewritten.
+    // AI-39 also stages a night from heart rate when the NIGHT has no motion (written 2026-11-17 for #2890,
+    // merged 2026-11-28): the gate used to count gravity across the whole 54-hour read window, so a strap
+    // whose history offload stalled kept rows from the day before yesterday in the window while the night
+    // itself had none, and every following night scored as nothing at all (`SleepStager.nightMotionRows`).
+    // Nights that scored blank for that reason gain a heart-rate-staged night on the rebuild; a night with
+    // motion of its own is untouched. It rides on AI-39, which is in no release or testing build yet.
+    public static let currentVersion = 39
 
     /// The first recipe whose migration is the full rebuild. A store below it may still owe the legacy
     /// repairs of older recipes, which fix stored inputs rather than derive anything (`LegacyRepair`).

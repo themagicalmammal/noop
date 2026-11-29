@@ -46,6 +46,8 @@ extension FoodTargets {
         public static let fatPercent = "food.goal.fatPercent"
         /// Up to four nutrients shown on the Food page, comma-separated raw values.
         public static let pinned = "food.pinnedNutrients"
+        /// Whether each meal on the Food page carries its picture (its own photo or a still life); on by default.
+        public static let mealPictures = "food.mealPictures"
     }
 
     /// Default split: inside the acceptable ranges of the Institute of Medicine (protein 10 to 35, carbohydrate
@@ -106,6 +108,35 @@ extension FoodTargets {
         let restPlanned = max(1, result.carbsG * 4 + result.fatG * 9)
         return Macros(proteinG: protein, carbsG: rest * (result.carbsG * 4 / restPlanned) / 4,
                       fatG: rest * (result.fatG * 9 / restPlanned) / 9)
+    }
+
+    /// One day's goal, however it was arrived at.
+    public struct DayGoal: Equatable, Sendable {
+        public let calories: Calories
+        public let macros: Macros?
+        public init(calories: Calories, macros: Macros?) { self.calories = calories; self.macros = macros }
+    }
+
+    /// The day's calorie and macro goal, in the one order the app resolves it.
+    ///
+    /// The diet plan's own day first (it knows the phase, the training-day shift and the active-day extra),
+    /// then the plan resolved without that day's context, then the wearer's fixed goal, then the energy
+    /// plan. Written once because the Food page, the Today tile and the diet card must not each pick their
+    /// own order: until 2026-11-19 the iPhone's page skipped the middle step and Android's did not, so a
+    /// wearer with a plan but no resolvable day could read two different goals on two phones.
+    ///
+    /// Nil when nothing can answer, which is not the same as a goal of zero: the caller then shows what was
+    /// eaten and no goal at all.
+    public static func dayGoal(planDay: DayGoal?, planResolved: DayGoal?, fixedKcal: Double?,
+                               energyPlan: Calories?, proteinPercent: Double? = nil,
+                               carbsPercent: Double? = nil, fatPercent: Double? = nil) -> DayGoal? {
+        if let planDay { return planDay }
+        if let planResolved { return planResolved }
+        guard let base = calories(fixedKcal: fixedKcal, plan: energyPlan) else { return nil }
+        let split = defaultSplit
+        return DayGoal(calories: base,
+                       macros: macros(kcal: base.kcal, protein: proteinPercent ?? split.protein,
+                                      carbs: carbsPercent ?? split.carbs, fat: fatPercent ?? split.fat))
     }
 
     public static func pinned(from raw: String?) -> [FoodNutrient] {

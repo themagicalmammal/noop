@@ -21,7 +21,8 @@ struct ForgeEffortDetailView: View {
     private var effortScale: EffortScale { UnitPrefs.resolveEffortScale(effortScaleRaw) }
     @State private var todayWorkouts: [WorkoutRow] = []
 
-    private var target: ClosedRange<Double>? { ForgeToday.effortTargetStored(charge: charge) }
+    /// Today's target: Charge's band capped by the morning advice (Q14), the one the Today ring shows.
+    private var target: ClosedRange<Double>? { repo.trainingGuidance?.advice.effortTarget ?? ForgeToday.effortTargetStored(charge: charge) }
     private var shown: Double? { effortStored.map { UnitFormatter.effortValue($0, scale: effortScale) } }
 
     @State private var scrolledPast = false
@@ -45,7 +46,7 @@ struct ForgeEffortDetailView: View {
                                           let t = ForgeToday.targetText($0, scale: effortScale)
                                           return String(localized: "target \(t.low) to \(t.high)")
                                       })
-                    if let line = ForgeToday.summary(effortStored: effortStored, charge: charge, scale: effortScale) {
+                    if let line = ForgeToday.summary(effortStored: effortStored, charge: charge, scale: effortScale, target: target) {
                         Text(line).font(.system(.body)).foregroundStyle(ForgeColor.text)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
@@ -115,7 +116,7 @@ struct ForgeEffortDetailView: View {
         let minutes = Int((row.durationS ?? Double(row.endTs - row.startTs)) / 60)
         return HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(WorkoutSource.localizedDisplaySport(row.sport))
+                Text(Repository.sessionName(row, titles: repo.sessionTitles))
                     .font(.system(.callout)).foregroundStyle(ForgeColor.text)
                 Text("\(start.formatted(.dateTime.hour().minute().locale(AppLanguage.activeLocale))) · \(minutes) min")
                     .font(.system(.footnote)).foregroundStyle(ForgeColor.secondary)
@@ -184,10 +185,16 @@ struct ForgeRestDetailView: View {
                         // yet; it is left out rather than shown as a result.
                         // Typed and filtered in two steps: as one untyped literal with the filter chained on, Xcode
                         // 26's compiler gave up type-checking it ("unable to type-check … in reasonable time").
+                        // Last night's efficiency through the night's own resolver (`Night.efficiencyPct`), the
+                        // figure the Sleep tab shows for the same night, so the two pages cannot disagree; the
+                        // day rows only give the usual. The steadiness row carries the Sleep tab's name for it.
+                        let efficiency: SleepModel.Metric = (latest: m.night.efficiencyPct ?? m.efficiency.latest,
+                                                             latestDay: m.efficiency.latestDay,
+                                                             typical: m.efficiency.typical, series: m.efficiency.series)
                         let allFactors: [(String, SleepModel.Metric)] = [
                             (String(localized: "Hours against your need"), m.hoursVsNeeded),
-                            (String(localized: "Efficiency"), m.efficiency),
-                            (String(localized: "Consistency"), m.consistency),
+                            (String(localized: "Efficiency"), efficiency),
+                            (String(localized: "Steadiness"), m.consistency),
                             (String(localized: "Restorative sleep"), m.restorative)]
                         let factors = allFactors.filter { factor in
                             let latest: Double = factor.1.latest ?? 0
@@ -431,8 +438,14 @@ struct ForgeDetailHeader: View {
             .legibleOnPhoto()
             Spacer(minLength: 0)
             if let picture {
-                CoachPicture(main: picture.symbol, accentA: picture.accent, accentB: "sparkle", tint: picture.tint)
-                    .frame(width: CoachPictureSize.medium, height: CoachPictureSize.medium)
+                // A picture without an accent is the plain mark the Health focus areas use (owner, 2026-11-25).
+                if picture.accent.isEmpty {
+                    // Ink on a bright colour (Mind's cyan), where a white glyph fell under 3:1 (design review 2026-11-28).
+                    ForgeSymbolTile(symbol: picture.symbol, tint: picture.tint, size: 52)
+                } else {
+                    CoachPicture(main: picture.symbol, accentA: picture.accent, accentB: "sparkle", tint: picture.tint)
+                        .frame(width: CoachPictureSize.medium, height: CoachPictureSize.medium)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

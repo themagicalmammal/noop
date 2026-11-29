@@ -160,14 +160,29 @@ public enum StrandPalette {
     public static let organicRest = Color(light: "#7265FF", dark: "#8B80FF")
     public static let organicMissing = Color(light: "#AAB2C0", dark: "#8A94A4")
 
+    // MARK: Coloured score rings (Settings, Style, Rings: Colored) — flat rings in fixed, clear colours on a
+    // neutral track, whatever chart colours or colour profile are chosen. Android reads the same tokens.
+    public static let coloredRingTrack = Color(light: "#0000001A", dark: "#FFFFFF24")
+    public static let coloredRingEffort = Color(light: "#0A6FD6", dark: "#2B95FF")
+    public static let coloredRingRest = Color(light: "#6B9BD6", dark: "#A3C4EC")
+
     // MARK: Forge brand ember — the orange face of the NOOP Forge "F" (app icon, Today mark). Brand only,
     // never a data colour, so it does not follow the chart style.
     public static let forgeEmber = Color(light: "#D94A0A", dark: "#FF6A16")
+    /// Text and symbols on a `forgeEmber` fill: white on the deep light ember, ink on the bright dark one, where
+    /// white would fall under 3:1 (onboarding button, owner 2026-11-28).
+    public static let forgeOnEmber = Color(light: "#FFFFFF", dark: "#16181D")
+    /// A symbol or number on a bright system colour (mint, yellow, cyan), where white does not reach 3:1.
+    public static let inkOnBright = Color(light: "#16181D", dark: "#16181D")
 
     // MARK: Training's data teal — the colour the redesign lights worked muscles, a plan's training days
     // and a session's figure in. It lives here because Android draws the same figure from the generated
     // token (`Tools/design_tokens.py`): a copy of the hex on either side is two colours that can drift.
     public static let trainingData = Color(light: "#0E8AA3", dark: "#40C8E0")
+    /// The Training tab's content colour (its main buttons, its tab mark), here so a screen shared with macOS can
+    /// use it too; `ForgeColor.trainingAccent` on iOS is the same pair. With its text colour.
+    public static let forgeTrainingAccent = Color(light: "#248A3D", dark: "#30D158")
+    public static let forgeOnTrainingAccent = Color(light: "#FFFFFF", dark: "#000000")
 
     // MARK: Glow — neutral Apple-blue bloom behind heroes / charts. Mint remains an optional user accent,
     // never a default cast over otherwise neutral surfaces.
@@ -656,6 +671,9 @@ public enum StrandPalette {
     /// deliberate kind (a deeper workout green), distinct from each other and from resting cyan.
     public static let energyMovement = Color(light: "#D9A300", dark: "#FFD60A")
     public static let energyTraining = Color(light: "#2F7A00", dark: "#7ED400")
+    /// Everyday burn (2026-11-27): what sitting, standing and small things add above resting. A paler
+    /// shade of the resting cyan, since it is resting's own extension rather than activity.
+    public static let energyEveryday = Color(light: "#5FBFD0", dark: "#9AF2F8")
     /// The new design's Energy page (2026-11-08, owner's free choice): fire rather than the Liquid design's
     /// green on a green Health wash. Clear, saturated tones, since gold and coral read brown in Light once
     /// before: resting burn as an ember red-orange, active burn amber, and its two halves gold (daily movement)
@@ -664,6 +682,9 @@ public enum StrandPalette {
     public static let forgeEnergyActive = Color(light: "#F29100", dark: "#FFB020")
     public static let forgeEnergyMovement = Color(light: "#E0A800", dark: "#FFD84A")
     public static let forgeEnergyTraining = Color(light: "#EB6A00", dark: "#FF9433")
+    /// Everyday burn (2026-11-27): sitting, standing and small things above resting, a soft coral beside the
+    /// resting ember, apart from the amber and gold of activity.
+    public static let forgeEnergyEveryday = Color(light: "#F0846A", dark: "#FFA48C")
     /// The empty part of the Energy ring in the new design.
     public static var forgeEnergyTrack: Color { forgeEnergyActive.opacity(0.16) }
     /// The dotted "what a normal day looks like" curve. A warm grey (2026-10-02, was a cool blue): it
@@ -1078,6 +1099,28 @@ public enum StrandPalette {
     /// real, terrible recovery.
     public static func chargeRingColor(_ score: Double) -> Color {
         chargeBandColor(ChargeBand.of(score: score))
+    }
+
+    /// The coloured ring's Charge colour: red to green by band, from the classic readiness swatches, so it
+    /// stays a traffic light under every chart style. Same bands as `chargeRingColor`, only the palette is fixed.
+    public static func coloredRingCharge(_ score: Double) -> Color {
+        switch ChargeBand.of(score: score) {
+        case .depleted: return cRecovery000
+        case .low:      return cRecovery030
+        case .moderate: return cRecovery055
+        case .primed:   return cRecovery078
+        case .peak:     return cRecovery100
+        }
+    }
+
+    /// The one colour a coloured ring of `metric` is drawn in, used by the ring and by anything that names
+    /// the same score beside it. A missing score draws in the missing grey.
+    public static func coloredRingTint(metric: OrganicScoreMetric, score: Double?) -> Color {
+        switch metric {
+        case .charge: return score.map(coloredRingCharge) ?? organicMissing
+        case .effort: return score == nil ? organicMissing : coloredRingEffort
+        case .rest:   return score == nil ? organicMissing : coloredRingRest
+        }
     }
 
     /// The DISCRETE colour for a Charge band, one flat swatch per band per style — never an

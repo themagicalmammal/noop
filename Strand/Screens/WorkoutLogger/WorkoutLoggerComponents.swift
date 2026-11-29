@@ -182,6 +182,9 @@ struct ForgeLoggerHeartCard: View {
 /// The session's heart rate as one thin line. A gap in the stored samples stays a gap.
 struct ForgeHeartTrace: View {
     let samples: [HRSample]
+    /// The stroke colour. Defaults to the effort world, which is what a workout's trace wants; the live
+    /// page passes the heart's own zone colour so the line and the figure above it agree.
+    var tint: Color = StrandPalette.effortColor
 
     var body: some View {
         Canvas { context, size in
@@ -197,7 +200,7 @@ struct ForgeHeartTrace: View {
                 if let previous, sample.ts - previous.ts <= 120 { path.addLine(to: point) } else { path.move(to: point) }
                 previous = sample
             }
-            context.stroke(path, with: .color(StrandPalette.effortColor),
+            context.stroke(path, with: .color(tint),
                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
         }
     }
@@ -367,15 +370,58 @@ struct EffortChoice: Identifiable, Hashable {
 struct EffortBadge: View {
     let text: String
     let color: Color?
+    /// True on a row that is itself filled with the inset colour (the next set in the new design), where an
+    /// unrated badge in that same colour vanished; it takes the card's colour there instead.
+    var onInset: Bool = false
 
     var body: some View {
         Text(text)
             .font(StrandFont.subhead.weight(.bold).monospacedDigit())
             .foregroundStyle(color == nil ? StrandPalette.textTertiary : StrandPalette.textPrimary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background((color ?? StrandPalette.surfaceInset).opacity(color == nil ? 1 : 0.28),
+            .background((color ?? (onInset ? StrandPalette.surfaceRaised : StrandPalette.surfaceInset))
+                            .opacity(color == nil ? 1 : 0.28),
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(color ?? .clear, lineWidth: 1.5))
+    }
+}
+
+/// The session rating, 1 to 10, as badges to tap rather than a number to type.
+///
+/// The per-set picker beside it describes its levels in reps in reserve, which is a SET's language and
+/// says nothing about a whole session. So this keeps the badges and the zone colours and leaves the words
+/// to the two ends of the scale. Tapping the chosen value again clears it, because no rating is a real
+/// answer: session RPE is optional and an empty one simply records nothing.
+struct SessionEffortPicker: View {
+    @Binding var value: Double?
+
+    private func color(_ step: Int) -> Color? {
+        guard value == Double(step), let rating = TrainingEffortRating(scale: .rpe, value: Double(step))
+        else { return nil }
+        return EffortChoice.color(for: rating)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: NoopMetrics.space2) {
+            HStack(spacing: 6) {
+                ForEach(1...10, id: \.self) { step in
+                    Button {
+                        value = value == Double(step) ? nil : Double(step)
+                    } label: {
+                        EffortBadge(text: "\(step)", color: color(step))
+                            .frame(height: 40)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(step) of 10")
+                    .accessibilityAddTraits(value == Double(step) ? [.isSelected] : [])
+                }
+            }
+            HStack {
+                Text("Easy").font(StrandFont.caption).foregroundStyle(StrandPalette.textTertiary)
+                Spacer()
+                Text("All out").font(StrandFont.caption).foregroundStyle(StrandPalette.textTertiary)
+            }
+        }
     }
 }
 
@@ -414,6 +460,9 @@ struct EffortPickerSheet: View {
                                             color: choice.color)
                                     .frame(width: 44, height: 32)
                                 Text(choice.title).foregroundStyle(StrandPalette.textPrimary)
+                                    // The separator starts under the words. Left to itself it took the badge's
+                                    // centred number, so "10" and "9,5" started their lines at different places.
+                                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                                 Spacer()
                                 if request.current?.value == choice.value {
                                     Image(systemName: "checkmark").foregroundStyle(StrandPalette.accent)
@@ -480,7 +529,7 @@ struct WorkoutRestDock: View {
             VStack(spacing: NoopMetrics.space2) {
                 HStack(alignment: .center, spacing: NoopMetrics.space3) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(timer.kind == .timedSet ? "Time" : "Rest")
+                        Text(timer.kind == .timedSet ? "Time" : "Rest time")
                             .font(StrandFont.caption).foregroundStyle(StrandPalette.textSecondary)
                         Text(ActiveSessionMiniBar.clock(remaining))
                             .font(StrandFont.number(30)).monospacedDigit()
@@ -525,7 +574,7 @@ struct WorkoutRestDock: View {
                         .font(StrandFont.number(22)).monospacedDigit()
                         .foregroundStyle(StrandPalette.textPrimary)
                         .accessibilityLabel(Text(timer.kind == .timedSet ? "Time remaining" : "Rest remaining"))
-                    Text(timer.kind == .timedSet ? "Time" : "Rest")
+                    Text(timer.kind == .timedSet ? "Time" : "Rest time")
                         .font(StrandFont.caption).foregroundStyle(StrandPalette.textSecondary)
                 }
                 .frame(minHeight: 44)

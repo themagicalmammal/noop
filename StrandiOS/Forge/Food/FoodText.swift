@@ -174,13 +174,16 @@ enum FoodText {
         case .vegetables: String(localized: "Vegetables")
         case .fruit: String(localized: "Fruit")
         case .wholeGrains: String(localized: "Whole grains")
-        case .sugaryDrinks: String(localized: "Sweet drinks and juice")
         case .nutsLegumes: String(localized: "Nuts and pulses")
-        case .redMeat: String(localized: "Red and processed meat")
+        case .redMeat: String(localized: "Red meat")
+        case .processedMeat: String(localized: "Sausage and cured meat")
         case .fishOmega3: String(localized: "Omega-3")
-        case .polyFats: String(localized: "Fats from plant oils and nuts")
+        // It counts the sugar of juice and honey too, the WHO's free sugar, so the name says juice.
+        case .freeSugar: String(localized: "Added sugar and juice")
+        case .satFat: String(localized: "Saturated fat")
         case .sodium: String(localized: "Salt")
         case .alcohol: String(localized: "Alcohol")
+        case .fiber: String(localized: "Fibre")
         }
     }
 
@@ -190,13 +193,15 @@ enum FoodText {
         case .vegetables: String(localized: "Full points from 5 portions a day")
         case .fruit: String(localized: "Full points from 4 portions a day")
         case .wholeGrains: male ? String(localized: "Full points from 90 g a day") : String(localized: "Full points from 75 g a day")
-        case .sugaryDrinks: String(localized: "Full points with none")
         case .nutsLegumes: String(localized: "Full points from 1 portion a day")
-        case .redMeat: String(localized: "Full points with none")
+        case .redMeat: String(localized: "Nothing off up to 350 g a week")
+        case .processedMeat: String(localized: "Nothing off without sausage and cured meat")
         case .fishOmega3: String(localized: "Full points from about two fish meals a week")
-        case .polyFats: String(localized: "Full points from a tenth of your calories")
-        case .sodium: String(localized: "Full points up to about 4 g salt a day")
+        case .freeSugar: String(localized: "Nothing off up to a twentieth of your calories")
+        case .satFat: String(localized: "Nothing off up to a tenth of your calories")
+        case .sodium: String(localized: "Nothing off up to about 4 g salt a day")
         case .alcohol: String(localized: "Full points with none")
+        case .fiber: String(localized: "Full points from 30 g a day")
         }
     }
 
@@ -205,14 +210,90 @@ enum FoodText {
         let a = part.amountPerDay
         func one(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...1)).locale(AppLanguage.activeLocale)) }
         switch part.component {
-        case .vegetables, .fruit, .sugaryDrinks, .nutsLegumes, .redMeat:
+        case .vegetables, .fruit, .nutsLegumes, .processedMeat:
             return String(localized: "\(one(a)) portions a day")
-        case .wholeGrains: return String(localized: "\(grams(a)) g a day")
+        case .wholeGrains, .fiber, .redMeat: return String(localized: "\(grams(a)) g a day")
         case .fishOmega3: return String(localized: "\(kcal(a)) mg a day")
-        case .polyFats: return String(localized: "\(one(a)) % of calories")
+        case .freeSugar, .satFat: return String(localized: "\(one(a)) % of calories")
         case .sodium: return String(localized: "\(one(a * 2.5 / 1_000)) g salt a day")
         case .alcohol: return String(localized: "\(one(a)) drinks a day")
         }
+    }
+
+    /// A note from 0 to 10 with one decimal ("7.8"), in the app language.
+    static func note(_ score: Double) -> String {
+        score.formatted(.number.precision(.fractionLength(1)).locale(AppLanguage.activeLocale))
+    }
+
+    /// A note in words, on the 0 to 10 scale.
+    static func noteWord(_ score: Double) -> String { scoreWord(score * 10) }
+
+    /// A stable key for a badge, for "already celebrated".
+    static func badgeKey(_ badge: FoodBadges.Badge) -> String {
+        switch badge {
+        case .firstFullWeek: "firstFullWeek"
+        case .days30: "days30"
+        case .days100: "days100"
+        case .goodWeek: "goodWeek"
+        case .goodMonth: "goodMonth"
+        case .habit(let c): "habit." + c.rawValue
+        }
+    }
+
+    static func badgeTitle(_ badge: FoodBadges.Badge) -> String {
+        switch badge {
+        case .firstFullWeek: String(localized: "A full week")
+        case .days30: String(localized: "30 days logged")
+        case .days100: String(localized: "100 days logged")
+        case .goodWeek: String(localized: "A week of 8")
+        case .goodMonth: String(localized: "A month of 8")
+        case .habit(let c): String(localized: "Habit: \(component(c))")
+        }
+    }
+
+    static func badgeDetail(_ badge: FoodBadges.Badge) -> String {
+        switch badge {
+        case .firstFullWeek: String(localized: "Every day of a week logged.")
+        case .days30, .days100: String(localized: "Days that count, logged with at least a third of your usual food.")
+        case .goodWeek: String(localized: "Your first week with a note of 8 or more.")
+        case .goodMonth: String(localized: "Your first four weeks with a note of 8 or more.")
+        case .habit: String(localized: "Eight points or more in this part, four weeks in a row.")
+        }
+    }
+
+    static func badgeSymbol(_ badge: FoodBadges.Badge) -> String {
+        switch badge {
+        case .firstFullWeek: "calendar.badge.checkmark"
+        case .days30: "30.circle.fill"
+        case .days100: "rosette"
+        case .goodWeek: "star.circle.fill"
+        case .goodMonth: "star.square.on.square.fill"
+        case .habit(let component): habitSymbol(component)
+        }
+    }
+
+    /// A habit badge's symbol, one per part, so the medals can be told apart (Android `habitIcon`).
+    static func habitSymbol(_ component: FoodScore.Component) -> String {
+        switch component {
+        case .vegetables: "carrot.fill"
+        case .fruit: "basket.fill"
+        case .wholeGrains: "fork.knife"
+        case .nutsLegumes: "leaf.fill"
+        case .redMeat: "flame.fill"
+        case .processedMeat: "takeoutbag.and.cup.and.straw.fill"
+        case .fishOmega3: "fish.fill"
+        case .freeSugar: "cube.fill"
+        case .satFat: "drop.fill"
+        case .sodium: "circle.grid.3x3.fill"
+        case .alcohol: "wineglass.fill"
+        case .fiber: "leaf.circle.fill"
+        }
+    }
+
+    /// Every badge there is, in the order the collection shows them.
+    static var allBadges: [FoodBadges.Badge] {
+        [.firstFullWeek, .days30, .days100, .goodWeek, .goodMonth]
+            + FoodScore.Component.allCases.filter { $0 != .fiber }.map { .habit($0) }
     }
 
     /// The score in words, so the number is never the only reading.

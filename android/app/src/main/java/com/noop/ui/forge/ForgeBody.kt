@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import com.noop.R
@@ -64,7 +65,7 @@ import java.util.Locale
  * and the two reminders. The shared core resolves the readings, comparisons and estimate.
  */
 @Composable
-internal fun ForgeBodyPage(onBack: () -> Unit) {
+internal fun ForgeBodyPage(onBack: () -> Unit, onOpenWeight: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var body by remember { mutableStateOf<CoreBody.Snapshot?>(null) }
@@ -91,7 +92,10 @@ internal fun ForgeBodyPage(onBack: () -> Unit) {
         }
         loaded = true
     }
-    fun after(block: suspend () -> Boolean) { scope.launch { if (withContext(Dispatchers.IO) { block() }) revision++ } }
+    // The write runs on IO; what it closes ([done]) and the reload change Compose state, so they run back on Main.
+    fun after(done: () -> Unit = {}, block: suspend () -> Boolean) {
+        scope.launch { if (withContext(Dispatchers.IO) { block() }) { done(); revision++ } }
+    }
     SettingsColumn {
         PageTitle(stringResource(R.string.forge_body_title), onBack)
         val b = body
@@ -101,9 +105,9 @@ internal fun ForgeBodyPage(onBack: () -> Unit) {
             return@SettingsColumn
         }
         if (measuring) {
-            WeightCard(b, onLog = { kg -> after { CoreBody.logWeight(kg) } }, onDelete = { id -> after { CoreBody.deleteWeight(id) } })
+            WeightCard(b, onLog = { kg -> after { CoreBody.logWeight(context, kg) } }, onDelete = { id -> after { CoreBody.deleteWeight(context, id) } })
             MeasureCard(b, onCancel = { measuring = false }) { values ->
-                after { CoreBody.record(context, values).also { if (it) measuring = false } }
+                after(done = { measuring = false }) { CoreBody.record(context, values) }
             }
             return@SettingsColumn
         }
@@ -113,6 +117,10 @@ internal fun ForgeBodyPage(onBack: () -> Unit) {
             return@SettingsColumn
         }
         BodyTodayCard(b)
+        // Weight has its own page now (trend, forecast, dates, reports); the Body page links to it.
+        TextButton(onClick = onOpenWeight) {
+            Text(stringResource(R.string.wt_open_page), color = WEIGHT_TINT.resolve(), style = Forge.type.subhead)
+        }
         BodyMeasureButton { measuring = true }
         BodyDevelopmentCard(b, window) { window = it }
         BodyFatCard(b)
@@ -262,7 +270,7 @@ private fun WeightCard(b: CoreBody.Snapshot, onLog: (Double) -> Unit, onDelete: 
     var text by remember { mutableStateOf("") }
     // Settings › Units: weights show and are typed in pounds for an imperial wearer; the core stores kilograms.
     val units = com.noop.ui.UnitPrefs.system(androidx.compose.ui.platform.LocalContext.current)
-    SettingsCard(title = stringResource(R.string.forge_body_weight), blurb = null) {
+    ForgeTitledCard(title = stringResource(R.string.forge_body_weight), blurb = null) {
         b.weight.lastOrNull()?.let {
             Text(weightLabel(it.value, units), style = Forge.type.title2, color = Forge.colors.text)
         }
@@ -473,7 +481,7 @@ private fun BodySitePage(b: CoreBody.Snapshot, key: String, onDelete: (String) -
                 Column(horizontalAlignment = Alignment.End) {
                     Text((if (change > 0) "+" else "") + stringResource(R.string.forge_body_cm, one(change)), style = Forge.type.title2,
                          color = colors.text)
-                    Text(stringResource(R.string.body_site_over, series.size), style = Forge.type.caption, color = colors.textTertiary)
+                    Text(pluralStringResource(R.plurals.body_site_over, series.size, series.size), style = Forge.type.caption, color = colors.textTertiary)
                 }
             }
         }
@@ -628,7 +636,7 @@ private fun BodyRemindersCard() {
 @Composable
 private fun MeasureCard(b: CoreBody.Snapshot, onCancel: () -> Unit, onSave: (Map<String, Double>) -> Unit) {
     val values = remember { mutableStateMapOf<String, String>() }
-    SettingsCard(title = stringResource(R.string.forge_body_circumferences), blurb = stringResource(R.string.forge_body_leave_empty)) {
+    ForgeTitledCard(title = stringResource(R.string.forge_body_circumferences), blurb = stringResource(R.string.forge_body_leave_empty)) {
         (b.measured + b.unmeasured).forEach { site ->
             Column(Modifier.fillMaxWidth().padding(vertical = ForgeMetrics.space1), verticalArrangement = Arrangement.spacedBy(2.dp1)) {
                 OutlinedTextField(value = values[site.key] ?: "", label = { Text(site.label) },

@@ -69,7 +69,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
+
+/**
+ * The cards of [TestCentreScreen] one at a time, for the Forge Test Centre page (`ForgeSettingsTestCentre.kt`), which
+ * opens each behind its own row. A null section is the whole classic screen.
+ */
+enum class TestCentreSection { Modes, Protocol, Diagnostics, Export, Experimental }
 
 /**
  * Settings -> Test Centre (spec section 7), the Android twin of TestCentreView. Four sections: domain
@@ -79,7 +86,7 @@ import kotlin.math.roundToInt
  * scheduled-export / experimental controls on the same bindings the Settings cards use. No em-dash.
  */
 @Composable
-fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = {}) {
+fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = {}, section: TestCentreSection? = null) {
     val context = LocalContext.current
     val testCentre = remember { TestCentre.from(context) }
     // CAPTURE-D: a UI scope to emit the data-volume line off the toggle-on path (a store read, so it can't
@@ -101,6 +108,7 @@ fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = 
     var passiveRawCapture by remember { mutableStateOf(puffinExperiment.isCaptureEnabled) }
     var deepData by remember { mutableStateOf(puffinExperiment.isDeepDataEnabled) }
     var broadcastHr by remember { mutableStateOf(puffinExperiment.broadcastHr) }
+    var standardHrService by remember { mutableStateOf(puffinExperiment.standardHrService) }
     var explicitBond by remember { mutableStateOf(puffinExperiment.explicitBond) }
     var unbondedOffload by remember { mutableStateOf(puffinExperiment.unbondedOffload) }
     var clearStaleBond by remember { mutableStateOf(puffinExperiment.clearStaleBond) }
@@ -131,8 +139,9 @@ fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = 
     // survives a navigation away. The mode flag stays on (the user's test is still active); the monitor
     // resumes next time this screen is shown. This keeps the perpetual-callback contract: a callback
     // exists only while the Test Centre is on screen with the Display mode on.
+    val showModes = section == null || section == TestCentreSection.Modes
     DisposableEffect(Unit) {
-        if (testCentre.active(TestDomain.DISPLAY)) {
+        if (showModes && testCentre.active(TestDomain.DISPLAY)) {
             // CAPTURE-D (#797): wire the data-volume provider so the monitor can emit ONE `dataVolume` line
             // read STRAIGHT from the store (not the reactive caches), against the registry's active strap id.
             DisplayPerformanceMonitor.dataVolumeProvider = { vm.repo.dataVolumeSnapshot(vm.activeStrapId) }
@@ -145,15 +154,17 @@ fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = 
     // CAPTURE-D: emit the data-volume line once when the Display mode is active on entry. Kept off the
     // (non-suspend) DisposableEffect: the read hits the store, so it runs from a coroutine.
     LaunchedEffect(Unit) {
-        if (testCentre.active(TestDomain.DISPLAY)) DisplayPerformanceMonitor.emitDataVolume()
+        if (showModes && testCentre.active(TestDomain.DISPLAY)) DisplayPerformanceMonitor.emitDataVolume()
     }
 
     ScreenScaffold(
         title = uiString(R.string.l10n_test_centre_screen_test_centre_37b36828),
-        subtitle = "Turn on a test for the thing that's wrong, wear the strap, then tap Report. Everything stays on this phone.",
+        subtitle = if (section == null) {
+            "Turn on a test for the thing that's wrong, wear the strap, then tap Share. Everything stays on this phone."
+        } else null,
     ) {
         // --- Section 1: Domain test modes ---
-        SettingsSectionTC(
+        if (showModes) SettingsSectionTC(
             icon = Icons.Filled.BugReport,
             title = uiString(R.string.l10n_test_centre_screen_test_modes_e21f1d3c),
             blurb = "Each test logs extra detail for one part of the app while you wear the strap, then bundles it for a bug report.",
@@ -224,13 +235,19 @@ fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = 
         }
 
         // --- Section 2: Diagnostic tools ---
-        DiagnosticToolsCard(vm)
+        if (section == null || section == TestCentreSection.Diagnostics) DiagnosticToolsCard(vm)
 
-        SettingsSectionTC(
+        if (section == null) SettingsSectionTC(
             icon = Icons.AutoMirrored.Filled.DirectionsWalk,
             title = stringResource(R.string.ground_truth_title),
             blurb = stringResource(R.string.ground_truth_test_centre_desc),
         ) {
+            // The 4.0's raw-data variant is decoded but has never been seen on real 4.0 hardware. The
+            // iOS card says the same since 2026-11-15; a tester's first capture is what confirms it.
+            if (!is5MG) {
+                Text(stringResource(R.string.ground_truth_40_unconfirmed),
+                     style = NoopType.caption, color = Palette.statusWarning)
+            }
             NoopButton(
                 text = stringResource(R.string.ground_truth_open),
                 kind = NoopButtonKind.Secondary,
@@ -239,7 +256,7 @@ fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = 
             )
         }
 
-        if (is5MG) {
+        if (is5MG && (section == null || section == TestCentreSection.Protocol)) {
             SettingsSectionTC(
                 icon = Icons.Filled.Science,
                 title = stringResource(R.string.raw_diag_title),
@@ -263,6 +280,20 @@ fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = 
                             broadcastHr = it
                             puffinExperiment.broadcastHr = it
                             vm.ble.setBroadcastHr(it)
+                        },
+                    )
+                    DeveloperToggleRow(
+                        title = stringResource(R.string.raw_diag_hr_service),
+                        detail = "The strap's own switch for the channel a connected device reads (0x180D). " +
+                            "NOOP's live heart rate, its R-R intervals and its link watchdog all ride it, so " +
+                            "switching it off takes those away. It is here because the sharing switch above no " +
+                            "longer turns it off for you, and what this app can switch on it must be able to " +
+                            "switch back.",
+                        checked = standardHrService,
+                        onCheckedChange = {
+                            standardHrService = it
+                            puffinExperiment.standardHrService = it
+                            vm.ble.setStandardHrService(it)
                         },
                     )
                     DeveloperToggleRow(
@@ -449,7 +480,7 @@ fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = 
         }
 
         // --- Section 3: Export and auto-export ---
-        ExportCard(
+        if (section == null || section == TestCentreSection.Export) ExportCard(
             vm = vm,
             onReport = {
                 // Launched (#1002): buildPending is now suspend (storage probe reads the store).
@@ -458,7 +489,7 @@ fun TestCentreScreen(vm: AppViewModel, onOpenGroundTruthCollector: () -> Unit = 
         )
 
         // --- Section 4: Experimental algorithms ---
-        ExperimentalAlgorithmsCard(vm)
+        if (section == null || section == TestCentreSection.Experimental) ExperimentalAlgorithmsCard(vm)
     }
 
     pendingReport?.let { p ->
@@ -521,7 +552,7 @@ private fun DeveloperToggleRow(
  *  hand TestReportFlow.run the same list it reviews. [modeInactive] (#1002): the selected profile's test
  *  mode is not on at report time, so the bundle carries no capture for the very thing being reported -
  *  the review dialog warns off it (the #812 capture_check only grades ACTIVE modes, so it can't). */
-private class PendingReport(
+internal class PendingReport(
     val profile: TestDomain,
     val title: String,
     val entries: List<Pair<String, ByteArray>>,
@@ -531,17 +562,20 @@ private class PendingReport(
 
 /** The "whole app" report profile for the section-3 manual Report button. MASTER is not a registry mode
  *  (it has no wear-and-capture flow), so the deep-link self-applies the test:all label via this. */
-private val MASTER_REPORT_MODE = TestMode(
+internal val MASTER_REPORT_MODE = TestMode(
     domain = TestDomain.MASTER, title = uiString(R.string.l10n_test_centre_screen_bug_report_5a7ee5ac), blurb = "", icon = "ic_bug",
     priority = com.noop.testcentre.TestPriority.HIGH, captures = emptyList(),
     questionnaire = emptyList(), liveReadout = emptyList(),
     capture = com.noop.testcentre.CaptureKind.Toggle, includesScreenshot = false, requires5MG = false,
 )
 
+/** How long the row counts may take before the report goes out with the sizes alone. */
+internal const val STORAGE_PROBE_MILLIS = 6_000L
+
 /** Assemble the redacted, capped bundle for a profile and wrap it in the review gate. Suspend (#1002):
  *  the storage probe reads the store, so the callers launch it on the UI scope; the dialog presents off
  *  the same `pendingReport` state a beat after the tap. */
-private suspend fun buildPending(
+internal suspend fun buildPending(
     context: android.content.Context,
     mode: TestMode,
     // Stays a STRING: TestBundleAssembler renders a report file, the one consumer that genuinely wants the
@@ -561,11 +595,18 @@ private suspend fun buildPending(
         val f = java.io.File(dbPath.path + suffix)
         if (f.exists()) dbBytes += f.length()
     }
-    val rows = vm.repo.storageRowCounts()
+    // Two different costs under one heading. The file sizes above are stat calls. Counting rows walks
+    // every accumulating table, waveform blobs included, which on a store with years of history is
+    // minutes on the phone, and this is now a tap in a bug report rather than a Test Centre visit: the
+    // Apple twin (`ReportProblemView.storageWithinReach`) races the same work against six seconds and
+    // keeps the sizes whatever happens. What is not read stays absent, which is what meta.json already
+    // means by a missing number: not measured, never a claim that it is empty.
+    val rows = withTimeoutOrNull(STORAGE_PROBE_MILLIS) { vm.repo.storageRowCounts() } ?: emptyMap()
     // #1911: bytes beside the counts, reusing the counts just read rather than a second COUNT(*) pass over
     // thirteen tables - each is a full scan on the large stores this report is pulled from.
-    val rowBytes = com.noop.data.StorageFootprint(
-        com.noop.data.WhoopDatabase.get(context)).byteEstimates(rows)
+    val rowBytes = if (rows.isEmpty()) emptyMap() else withTimeoutOrNull(STORAGE_PROBE_MILLIS) {
+        com.noop.data.StorageFootprint(com.noop.data.WhoopDatabase.get(context)).byteEstimates(rows)
+    } ?: emptyMap()
     var rawBytes = 0L
     for (name in listOf(
         com.noop.ble.WhoopBleClient.WHOOP5_CAPTURE_FILE,

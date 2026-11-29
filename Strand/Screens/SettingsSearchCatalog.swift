@@ -7,6 +7,7 @@ import Foundation
 /// result row in the More tab's index search — without matching on its display title, which is
 /// translated and therefore not a key.
 enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
+    case roadmap
     case profile
     case goals
     case strap
@@ -45,6 +46,7 @@ enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
 /// Six pages are complete screens of their own (`isStandaloneScreen`); the rest are built from cards
 /// inside `SettingsView`.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case roadmap
     case profile, goals
     case strap, batteryRecording, strapActions
     case training, todayTrends, notifications, coach, siri
@@ -56,6 +58,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var title: LocalizedStringResource {
         switch self {
+        case .roadmap: return "Project"
         case .profile: return "Profile"
         case .goals: return "Goals"
         case .strap: return "Strap"
@@ -79,13 +82,14 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sendable {
     /// A short list of nouns, never a sentence: it names what is on the page.
     var subtitle: LocalizedStringResource {
         switch self {
+        case .roadmap: return "The plan, reported problems, wishes, and how to help"
         case .profile: return "Body, heart rate and fitness"
         case .goals: return "Number of goals, rest days and step goal"
         case .strap: return "Connection, steps and heart rate sharing"
         case .batteryRecording: return "Power saving and continuous HRV"
         case .strapActions: return "Double-tap, buzzes and heart-rate alerts"
         case .training: return "Sets, rest timers and weights"
-        case .todayTrends: return "Cards, order and style"
+        case .todayTrends: return "Optional cards on Today"
         case .notifications: return "Lock Screen, wrist alerts and reminders"
         case .coach: return "Provider, model and memory"
         case .siri: return "Voice commands and shortcuts"
@@ -101,6 +105,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var icon: String {
         switch self {
+        case .roadmap: return "map"
         case .profile: return "person.crop.circle"
         case .goals: return "target"
         case .strap: return "antenna.radiowaves.left.and.right"
@@ -123,6 +128,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var colorKey: String {
         switch self {
+        case .roadmap: return "settings.features"
         case .profile: return "settings.profile"
         case .goals: return "goalJourney"
         case .strap: return "settings.strap"
@@ -147,20 +153,28 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sendable {
     /// `SettingsView`. `SettingsPageDestination` routes them.
     var isStandaloneScreen: Bool {
         switch self {
-        case .goals, .batteryRecording, .strapActions, .notifications, .coach, .siri: return true
+        case .roadmap, .goals, .batteryRecording, .strapActions, .notifications, .coach, .siri: return true
         default: return false
         }
     }
 
     var sectionIDs: [SettingsSectionID] {
         switch self {
+        case .roadmap: return [.roadmap]
         case .profile: return [.profile]
         case .goals: return [.goals]
         case .strap: return [.strap, .steps, .heartRateSharing]
         case .batteryRecording: return [.batteryRecording]
         case .strapActions: return [.strapActions]
         case .training: return [.training, .guidedTraining]
+        // The dashboard styles are the old Today screens. The iPhone has no way back to them since
+        // 2026-11-20, so the card would stand there with a title, a promise to switch back and nothing
+        // inside it; on the Mac, which has no new design, they are still its Today.
+        #if os(macOS)
         case .todayTrends: return [.todayLayout, .todayCards]
+        #else
+        case .todayTrends: return [.todayCards]
+        #endif
         case .notifications: return [.notifications]
         case .coach: return [.coach]
         case .siri: return [.siri]
@@ -209,7 +223,25 @@ struct SettingsSearchEntry: Identifiable, Sendable {
 /// section added later cannot silently become unfindable.
 enum SettingsSearchCatalog {
 
-    static let entries: [SettingsSearchEntry] = [
+    /// What search offers. The dashboard card is macOS only with its section: searching "dashboard style"
+    /// on an iPhone must not land on a card that is not shown there any more.
+    static var entries: [SettingsSearchEntry] {
+        #if os(macOS)
+        return allEntries
+        #else
+        return allEntries.filter { $0.id != .todayLayout }
+        #endif
+    }
+
+    private static let allEntries: [SettingsSearchEntry] = [
+        SettingsSearchEntry(
+            id: .roadmap,
+            title: "Project",
+            keywords: ["roadmap", "plan", "planned", "what's next", "coming", "issues", "bugs",
+                       "known problems", "reported", "fixed", "changelog of plans", "project",
+                       "wish", "wishes", "suggestion", "suggest", "idea", "feature request", "vote",
+                       "help build", "donate data", "teach a sport"]
+        ),
         SettingsSearchEntry(
             id: .profile,
             title: "Profile",
@@ -312,7 +344,8 @@ enum SettingsSearchCatalog {
             id: .design,
             title: "Style",
             keywords: ["theme", "dark mode", "light mode", "preset", "accent colour", "app icon",
-                       "coloured icons", "tab bar"]
+                       "coloured icons", "tab bar", "rings", "score rings", "classic rings", "living rings",
+                       "coloured rings"]
         ),
         SettingsSearchEntry(
             id: .background,
@@ -328,8 +361,7 @@ enum SettingsSearchCatalog {
         SettingsSearchEntry(
             id: .motion,
             title: "Motion",
-            keywords: ["reduce motion", "animation", "motion effect", "coach animation", "tilt",
-                       "rings", "classic rings", "living rings"]
+            keywords: ["reduce motion", "animation", "motion effect", "coach animation", "tilt"]
         ),
         SettingsSearchEntry(
             id: .calculation,
@@ -374,8 +406,8 @@ enum SettingsSearchCatalog {
         SettingsSearchEntry(
             id: .lab,
             title: "Lab",
-            keywords: ["experimental", "beta", "stress baseline", "training-based VO2max", "AgeLess",
-                       "healthspan", "daily rhythm", "rhythm age", "CosinorAge", "blood oxygen", "SpO₂ estimate", "Oura"]
+            keywords: ["experimental", "beta", "stress baseline", "training-based VO2max",
+                       "daily rhythm", "rhythm age", "CosinorAge", "blood oxygen", "SpO₂ estimate", "Oura"]
         ),
         SettingsSearchEntry(
             id: .labWhoop5,

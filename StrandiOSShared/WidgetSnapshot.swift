@@ -8,6 +8,8 @@ public struct WidgetEnergySnapshot: Codable, Equatable {
     public var totalKcal: Int?
     public var activeKcal: Int?
     public var basalKcal: Int?
+    /// Everyday burn (sitting, standing, small things above resting). Optional so older snapshots decode.
+    public var everydayKcal: Int?
     public var projectedKcal: Int?
     public var source: String
     public var confidence: String
@@ -20,8 +22,9 @@ public struct WidgetEnergySnapshot: Codable, Equatable {
     public init(day: String, totalKcal: Int?, activeKcal: Int?, basalKcal: Int?,
                 projectedKcal: Int?, source: String, confidence: String,
                 rawWhoopKcal: Int? = nil, uncertaintyPercent: Int? = nil,
-                calibrationFactorPermille: Int? = nil, asOf: Date) {
+                calibrationFactorPermille: Int? = nil, asOf: Date, everydayKcal: Int? = nil) {
         self.day = day
+        self.everydayKcal = everydayKcal
         self.totalKcal = totalKcal
         self.activeKcal = activeKcal
         self.basalKcal = basalKcal
@@ -269,7 +272,8 @@ public struct WidgetSnapshot: Codable, Equatable {
             // `asOf` is freshness metadata, not a reason to rebuild an otherwise identical widget.
             // It advances only when one of the values the Energy widget renders changes.
             return a.day != b.day || a.totalKcal != b.totalKcal || a.activeKcal != b.activeKcal
-                || a.basalKcal != b.basalKcal || a.projectedKcal != b.projectedKcal
+                || a.basalKcal != b.basalKcal || a.everydayKcal != b.everydayKcal
+                || a.projectedKcal != b.projectedKcal
                 || a.source != b.source || a.confidence != b.confidence
                 || a.rawWhoopKcal != b.rawWhoopKcal
                 || a.uncertaintyPercent != b.uncertaintyPercent
@@ -279,8 +283,21 @@ public struct WidgetSnapshot: Codable, Equatable {
 
     /// Locale-safe yyyy-MM-dd key shared with the widget's midnight stale-data guard.
     public static func localDayKey(_ date: Date, calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        let c = dayKeyCalendar(calendar).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// `calendar` on the Gregorian calendar, in its time zone: the one every stored day key is written in. The
+    /// widget extension has no WhoopStore, so this is its copy of `Calendar.gregorianForDayKeys`; a Thai
+    /// iPhone's default Buddhist calendar would otherwise key today as 2569.
+    public static func dayKeyCalendar(_ calendar: Calendar) -> Calendar {
+        if calendar.identifier == .gregorian { return calendar }
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        gregorian.locale = calendar.locale
+        gregorian.firstWeekday = calendar.firstWeekday
+        gregorian.minimumDaysInFirstWeek = calendar.minimumDaysInFirstWeek
+        return gregorian
     }
 
     /// A live-only update may reuse score fields only within the same local calendar day. At rollover,

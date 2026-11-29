@@ -78,6 +78,7 @@ public enum BackupSettings {
         "effort.scale": .string,
         "dayCycle.mode": .string,
         "sleep.stagerMethod": .string,
+        "sleep.stagingRecipe": .string,
         "today.hostedCards": .string,
         // User-authored workout templates and their selected plan; active capture stays in SQLite.
         "workout.guidance.plan": .string,
@@ -94,6 +95,11 @@ public enum BackupSettings {
         // nobody having changed anything — the wearer would be looking at a bug that is really a lost
         // setting. Append-only data, so a restore can only ever bring back what was already true.
         "energy.bmrFormulaLog": .string,
+        // A measured resting rate (2026-11-27), as JSON: its value, day and ratio to Mifflin–St Jeor. Lost in
+        // a restore, the "measured" formula would fall back to Mifflin–St Jeor and every day would step.
+        "energy.measuredBMR": .string,
+        // The scale's correction of the strap's burn (2026-11-27), as JSON: its state, factor and day of agreement.
+        "energy.scaleCorrection": .string,
         // A VO₂max the wearer entered (a lab test, another device), the day it was entered and the
         // weight it was per kilogram of. The energy model scales confirmed workouts to it for 183 days;
         // lost in a restore, the day totals would silently fall back to an estimate. Plus the activity
@@ -108,6 +114,16 @@ public enum BackupSettings {
         // blobs, so the app layer (`GoalBackupBundle`) packs and unpacks it. Apple-only fork state with no
         // Android twin; a reader that does not know the key ignores it, so older builds restore cleanly.
         "goals.bundle": .string,
+        // The diet plan (its JSON, as both platforms store it under `food.plan`) and the Food page's own goal:
+        // a fixed calorie goal (0 follows the energy plan) and its split. Lost in a restore, the Food page fell
+        // back to the energy plan's figures and the plan the wearer built was gone (found 2026-11-28).
+        "food.plan": .string,
+        "food.goal.kcal": .double,
+        "food.goal.proteinPercent": .double,
+        "food.goal.carbsPercent": .double,
+        "food.goal.fatPercent": .double,
+        // #1846: Android has carried it since then; the iPhone stores it under the same key.
+        "units.skinTempDisplay": .string,
     ]
 
     /// Canonical JSON key → this platform's UserDefaults key. Identity everywhere except
@@ -131,14 +147,23 @@ public enum BackupSettings {
         "effort.scale": "effort.scale",
         "dayCycle.mode": "noop.dayCycleMode",
         "sleep.stagerMethod": "noopSleepStagerMethod",
+        "sleep.stagingRecipe": "noopSleepStagingRecipe",
         "today.hostedCards": "today.hostedCards",
         "workout.guidance.plan": "workout.guidance.plan",
         "workout.guidance.templates": "workout.guidance.templates",
         "energy.bmrFormulaLog": "energy.bmrFormulaLog",
+        "energy.measuredBMR": "energy.measuredBMR",
+        "energy.scaleCorrection": "energy.scaleCorrection",
         "profile.vo2maxManual": "profile.vo2maxManual",
         "profile.vo2maxManualDay": "profile.vo2maxManualDay",
         "profile.vo2maxManualWeightKg": "profile.vo2maxManualWeightKg",
         "profile.activityLevelOverride": "profile.activityLevelOverride",
+        "food.plan": "food.plan",
+        "food.goal.kcal": "food.goal.kcal",
+        "food.goal.proteinPercent": "food.goal.proteinPercent",
+        "food.goal.carbsPercent": "food.goal.carbsPercent",
+        "food.goal.fatPercent": "food.goal.fatPercent",
+        "units.skinTempDisplay": "units.skinTempDisplay",
     ]
 
     // MARK: - Snapshot / apply (UserDefaults boundary)

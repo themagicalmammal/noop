@@ -18,6 +18,10 @@ struct RootTabView: View {
     /// root can pop and re-scroll. So this may well be inert on our structure, and defaulting ON would
     /// advertise a behaviour that never happens. Off until someone confirms it on an iOS 26 device.
     @AppStorage("noop.bottomBarAutoHide") private var bottomBarAutoHide = false
+    /// Swiping sideways anywhere to change tabs. Off unless the wearer turns it on (2026-11-25): the swipe
+    /// rides beside every gesture underneath it, so a sideways scroll through routines or a chart also
+    /// moved the whole app to the next tab. The tab bar already does this job without the conflict.
+    @AppStorage("noop.tabSwipe") private var tabSwipeEnabled = false
 
     /// External entry points must wait until the mandatory first-run gates have completed. The root owns
     /// that state; keeping it explicit here prevents this shell's window-level sheet from covering a gate.
@@ -66,22 +70,24 @@ struct RootTabView: View {
     /// Selected tab — bound so tab switches can crossfade (README §Motion: ~240ms opacity swap
     /// between tab roots, calm easing). Defaults to Today.
     @State private var selectedTab: Int = 0
-    /// The open area of the new design's tab bar; nil on the Coach tab.
+    /// The open area of the new design's tab bar.
     private var forgeOpenTab: ForgeTab? {
-        [0: ForgeTab.today, 1: .health, 2: .training, 3: .sleep][selectedTab]
+        [0: ForgeTab.today, 1: .health, 2: .training, 3: .sleep, Self.forgeNutritionTag: .nutrition][selectedTab]
     }
     @State private var customizeTodayAfterDismissal = false
+    /// How many tab stacks the shell keeps: the four classic tabs, More, and Nutrition at tag 5.
+    private static let tabPathCount = 6
     /// One `NavigationPath` per tab, indexed by tab tag. Re-tapping the already-active tab pops
     /// that tab's stack to its root (#135) by clearing its path — an animated pop that leaves the
     /// root view alive, so an at-root re-tap keeps scroll position and never re-runs `.task`
     /// (#198; the #197 resetID/`.id()` rebuild reset both). Requires the tab roots' first-hop
     /// links to push `TabRoute`/`MoreDestination` VALUES — closure-destination links bypass the path.
-    @State private var tabPaths: [NavigationPath] = Array(repeating: NavigationPath(), count: 5)
+    @State private var tabPaths: [NavigationPath] = Array(repeating: NavigationPath(), count: Self.tabPathCount)
     /// One scroll-to-top token per tab. Bumped when the user re-taps the active tab while it's ALREADY
     /// at its root — the other half of the iOS convention #197/#198 left unserved (an at-root re-tap was
     /// a no-op). Threaded into each tab's root via `\.scrollToTopSignal`; ScreenScaffold / LiquidTodayView
     /// scroll to their top anchor when their tab's token changes.
-    @State private var scrollTop: [Int] = Array(repeating: 0, count: 5)
+    @State private var scrollTop: [Int] = Array(repeating: 0, count: 6)
     /// The More index's filter text. Deliberately NOT persisted: a search is a momentary question,
     /// and coming back to the tab to find it still filtered would read as the app having lost rows.
     @State private var moreQuery = ""
@@ -134,7 +140,10 @@ struct RootTabView: View {
         let args = CommandLine.arguments
         ForgeTodayWidgetStore.shared.seedDemoIfRequested()
         if let i = args.firstIndex(of: "--demo-tab"), i + 1 < args.count {
-            let demoTabs = ["today": 0, "trends": 1, "health": 1, "training": 2, "sleep": 3, "more": 4, "coach": Self.forgeCoachTag]
+            let demoTabs = ["today": 0, "trends": 1, "health": 1, "training": 2, "sleep": 3, "more": 4,
+                            "nutrition": Self.forgeNutritionTag]
+            // The coach has no tab any more: "coach" opens its sheet over Today.
+            if args[i + 1].lowercased() == "coach" { _showCoach = State(initialValue: true) }
             if let tab = demoTabs[args[i + 1].lowercased()] {
                 _selectedTab = State(initialValue: tab)
             }
@@ -151,14 +160,31 @@ struct RootTabView: View {
             case "settings": _showAllFeatures = State(initialValue: true)
             case "settings-strap", "settings-devices", "settings-scores":
                 let sub: [String: ForgeSettingsRoute] = ["settings-strap": .strap, "settings-devices": .devicesSources, "settings-scores": .scoringGuide]
-                var paths = Array(repeating: NavigationPath(), count: 5)
+                var paths = Array(repeating: NavigationPath(), count: Self.tabPathCount)
                 if let route = sub[args[i + 1].lowercased()] { paths[4].append(route) }
                 _tabPaths = State(initialValue: paths)
                 _showAllFeatures = State(initialValue: true)
             case "log": _quickAction = State(initialValue: .forgeLog)
+            case let key where key.hasPrefix("sub-"):
+                // A Settings subpage by its name ("sub-storage"), opened over the page that links to it.
+                let subs: [String: (SettingsPage, SettingsSubpage)] = [
+                    "sub-backupsync": (.dataBackup, .backupSync), "sub-storage": (.dataBackup, .storage),
+                    "sub-applehealth": (.dataBackup, .appleHealth), "sub-datasources": (.dataBackup, .dataSources),
+                    "sub-testcentre": (.help, .testCentre), "sub-limitations": (.help, .noopLimitations),
+                    "sub-equipment": (.training, .equipment), "sub-exercisemedia": (.training, .exerciseMedia),
+                    "sub-heartratesharing": (.strap, .heartRateSharing), "sub-bodymeasurements": (.profile, .bodyMeasurements),
+                    "sub-applewatch": (.help, .appleWatchData), "sub-shortcuts": (.siri, .shortcutsExport),
+                ]
+                var paths = Array(repeating: NavigationPath(), count: Self.tabPathCount)
+                if let (page, sub) = subs[key] {
+                    paths[4].append(MoreDestination.settingsPage(page))
+                    paths[4].append(sub)
+                }
+                _tabPaths = State(initialValue: paths)
+                _showAllFeatures = State(initialValue: true)
             case let key where key.hasPrefix("page-"):
                 // A Settings page by its name ("page-notifications"), opened over the settings hub.
-                var paths = Array(repeating: NavigationPath(), count: 5)
+                var paths = Array(repeating: NavigationPath(), count: Self.tabPathCount)
                 if let page = SettingsPage.allCases.first(where: { "page-" + $0.rawValue.lowercased() == key }) {
                     paths[4].append(MoreDestination.settingsPage(page))
                 }
@@ -184,7 +210,7 @@ struct RootTabView: View {
                     "focus-mind": (1, { $0.append(ForgeRoute.focus(.mind)) }), "focus-more": (1, { $0.append(ForgeRoute.focus(.more)) }), "fullday": (1, { $0.append(TabRoute.fullDayChart) }), "food": (1, { $0.append(ForgeRoute.food) }),
                     "alarms": (3, { $0.append(MoreDestination.alarms) }), "devices": (0, { $0.append(MoreDestination.devices) }), "backup": (0, { $0.append(MoreDestination.backupSync) }),
                     "datasources": (0, { $0.append(MoreDestination.dataSources) }), "automations": (0, { $0.append(MoreDestination.automations) })]
-                var paths = Array(repeating: NavigationPath(), count: 5)
+                var paths = Array(repeating: NavigationPath(), count: Self.tabPathCount)
                 if let route = routes[key] {
                     paths[0].append(route)
                     _tabPaths = State(initialValue: paths)
@@ -223,7 +249,6 @@ struct RootTabView: View {
     /// pop is skipped, so scroll position survives and the refresh doesn't double with a re-run of the
     /// root's `.task` (#198).
     private func reselectTab(_ tag: Int) {
-        // The Coach tab has no stack of its own here; its chat keeps its place on a re-tap.
         guard tabPaths.indices.contains(tag) else { return }
         Task { await repo.refresh() }
         if !tabPaths[tag].isEmpty {
@@ -261,7 +286,7 @@ struct RootTabView: View {
 
     /// The tab tags in the order the bar shows them. The redesign keeps the tags (so every stack and
     /// route keeps its index) and only changes what tag 1 shows (Health instead of Trends) and its place.
-    private var tabOrder: [Int] { forgeDesign ? [0, 2, 3, 1] : [0, 1, 2, 3, 4] }
+    private var tabOrder: [Int] { forgeDesign ? [0, 2, Self.forgeNutritionTag, 3, 1] : [0, 1, 2, 3, 4] }
 
     var body: some View {
         // The platform tab bar drives navigation. NOOP drew its own floating bar for one reason — a
@@ -322,18 +347,20 @@ struct RootTabView: View {
             // interactive-pop itself: far worse than the bug being fixed.
             .simultaneousGesture(
                 tabSwipeGesture,
-                including: selectedTab != 0 && tabPaths.indices.contains(selectedTab) && tabPaths[selectedTab].isEmpty ? .all : .subviews
+                including: tabSwipeEnabled && selectedTab != 0 && tabPaths.indices.contains(selectedTab) && tabPaths[selectedTab].isEmpty ? .all : .subviews
             )
             // The minimized running workout, above the tab bar on every tab.
             .activeSessionMiniBar()
 
             // Draggable floating Coach button — an alternative entry to the Today banner, honouring the
-            // user's Coach-entry preference. Floats over every tab; a tap opens the chat.
-            if coachFeatureEnabled, coachUIEnabled, coachFloatingButtonEnabled, !forgeTabBarHostsCoach {
+            // user's Coach-entry preference. Floats over every tab; a tap opens the chat. The redesign has
+            // the coach in every main page's header instead (`ForgeCoachButton`), so it is not shown there.
+            if coachFeatureEnabled, coachUIEnabled, coachFloatingButtonEnabled, !forgeDesign {
                 CoachFloatingButton(isPresented: $showCoach)
             }
         }
-        .coachCover(isPresented: $showCoach, coach: coach)
+        .coachCover(isPresented: $showCoach, coach: coach, halfSheet: forgeDesign)
+        .environment(\.forgeOpenCoach, pageCoachOpener)
         .confirmationDialog("Let the coach use your data for this?",
                             isPresented: Binding(get: { pendingAsk != nil }, set: { if !$0 { pendingAsk = nil } }),
                             titleVisibility: .visible) {
@@ -435,6 +462,37 @@ struct RootTabView: View {
         }
         // Honour a router request: Devices keeps its dedicated sheet; the v5 pillars route through the
         // shared pillar sheet. Cleared so the same tap can fire again later.
+        // A help topic's "Show me" (guide page, coach, tips): close what covers the place, then open it. One funnel.
+        .onChange(of: router.requestedHelpTarget) { _, target in
+            guard let target else { return }
+            router.requestedHelpTarget = nil
+            let moreStack: [HelpTarget: MoreDestination] = [
+                .momentum: .momentum, .dataSources: .dataSources, .coachSettings: .coachSettings,
+                .backupSync: .backupSync, .settingsHelp: .settingsPage(.help)]
+            if let destination = moreStack[target] {
+                openMoreArea()
+                tabPaths[4].append(destination)
+                return
+            }
+            let covered = showAllFeatures || quickAction != nil
+            showAllFeatures = false
+            quickAction = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.45 : 0)) {
+                switch target {
+                case .today: selectedTab = 0; tabPaths[0] = NavigationPath()
+                case .todayEdit:
+                    selectedTab = 0; tabPaths[0] = NavigationPath(); router.presentTodayCustomization = true
+                case .updates: selectedTab = 0; router.presentUpdatesInbox = true
+                case .status: quickAction = .activityStatus
+                case .add: quickAction = .forgeLog
+                case .devices: showDevices = true
+                case .sleep: router.requestedDestination = .sleep
+                case .metricHRV: router.openTodayDetail(.metric("hrv"))
+                case .goals: router.openGoals()
+                case .momentum, .dataSources, .coachSettings, .backupSync, .settingsHelp: break
+                }
+            }
+        }
         .onChange(of: router.requestedDestination) { _, dest in
             switch dest {
             case .devices:
@@ -489,6 +547,18 @@ struct RootTabView: View {
                 // The bell's backup notice: Backup & Sync on the More stack, appended like Lab.
                 openMoreArea()
                 tabPaths[4].append(MoreDestination.backupSync)
+                router.requestedDestination = nil
+            case .howItWorks:
+                // The guide page, from the tour, a tip or the coach: on the More stack like Backup & Sync.
+                openMoreArea()
+                tabPaths[4].append(MoreDestination.howItWorks)
+                router.requestedDestination = nil
+            case .food:
+                // The Nutrition widget: the Nutrition tab under the new design, else the Food page on Today.
+                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) {
+                    selectedTab = forgeDesign ? Self.forgeNutritionTag : 0
+                }
+                if !forgeDesign { tabPaths[0] = NavigationPath([ForgeRoute.food]) }
                 router.requestedDestination = nil
             case .energy:
                 // Widget deep link: land on Today and push the same detail route the in-app card uses.
@@ -546,10 +616,7 @@ struct RootTabView: View {
         .onChange(of: coachFeatureEnabled) { _, enabled in
             // A cover can remain on screen while the switch is changed from a second window or a
             // Settings deep link. Close it immediately so "off" really means no visible Coach UI.
-            if !enabled {
-                showCoach = false
-                if selectedTab == Self.forgeCoachTag { selectedTab = 0 }
-            }
+            if !enabled { showCoach = false }
         }
         // A screen's top-bar "+" routes here: open the quick-action sheet, then clear the flag.
         .onChange(of: router.quickActionsRequested) { _, req in
@@ -645,6 +712,8 @@ struct RootTabView: View {
                 // .energy is pushed onto Today's own stack (handled above); this fallback keeps the
                 // sheet host exhaustive if the destination is ever presented here directly.
                 case .energy: if NoopVisualStyle.skin == .forge { ForgeEnergyView() } else { EnergyDetailView() }
+                // .food switches to the Nutrition tab or pushes the Food page (handled above); exhaustive fallback.
+                case .food: ForgeFoodView()
                 // #1862: Coach IS presented here — the launcher sheet routes to it as a pillar, so unlike
                 // the fallbacks above this arm is the real destination, not a safety net.
                 case .coach: CoachView()
@@ -657,6 +726,8 @@ struct RootTabView: View {
                 case .lab: SettingsView(initialPage: .lab)
                 // .backupSync is pushed onto the More tab's own stack (handled above); exhaustive fallback.
                 case .backupSync: BackupSyncView()
+                // .howItWorks is pushed onto the More tab's own stack (handled above); exhaustive fallback.
+                case .howItWorks: ForgeHelpView()
                 }
             }
             // The Trends/Today fallbacks above emit TabRoute value pushes (#198), which need a
@@ -736,6 +807,10 @@ struct RootTabView: View {
                 .presentationDragIndicator(.visible)
         case .addWorkout:
             ForgeWorkoutEditor()
+        case .activityStatus:
+            ActivityStatusQuickSheet()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         case .liveSession, .battery, .customizeToday, .goals:
             // Never reached: the picker routes the guardian to `showLiveSession` (a full-screen cover) and
             // the device row to the Today stack, so this arm only keeps the switch exhaustive.
@@ -786,25 +861,29 @@ struct RootTabView: View {
 
     // MARK: - Redesign (New design preview)
 
-    /// From iOS 18 the redesign's tab bar carries the coach as its own round button (iOS 26 draws a
-    /// `.search`-role tab apart from the others), so the floating button is not shown twice.
-    private var forgeTabBarHostsCoach: Bool {
-        guard forgeDesign else { return false }
-        if #available(iOS 18.0, *) { return true }
-        return false
-    }
+    /// The Nutrition tab (owner, 2026-11-21): the food log one tap away. Its own stack is `tabPaths[5]`; 4 stays the
+    /// More/All features stack.
+    private static let forgeNutritionTag = 5
 
-    /// Tag of the coach tab in the redesign's bar (iOS 18 on): the chat lives in the tab itself.
-    private static let forgeCoachTag = 9
-
-    /// Opens the chat: the Coach tab where the redesign's bar has one, the full-screen cover everywhere else.
+    /// Opens the chat: a half sheet in the redesign, the full-screen cover in the shipped design. The redesign's
+    /// bar has no coach tab since Nutrition took the fifth place (owner, 2026-11-21): an iPhone shows five.
     private func presentCoach() {
         guard coachFeatureEnabled else { return }
-        if forgeTabBarHostsCoach {
-            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { selectedTab = Self.forgeCoachTag }
-        } else {
-            showCoach = true
-        }
+        showCoach = true
+    }
+
+    /// The header buttons' action, nil while the coach is off (which hides them). Its own property: inline, the
+    /// ternary pushed the shell's body past what the type checker solves in time.
+    private var pageCoachOpener: ((CoachEntryPage) -> Void)? {
+        guard coachFeatureEnabled, coachUIEnabled else { return nil }
+        return { openCoach(from: $0) }
+    }
+
+    /// A main page's header button: the coach learns the page and its day, then the same chat opens.
+    private func openCoach(from page: CoachEntryPage) {
+        guard coachFeatureEnabled else { return }
+        coach.openedFromPage(page)
+        presentCoach()
     }
 
     private var forgeSelection: Binding<Int> {
@@ -846,7 +925,11 @@ struct RootTabView: View {
     }
 
     private var forgeSleepRoot: some View {
-        ForgeSleepView(onProfile: { showAllFeatures = true }, onAsk: askCoach)
+        ForgeSleepView(onProfile: { showAllFeatures = true })
+    }
+
+    private var forgeNutritionRoot: some View {
+        ForgeFoodView(onAsk: askCoach, onProfile: { showAllFeatures = true })
     }
 
     private var forgeHealthRoot: some View {
@@ -876,6 +959,14 @@ struct RootTabView: View {
                 } label: {
                     forgeTabLabel("Training", symbol: "figure.run", selected: selectedTab == 2)
                 }
+                Tab(value: Self.forgeNutritionTag) {
+                    tabStack(forgeNutritionRoot, path: $tabPaths[Self.forgeNutritionTag],
+                             scrollSignal: scrollTop[Self.forgeNutritionTag], registersMore: true)
+                        .environment(\.forgeTab, .nutrition)
+                        .environment(\.dashboardIsActive, selectedTab == Self.forgeNutritionTag)
+                } label: {
+                    forgeTabLabel("Nutrition", symbol: "fork.knife", selected: selectedTab == Self.forgeNutritionTag)
+                }
                 Tab(value: 3) {
                     tabStack(forgeSleepRoot, path: $tabPaths[3], scrollSignal: scrollTop[3], registersMore: true)
                         .environment(\.forgeTab, .sleep)
@@ -890,24 +981,12 @@ struct RootTabView: View {
                 } label: {
                     forgeTabLabel("Health", symbol: "heart", selected: selectedTab == 1)
                 }
-                if coachFeatureEnabled {
-                    Tab(value: Self.forgeCoachTag, role: .search) {
-                        NavigationStack {
-                            CoachView()
-                                .environmentObject(coach)
-                                // Opening the chat is having seen it, as in the cover.
-                                .onAppear { coach.markCoachMessagesSeen() }
-                        }
-                    } label: {
-                        forgeTabLabel("Coach", symbol: "bubble.left.and.text.bubble.right",
-                                      selected: selectedTab == Self.forgeCoachTag)
-                    }
-                }
             }
         } else {
             TabView(selection: nativeTabSelection) {
                 tab(forgeTodayRoot, "Today", "sun.max.fill", path: $tabPaths[0], scrollSignal: scrollTop[0], registersMore: true).environment(\.dashboardIsActive, forgeTodayInView).tag(0)
                 tab(forgeTrainingRoot, "Training", "figure.run", path: $tabPaths[2], scrollSignal: scrollTop[2], registersMore: true).environment(\.dashboardIsActive, selectedTab == 2).tag(2)
+                tab(forgeNutritionRoot, "Nutrition", "fork.knife", path: $tabPaths[Self.forgeNutritionTag], scrollSignal: scrollTop[Self.forgeNutritionTag], registersMore: true).environment(\.dashboardIsActive, selectedTab == Self.forgeNutritionTag).tag(Self.forgeNutritionTag)
                 tab(forgeSleepRoot, "Sleep", "moon.fill", path: $tabPaths[3], scrollSignal: scrollTop[3], registersMore: true).environment(\.dashboardIsActive, selectedTab == 3).tag(3)
                 tab(forgeHealthRoot, "Health", "heart.fill", path: $tabPaths[1], scrollSignal: scrollTop[1], registersMore: true).environment(\.dashboardIsActive, selectedTab == 1).tag(1)
             }
@@ -937,9 +1016,7 @@ struct RootTabView: View {
             let wasShowingSheet = showAllFeatures || quickAction != nil
             showAllFeatures = false
             quickAction = nil
-            if forgeTabBarHostsCoach {
-                presentCoach()
-            } else if wasShowingSheet {
+            if wasShowingSheet {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showCoach = true }
             } else {
                 showCoach = true
@@ -965,6 +1042,7 @@ struct RootTabView: View {
                 }
             // Logging is for what already happened; a live session starts from the Training tab.
             case .workout: withAnimation(Self.sheetEase) { quickAction = .addWorkout }
+            case .status: withAnimation(Self.sheetEase) { quickAction = .activityStatus }
             case .journal: withAnimation(Self.sheetEase) { quickAction = .journal }
             case .breathe: withAnimation(Self.sheetEase) { quickAction = .breathe }
             case .liveHeartRate: withAnimation(Self.sheetEase) { quickAction = .live }
@@ -973,9 +1051,10 @@ struct RootTabView: View {
             // Straight to adding, as the Health card's button; the page itself is one tap back.
             case .energy: pushOnToday(ForgeRoute.foodAdd)
             case .sleep:
-                // The full Sleep screen, where marks are logged and a night is edited.
+                // The full Sleep screen with the add sheet open. It used to open the tab and stop there,
+                // so "Add entry, Sleep" promised something that did not exist (reported 2026-11-20).
                 withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { selectedTab = 3 }
-                tabPaths[3] = NavigationPath([TabRoute.sleep])
+                tabPaths[3] = NavigationPath([TabRoute.sleepAdd])
             case .labMarkers: routedPillar = .labBook
             }
         }
@@ -1193,6 +1272,8 @@ enum MoreDestination: Hashable {
     case ageless, rhythmAge
     case fusedRecord, appleHealth, miBand, dataSources, backupSync, shortcutsExport, noopLimitations
     case alarms, automations, testCentre, siriShortcuts, powerSaving, settings
+    /// How it works, the guide page (`ForgeHelpView`).
+    case howItWorks
     /// Settings opened from a search hit, carrying the query so the screen lands already filtered to
     /// the matching section. Distinct from `.settings` (the plain row) so an ordinary tap on the
     /// Settings row still opens the whole screen.
@@ -1246,6 +1327,7 @@ enum MoreDestination: Hashable {
         case .siriShortcuts:   SiriShortcutsSettingsView()
         case .powerSaving:     PowerSavingView()
         case .settings:        SettingsView()
+        case .howItWorks:      ForgeHelpView()
         case .settingsSearch(let query): SettingsView(searchSeed: query)
         case .settingsPage(let page): SettingsPageDestination(page: page)
         }
@@ -1342,6 +1424,8 @@ private enum QuickAction: Int, Identifiable {
     case forgeLog
     /// Adding a session that already happened, from the Log sheet.
     case addWorkout
+    /// The wearer's own day status (active, sick, injured, on a break), from the Log sheet.
+    case activityStatus
     var id: Int { rawValue }
 }
 
@@ -1550,6 +1634,9 @@ private struct MoreDeviceRow: View {
                 HStack(spacing: 14) {
                     Image(systemName: live.connected ? "sensor.tag.radiowaves.forward.fill" : "sensor.tag.radiowaves.forward")
                         .appleInspiredMenuIcon("deviceSetup", size: 42)
+                        // Grey while the strap is away: a green tile beside "Not connected" said two things at once
+                        // (design review 2026-11-28).
+                        .saturation(live.connected ? 1 : 0)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(activeDevice?.displayName ?? String(localized: "Devices"))
                             .font(StrandFont.headline)
@@ -1608,7 +1695,7 @@ private struct MoreCategoryRow: View {
 struct MoreCategoryView: View {
     let category: MoreCategory
     // Observed so a Lab switch flipped elsewhere adds or removes its row here.
-    @AppStorage(HealthspanFeature.defaultsKey) private var healthspanEnabled = false
+    private var healthspanEnabled: Bool { HealthspanFeature.isEnabled }
     @AppStorage(RhythmAgeFeature.defaultsKey) private var rhythmAgeEnabled = false
 
     var body: some View {

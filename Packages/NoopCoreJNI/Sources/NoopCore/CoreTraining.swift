@@ -102,10 +102,12 @@ public enum CoreTraining {
     /// One day of the week strip.
     public struct PlannedDay: Encodable {
         public var day: String, weekday: Int, isToday: Bool, routineIds: [String]
+        /// `routineIds` less the ones a workout of that day was run from (`PlannedToday`): what is still to do.
+        public var openRoutineIds: [String] = []
     }
 
     /// The current week as the Training tab's strip shows it, starting on the plan's first weekday.
-    static func week(plan: TrainingPlan, now: Date = Date()) -> [PlannedDay] {
+    static func week(plan: TrainingPlan, workouts: [NativeWorkout] = [], now: Date = Date()) -> [PlannedDay] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
         let today = calendar.startOfDay(for: now)
@@ -117,7 +119,9 @@ public enum CoreTraining {
             let iso = (calendar.component(.weekday, from: date) + 5) % 7 + 1
             let key = StoreReader.localDayKey(date)
             let ids = TrainingWeekday(rawValue: iso).map { plan.effectiveRoutineIds(day: key, weekday: $0) } ?? []
-            return PlannedDay(day: key, weekday: iso, isToday: date == today, routineIds: ids.map(\.uuidString))
+            let open = PlannedToday.openRoutineIds(ids, day: key, workouts: workouts)
+            return PlannedDay(day: key, weekday: iso, isToday: date == today, routineIds: ids.map(\.uuidString),
+                              openRoutineIds: open.map(\.uuidString))
         }
     }
 
@@ -208,7 +212,7 @@ public enum CoreTraining {
         return Snapshot(exercises: exercises, plan: plan, workouts: workouts, draft: draft, strength: sessions,
                         weeklyTonnes: tonnes, fourWeekChange: StrengthWeeklyVolume.fourWeekChange(tonnes),
                         muscleLoad: load.byMuscle, workingSets: load.workingSets, mappedSets: load.mappedSets,
-                        week: week(plan: plan), routineMuscles: routineMuscles,
+                        week: week(plan: plan, workouts: workouts), routineMuscles: routineMuscles,
                         activity: TrainingActivityDay.pastYear(sessions: history.sessions, weekStart: weekStartsOn)
                             .map { ActivityDay(day: $0.day, minutes: $0.minutes) },
                         muscles: MuscleAnalytics(analytics),
@@ -369,10 +373,16 @@ public enum CoreTraining {
         public let rightReps: Int?
         public let durationS: Int?
         public let distanceM: Double?
+        /// Last time's effort on the scale the wearer reads now (`effortScale` of the call), nil when that set had
+        /// none, the effort column is off, or the other scale has no such value.
+        public var effortScale: String? = nil
+        public var effortValue: Double? = nil
     }
 
-    public static func previousSets(store: WhoopStore, reader: StoreReader,
-                                    dismissedWorkoutSpans: [String]) async -> [String: PreviousSet] {
+    /// `effortScale` is the wearer's choice ("rpe", "rir" or "off"); last time's rating is shown on it.
+    public static func previousSets(store: WhoopStore, reader: StoreReader, dismissedWorkoutSpans: [String],
+                                    effortScale: String = "off") async -> [String: PreviousSet] {
+        let target = TrainingEffortScale(rawValue: effortScale)
         guard let draft = (try? await store.workoutDraft()) ?? nil else { return [:] }
         let exercises = (try? await store.trainingExercises()) ?? []
         let now = Int(Date().timeIntervalSince1970), days = TrainingHistoryWindow.allDays
@@ -389,9 +399,11 @@ public enum CoreTraining {
             for index in exercise.sets.indices {
                 guard let number = NativeWorkoutEngine.workingSetNumber(of: index, in: exercise.sets),
                       let prior = entry.workingSet(number: number) else { continue }
+                let effort = target.flatMap { prior.effort?.converted(to: $0) }
                 result[exercise.sets[index].id.uuidString] = PreviousSet(
                     weightKg: prior.weightKg, reps: prior.reps, leftReps: prior.leftReps, rightReps: prior.rightReps,
-                    durationS: prior.durationS, distanceM: prior.distanceM)
+                    durationS: prior.durationS, distanceM: prior.distanceM,
+                    effortScale: effort?.scale.rawValue, effortValue: effort?.value)
             }
         }
         return result
@@ -598,7 +610,13 @@ public enum CoreTraining {
             return draft
         }
         draft.updatedAt = Int(Date().timeIntervalSince1970)
-        _ = try? await store.saveWorkoutDraft(draft)
+        // Nil when the store refused the write, like the three other saves in this file. Handing the
+        // changed draft back regardless is what let a screen draw a tick the store never kept: the
+        // finish reads the store, found nothing completed, and sent the wearer back to tick sets that
+        // were already ticked (Discord 2026-11-16, and the tester whose routine "finished once and
+        // then never again"). The caller redraws from the draft it has, so a refused change now simply
+        // does not appear, and the screen says why.
+        guard (try? await store.saveWorkoutDraft(draft)) != nil else { return nil }
         return draft
     }
 

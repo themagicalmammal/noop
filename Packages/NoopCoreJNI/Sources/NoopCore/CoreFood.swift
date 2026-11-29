@@ -49,12 +49,28 @@ enum CoreFood {
         }
         func entries(_ list: [FoodLogEntry]) -> String { CoreRead.json(["entries": list.map(EntryWire.init)]) }
         let catalog = FoodCatalog.shared
+        if let handled = await CoreFoodNotes.run(op, args: args, store: store) { return handled }
 
         switch op {
         case "food.prepare":
             // Builds the BLS search file on first use, or after an app update brought a newer table.
             do { try await catalog.prepareBundled(); return #"{"ok":true}"# }
             catch { return #"{"error":"catalogUnavailable"}"# }
+        case "food.portions":
+            // The amount sheet's choices (`FoodPortions`), so Android offers exactly what iOS offers.
+            guard let food = item(args["item"]) else { return #"{"options":[]}"# }
+            struct OptionWire: Codable { var kind: String; var label: String?; var count: Int?; var amount: Double }
+            let options = FoodPortions.options(for: food, lastAmount: double("lastGrams")).map { option -> OptionWire in
+                switch option.kind {
+                case .serving(let label): return OptionWire(kind: "serving", label: label, amount: option.amount)
+                case .lastTime: return OptionWire(kind: "lastTime", amount: option.amount)
+                case .piece(let count): return OptionWire(kind: "piece", count: count, amount: option.amount)
+                case .halfPack: return OptionWire(kind: "halfPack", amount: option.amount)
+                case .wholePack(let count): return OptionWire(kind: "wholePack", count: count, amount: option.amount)
+                case .amount: return OptionWire(kind: "amount", amount: option.amount)
+                }
+            }
+            return CoreRead.json(["options": options])
         case "food.attribution":
             return CoreRead.json(["bls": FoodCatalog.bundledMeta()])
         case "food.search":
@@ -66,10 +82,13 @@ enum CoreFood {
         case "food.favourites":
             return CoreRead.json(["items": await FoodLibrary.favourites(store: store)])
         case "food.setFavourite":
-            try? await store.setFoodFavourite(.init(foodId: string("foodId"), name: string("name"),
-                                                    addedAt: Int(Date().timeIntervalSince1970)),
-                                              on: args["on"] as? Bool ?? true)
-            return #"{"ok":true}"#
+            // `ok` is what the store did, not what was attempted: a star the write did not keep comes
+            // back on the next read anyway, and a screen told otherwise would draw it filled until then.
+            let starred = (try? await store.setFoodFavourite(
+                .init(foodId: string("foodId"), name: string("name"),
+                      addedAt: Int(Date().timeIntervalSince1970)),
+                on: args["on"] as? Bool ?? true)) != nil
+            return #"{"ok":\#(starred)}"#
         case "food.item":
             guard let found = await FoodLibrary.item(store: store, id: string("id")) else { return "null" }
             return CoreRead.json(found)
@@ -95,7 +114,7 @@ enum CoreFood {
             if args["score"] as? Bool == true {
                 var facts: [String: FoodScore.FoodFacts] = [:]
                 for id in Set(entries.compactMap(\.foodId)) where !id.hasPrefix("bls:") {
-                    if let found = await FoodLibrary.item(store: store, id: id) { facts[id] = .init(group: found.group, nova: found.nova) }
+                    if let found = await FoodLibrary.item(store: store, id: id) { facts[id] = found.scoreFacts }
                 }
                 let sex = string("sex").lowercased()
                 score = FoodScore.week(entries: entries, lastDay: last, facts: facts,
@@ -158,9 +177,15 @@ enum CoreFood {
             let copies = FoodLog.copies(of: originals, toDays: args["days"] as? [String] ?? [])
             guard !copies.isEmpty, await FoodLog.save(store: store, copies) else { return #"{"error":"invalid"}"# }
             return entries(copies)
+        case "food.repeatDays":
+            // `weekdays` in the Apple calendar's numbering, 1 = Sunday to 7 = Saturday.
+            let weekdays = Set((args["weekdays"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue })
+            return CoreRead.json(["days": FoodLog.repeatDays(after: string("day"), through: string("until"),
+                                                             weekdays: weekdays)])
         case "food.setHealthId":
-            try? await store.setFoodLogHealthId(entryId: string("id"), healthId: args["healthId"] as? String)
-            return #"{"ok":true}"#
+            let linked = (try? await store.setFoodLogHealthId(entryId: string("id"),
+                                                              healthId: args["healthId"] as? String)) != nil
+            return #"{"ok":\#(linked)}"#
         case "food.own":
             return CoreRead.json(["items": ((try? await store.customFoods()) ?? []).map(FoodLibrary.item(for:))])
         case "food.saveOwn":
@@ -251,16 +276,6 @@ enum CoreFood {
                 return CoreRead.json(FoodNutrientReport.report(entries: entries, from: string("day"), to: string("day"), references: references))
             }
             return CoreRead.json(await FoodNutrientReport.report(store: store, to: string("day"), references: references))
-        case "food.goals":
-            // The calorie goal (plan or fixed) and its macro split, as Apple's Food page resolves them.
-            let plan = FoodTargets.calories(measuredMeanKcal: double("measuredMeanKcal"), allDaysMeanKcal: double("allDaysMeanKcal"),
-                                            formulaTdeeKcal: double("formulaTdeeKcal"), dailyDeltaKcal: double("dailyDeltaKcal"))
-            guard let calories = FoodTargets.calories(fixedKcal: double("fixedKcal"), plan: plan) else { return "null" }
-            let split = FoodTargets.defaultSplit
-            let macros = FoodTargets.macros(kcal: calories.kcal, protein: double("proteinPercent") ?? split.protein,
-                                            carbs: double("carbsPercent") ?? split.carbs, fat: double("fatPercent") ?? split.fat)
-            struct GoalsWire: Encodable { var calories: FoodTargets.Calories; var macros: FoodTargets.Macros? }
-            return CoreRead.json(GoalsWire(calories: calories, macros: macros))
         case "food.removePack":
             await catalog.removePack(country: string("country"))
             return #"{"ok":true}"#

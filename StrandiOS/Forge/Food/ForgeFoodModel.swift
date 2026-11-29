@@ -1,5 +1,6 @@
 #if os(iOS)
 import Foundation
+import WidgetKit
 import Observation
 import StrandCore
 import StrandAnalytics
@@ -14,15 +15,30 @@ final class ForgeFoodModel {
     var day: String = Repository.localDayKey(.now)
     private(set) var summary: FoodLog.DaySummary?
     /// The goal without a diet plan: the energy plan's, or the wearer's own fixed one.
+    /// The energy plan's own goal, before the fixed goal and the diet plan are laid over it
+    /// (`FoodTargets.dayGoal` does the laying). Kept because the plan pages show where a goal came from.
+    private(set) var plannedCalories: FoodTargets.Calories?
     private(set) var baseCalories: FoodTargets.Calories?
     /// The shown day's calorie goal: the diet plan's for that day when there is one (a fasting day has its own),
     /// otherwise the base goal. One resolver for the plate, the figures and the week strip.
     var calories: FoodTargets.Calories? { calories(for: day) }
 
     /// Any day's calorie goal: the plan's for that day (its fasting figure, its active-day extra), or the base goal.
-    func calories(for day: String) -> FoodTargets.Calories? {
-        if let resolved = planDay(day) { return resolved.calories }
-        return baseCalories
+    func calories(for day: String) -> FoodTargets.Calories? { dayGoal(for: day)?.calories }
+
+    /// The day's goal, in the one order the app resolves it (`FoodTargets.dayGoal`): the plan's own day,
+    /// then the plan resolved without that day's context, then the fixed goal, then the energy plan. The
+    /// Today tile asks the same function, so the page and the tile cannot name different goals.
+    func dayGoal(for day: String) -> FoodTargets.DayGoal? {
+        let d = UserDefaults.standard, split = FoodTargets.defaultSplit
+        func share(_ key: String, _ fallback: Double) -> Double { d.object(forKey: key) as? Double ?? fallback }
+        return FoodTargets.dayGoal(
+            planDay: planDay(day).map { .init(calories: $0.calories, macros: $0.macros) },
+            planResolved: resolvedWithoutDayContext(day),
+            fixedKcal: d.double(forKey: FoodTargets.Keys.calories), energyPlan: plannedCalories,
+            proteinPercent: share(FoodTargets.Keys.proteinPercent, split.protein),
+            carbsPercent: share(FoodTargets.Keys.carbsPercent, split.carbs),
+            fatPercent: share(FoodTargets.Keys.fatPercent, split.fat))
     }
 
     /// One day of the plan from the shared `DietDayResolver`, the resolver the Android core calls too: phase,
@@ -44,16 +60,16 @@ final class ForgeFoodModel {
     /// Gram goals for protein, carbohydrate and fat, from the calorie goal and the wearer's split.
     var macroGoals: FoodTargets.Macros? { macroGoals(for: day) }
 
-    /// Any day's macro goals, from the same resolver as `calories(for:)`.
-    func macroGoals(for day: String) -> FoodTargets.Macros? {
-        if let resolved = planDay(day) { return resolved.macros }
-        guard let kcal = calories(for: day)?.kcal else { return nil }
-        let d = UserDefaults.standard, split = FoodTargets.defaultSplit
-        func share(_ key: String, _ fallback: Double) -> Double { d.object(forKey: key) as? Double ?? fallback }
-        return FoodTargets.macros(kcal: kcal, protein: share(FoodTargets.Keys.proteinPercent, split.protein),
-                                  carbs: share(FoodTargets.Keys.carbsPercent, split.carbs),
-                                  fat: share(FoodTargets.Keys.fatPercent, split.fat))
+    /// The plan's goal for a day WITHOUT that day's own context, the middle step of the order. Nil without
+    /// a plan, which is also when the step does not apply.
+    private func resolvedWithoutDayContext(_ day: String) -> FoodTargets.DayGoal? {
+        guard let plan, let planResult else { return nil }
+        return .init(calories: FoodTargets.calories(plan: plan, result: planResult, day: day),
+                     macros: FoodTargets.macros(plan: plan, result: planResult, day: day))
     }
+
+    /// Any day's macro goals, from the same resolver as `calories(for:)`.
+    func macroGoals(for day: String) -> FoodTargets.Macros? { dayGoal(for: day)?.macros }
     var pinned: [FoodNutrient] { FoodTargets.pinned(from: UserDefaults.standard.string(forKey: FoodTargets.Keys.pinned)) }
     private(set) var catalogFailed = false
     private(set) var loaded = false
@@ -75,13 +91,36 @@ final class ForgeFoodModel {
     private(set) var groupsById: [String: String] = [:]
     /// A meal eaten on several of the last days, offered again at its time of day (today only).
     private(set) var habit: FoodRepeat.Suggestion?
+    // MARK: Notes, goal state and badges (2026-11-21), all from FoodQuality / FoodGoalState / FoodBadges
+
+    /// The shown day's note, or why it has none.
+    var dayNote: Result<FoodQuality.Note, FoodQuality.MissingError>?
+    /// The 7 and 28 days ending on the shown day.
+    var weekNote: FoodQuality.Note?
+    var monthNote: FoodQuality.Note?
+    /// The last eight weeks' notes, oldest first, for the trend.
+    var weekTrend: [FoodQuality.Note] = []
+    var goalDay: FoodGoalState.Day?
+    var goalWeek: FoodGoalState.Energy?
+    var badges: FoodBadges.Summary?
+    /// Group and processing class of foods whose id does not carry them, looked up once.
+    @ObservationIgnored var factsById: [String: FoodScore.FoodFacts] = [:]
+    /// Whether a visit is classifying the wearer's kept foods, so two visits never ask the coach twice.
+    @ObservationIgnored var classifyingKept = false
+    /// The basal rate behind the goal's floor.
+    @ObservationIgnored var basalKcal: Double?
+    /// The whole log as last loaded, for the notifications' content.
+    @ObservationIgnored var allEntries: [FoodLogEntry] = []
+
+    /// Whole meals kept as favourites, most recently used first (2026-11-21).
+    private(set) var savedMeals: [FoodSavedMeal] = []
+    /// Starred foods, for the favourites bar and the stars in the add sheet.
+    private(set) var favouriteFoods: [FoodItem] = []
+    private(set) var favouriteIds: Set<String> = []
+    /// The amount each recently eaten food was logged with last time, so one tap can repeat it.
+    private(set) var lastGrams: [String: Double] = [:]
     /// Seven days for the week strip, oldest first, each with its totals (empty for a day without a log).
     private(set) var week: [WeekDay] = []
-    /// The week's nutrition score; nil while the Lab switch is off or fewer than five days carry a log.
-    private(set) var score: FoodScore.Result?
-    /// Logged days in the score's window, for "after five logged days" while there is no score yet.
-    private(set) var scoreLoggedDays = 0
-    var scoreEnabled: Bool { UserDefaults.standard.bool(forKey: FoodScore.enabledKey) }
 
     struct WeekDay: Equatable, Identifiable {
         let day: String
@@ -101,7 +140,9 @@ final class ForgeFoodModel {
     // MARK: Diet plan (decision 2026-11-09)
 
     /// The wearer's diet plan, nil until they made one in the planner.
-    private(set) var plan: DietPlan? = DietPlan.decode(UserDefaults.standard.string(forKey: DietPlan.storageKey))
+    /// Read through the weight goal (one goal weight, 2026-11-26): its target is the plan's goal weight.
+    private(set) var plan: DietPlan? = WeightTrackerPreparation.planWithGoalWeight(
+        DietPlan.decode(UserDefaults.standard.string(forKey: DietPlan.storageKey)), goals: CoachGoalStore.shared)
     private(set) var planResult: DietTargets.Result?
     /// This week's look at the plan: a change Forge made (simple mode, with undo) or proposes (advanced mode).
     private(set) var planWeek: DietAdjust.Outcome?
@@ -153,6 +194,8 @@ final class ForgeFoodModel {
     }
 
     private func resolvePlan() {
+        // The weight goal may have moved since the plan was read.
+        plan = WeightTrackerPreparation.planWithGoalWeight(plan, goals: CoachGoalStore.shared)
         resultByPhase = [:]
         goalReachedDay = plan.flatMap { p in
             DietProgram.goalReachedDay(plan: p, goalWeightKg: person.flatMap { DietTargets.plannedGoalWeight(p, person: $0) },
@@ -172,14 +215,45 @@ final class ForgeFoodModel {
                                     dietBreakEveryWeeks: DietProgram.dietBreakEveryWeeks(plan))
     }
 
+    /// The plan moves to the strap's current energy model once its history has been recomputed under it
+    /// (`DietBurnModelChange`): Forge's old adjustments start from zero and the Food page says once what changed.
+    /// Before the recompute the burn mean still mixes model generations, so the plan waits.
+    private func adoptBurnModel() {
+        let current = WhoopDailyEnergyEstimate.modelVersion
+        guard let existing = plan,
+              UserDefaults.standard.string(forKey: Repository.energyHistoryModelKey) == current,
+              let adopted = DietBurnModelChange.adopt(existing, current: current,
+                                                      everydayMeanKcal: energy.burn.everydayMeanKcal,
+                                                      today: Repository.localDayKey(.now)),
+              let raw = adopted.encoded() else { return }
+        UserDefaults.standard.set(raw, forKey: DietPlan.storageKey)
+        plan = adopted
+    }
+
+    /// The note about the burn model is read.
+    func dismissBurnModelNote() {
+        guard var current = plan, current.burnModelNoteKcal != nil else { return }
+        current.burnModelNoteKcal = nil
+        savePlan(current)
+    }
+
     /// Saves a plan from the planner or the plan page and recomputes every goal from it.
     func savePlan(_ next: DietPlan?) {
+        // A new way of eating is dated: water and glycogen shift for a few weeks after it, so the scale's
+        // correction holds still (`ScaleCorrectionUpdate.holding`).
+        var next = next
+        if var dated = next, let previous = plan, previous.form != dated.form || previous.addon != dated.addon {
+            dated.formChangedDay = Repository.localDayKey(.now)
+            next = dated
+        }
         if let next, let raw = next.encoded() {
             UserDefaults.standard.set(raw, forKey: DietPlan.storageKey)
         } else {
             UserDefaults.standard.removeObject(forKey: DietPlan.storageKey)
         }
-        plan = next
+        // A goal weight set in the planner is the weight goal's target from now on.
+        WeightTrackerPreparation.adoptPlanGoal(next, goals: CoachGoalStore.shared)
+        plan = WeightTrackerPreparation.planWithGoalWeight(next, goals: CoachGoalStore.shared)
         planWeek = nil
         resolvePlan()
     }
@@ -190,11 +264,16 @@ final class ForgeFoodModel {
         guard var current = plan, let planResult else { return }
         let today = Repository.localDayKey(.now)
         guard current.lastAdjustedDay != today else { return }
-        let weights = await repo.weightDailyValues(days: 21).map { (day: $0.day, kg: $0.value) }
+        // A day with a water-marked weigh-in is left out, as the scale's burn leaves it out (Q31).
+        let marked = await WeightSeries.waterMarkedDays(store: store, from: Repository.localDayKey(
+            Calendar.current.date(byAdding: .day, value: -21, to: .now) ?? .now), to: today)
+        let weights = await repo.weightDailyValues(days: 21).filter { !marked.contains($0.day) }
+            .map { (day: $0.day, kg: $0.value) }
         guard let weekStart = Calendar.current.date(byAdding: .day, value: -6, to: .now) else { return }
         let logged = Set(((try? await store.foodLogEntries(from: Repository.localDayKey(weekStart), to: today)) ?? []).map(\.day)).count
         let outcome = DietAdjust.weekly(plan: current, result: planResult, weighIns: weights, loggedDays: logged,
-                                        today: today, kcalPerKg: kcalPerKg ?? DietTargets.defaultKcalPerKg, phase: phase(for: today))
+                                        today: today, kcalPerKg: kcalPerKg ?? DietTargets.defaultKcalPerKg, phase: phase(for: today),
+                                        scaleCorrectionActive: EnergyPlanStore.scaleCorrection.status == .active)
         planWeek = outcome
         planWeekApplied = false
         guard outcome.hold == nil else { return }
@@ -253,12 +332,14 @@ final class ForgeFoodModel {
                                            allDaysMeanKcal: energy.burn.allDaysMeanKcal,
                                            formulaTdeeKcal: energy.formulaTdee(profile: profile),
                                            dailyDeltaKcal: energy.targetDailyKcal)
+        plannedCalories = planned
         baseCalories = FoodTargets.calories(fixedKcal: UserDefaults.standard.double(forKey: FoodTargets.Keys.calories), plan: planned)
         person = DietPerson(weightKg: profile.weightKg, heightCm: profile.heightCm > 0 ? profile.heightCm : nil,
                             age: profile.age > 0 ? Int(profile.age) : nil,
                             male: profile.sex.lowercased() == "male" ? true : profile.sex.lowercased() == "female" ? false : nil)
         strapBurnKcal = energy.burn.measuredMeanKcal ?? energy.burn.allDaysMeanKcal ?? energy.formulaTdee(profile: profile)
-        kcalPerKg = energy.observedKcalPerKg
+        adoptBurnModel()
+        kcalPerKg = energy.energyDensityKcalPerKg
         burnedByDay = energy.burnedByDay
         await loadBody(repo: repo)
         await loadTracker(repo: repo, store: store)
@@ -270,6 +351,7 @@ final class ForgeFoodModel {
         await loadAdvice(store: store)
         burnRevision += 1
         male = profile.sex.lowercased() == "male" ? true : profile.sex.lowercased() == "female" ? false : nil
+        basalKcal = Calories.bmrKcalPerDay(profile: profile)
         references = FoodReference.values(profileSex: profile.sex, age: Int(profile.age), weightKg: profile.weightKg,
                                           heightCm: profile.heightCm, energyKcal: calories?.kcal)
         await reload(store: store)
@@ -336,7 +418,7 @@ final class ForgeFoodModel {
     private(set) var advice: [DietAdvice.Suggestion] = []
     /// Mean protein on the logged days of the last seven, the figure the protein suggestion is about.
     private(set) var proteinMean7: Double?
-    @ObservationIgnored private var strengthChange4Weeks: Double?
+    @ObservationIgnored private var strengthChangeRecent: Double?
     private static let adviceDismissedKey = "food.advice.dismissed"
 
     /// Monday of this week, so a dismissed suggestion comes back the week after.
@@ -360,7 +442,7 @@ final class ForgeFoodModel {
         proteinMean7 = proteins.isEmpty ? nil : proteins.reduce(0, +) / Double(proteins.count)
         let inputs = DietAdvice.Inputs(goal: planResult.goal, proteinMeanG: proteinMean7,
                                        proteinGoalG: planResult.proteinG, weighInsLast7: weights7, loggedDaysLast7: last7.count,
-                                       strengthChange4WeeksPercent: strengthChange4Weeks, trend3WeeksKgPerWeek: trend,
+                                       strengthChangeRecentPercent: strengthChangeRecent, trend3WeeksKgPerWeek: trend,
                                        loggedDaysLast21: days21.count, inBreakOrHolding: p != .main, planAgeDays: age)
         let dismissed = Set((UserDefaults.standard.stringArray(forKey: Self.adviceDismissedKey) ?? [])
             .filter { $0.hasPrefix(Self.adviceWeek + ":") }
@@ -397,9 +479,9 @@ final class ForgeFoodModel {
             StrengthSession.mainLiftChangePercent(workouts: history.workouts, templates: history.templates, since: p.startDay,
                                                   tzOffsetSeconds: offset)
         }
-        strengthChange4Weeks = StrengthSession.mainLiftChangePercent(
+        strengthChangeRecent = StrengthSession.recentChangePercent(
             workouts: history.workouts, templates: history.templates,
-            since: Repository.localDayKey(Calendar.current.date(byAdding: .day, value: -28, to: .now) ?? .now), tzOffsetSeconds: offset)
+            through: Repository.localDayKey(.now), tzOffsetSeconds: offset)
     }
 
     #if DEBUG
@@ -434,10 +516,17 @@ final class ForgeFoodModel {
     }
 
     /// Marks the shown day as completely logged, or takes it back; only marked days count toward the real burn.
+    ///
+    /// The mark follows the STORE, not the tap. It used to be set either way, so a write the store
+    /// refused left the day looking marked while the burn kept counting it as incomplete, and the
+    /// disagreement only showed on the next read.
     func setDayComplete(_ complete: Bool, repo: Repository) async {
         guard let store = await repo.storeHandle() else { return }
-        try? await store.setFoodDayComplete(day, complete)
-        dayComplete = complete
+        if (try? await store.setFoodDayComplete(day, complete)) != nil {
+            dayComplete = complete
+        } else {
+            dayComplete = ((try? await store.foodCompleteDays(from: day, to: day)) ?? []).contains(day)
+        }
         await loadTracker(repo: repo, store: store)
         resolvePlan()
     }
@@ -471,15 +560,35 @@ final class ForgeFoodModel {
 
     private func reload(store: WhoopStore) async {
         summary = await FoodLog.day(store: store, day)
+        publishWidget()
         dayComplete = ((try? await store.foodCompleteDays(from: day, to: day)) ?? []).contains(day)
         await resolveGroups(store: store)
         await findHabit(store: store)
+        await loadFavourites(store: store)
         await loadWeek(store: store)
+        await loadQuality(store: store)
         otherIntake = await FoodLog.otherIntake(store: store, day)
         if !references.isEmpty {
             nutrients = await FoodNutrientReport.report(store: store, to: day, references: references)
             dayNutrients = FoodNutrientReport.report(entries: summary?.entries ?? [], from: day, to: day, references: references)
         }
+    }
+
+    /// Today's eating for the Nutrition widget, written whenever today is read here, so a logged meal reaches the
+    /// home screen without waiting for the score publisher.
+    private func publishWidget() {
+        guard isToday else { return }
+        let totals = summary?.totals ?? NutrientAmounts()
+        func whole(_ value: Double?) -> Int? { value.map { Int($0.rounded()) } }
+        let macros = macroGoals(for: day)
+        let snapshot = WidgetFoodSnapshot(day: day, eatenKcal: whole(totals[.energyKcal]) ?? 0,
+                                          goalKcal: whole(calories(for: day)?.kcal),
+                                          proteinG: whole(totals[.proteinG]) ?? 0, carbsG: whole(totals[.carbsG]) ?? 0,
+                                          fatG: whole(totals[.fatG]) ?? 0, proteinGoal: whole(macros?.proteinG),
+                                          carbsGoal: whole(macros?.carbsG), fatGoal: whole(macros?.fatG))
+        if snapshot.save() { WidgetCenter.shared.reloadTimelines(ofKind: WidgetFoodSnapshot.widgetKind) }
+        // The morning advice reads the same day goal (Training Load plan, Q38).
+        TrainingGuidanceFoodGoal.save(day: day, kcal: calories(for: day)?.kcal, proteinG: macros?.proteinG)
     }
 
     /// Looks up the group of foods whose id does not carry it (products, own foods), once per food.
@@ -499,13 +608,6 @@ final class ForgeFoodModel {
         let entries = (try? await store.foodLogEntries(from: first, to: last)) ?? []
         let byDay = Dictionary(grouping: entries, by: \.day)
         week = days.map { WeekDay(day: $0, totals: .sum((byDay[$0] ?? []).map { NutrientAmounts(stored: $0.totals) })) }
-        scoreLoggedDays = byDay.count
-        guard scoreEnabled else { score = nil; return }
-        var facts: [String: FoodScore.FoodFacts] = [:]
-        for id in Set(entries.compactMap(\.foodId)) where !id.hasPrefix("bls:") {
-            if let item = await FoodLibrary.item(store: store, id: id) { facts[id] = .init(group: item.group, nova: item.nova) }
-        }
-        score = FoodScore.week(entries: entries, lastDay: last, facts: facts, male: male)
     }
 
     /// From the profile; nil when it names neither, which takes the lower whole-grain and alcohol limits.
@@ -574,14 +676,17 @@ final class ForgeFoodModel {
     @discardableResult
     func log(_ lines: [FoodCartLine], at: Date, meal: FoodLog.MealKind?, repo: Repository, coach: AICoachEngine?) async -> Bool {
         guard let store = await repo.storeHandle(), !lines.isEmpty else { return false }
-        var items = lines.map(\.item)
+        let originals = lines.map(\.item)
+        var items = originals
         // A result found online is kept as the wearer's own food, so it is there offline next time.
         for index in items.indices where items[index].source == .online {
             if let saved = await FoodLibrary.saveOwn(store: store, items[index], origin: .online) { items[index] = saved }
         }
-        // Missing vitamins and minerals, from the closest BLS food or the coach's estimate, only when chosen.
-        if let coach, CoachFeaturePrefs.isEnabled, UserDefaults.standard.bool(forKey: FoodEstimate.enabledKey) {
-            items = await coach.fillingMissingNutrients(items, store: store)
+        let coachOn = coach != nil && CoachFeaturePrefs.isEnabled
+        // Missing vitamins and minerals only when the wearer chose that, before saving, since they change the
+        // entries' totals (`AICoachEngine.enriching`). What each product is made of comes after the save.
+        if let coach, coachOn, UserDefaults.standard.bool(forKey: FoodEstimate.enabledKey) {
+            items = await coach.enriching(items, store: store, fillGaps: true, classify: false)
         }
         let origin: FoodLogEntry.Origin = items.contains { $0.source == .recipe } ? .recipe : .search
         let entries = zip(lines, items).map { line, item in
@@ -592,6 +697,16 @@ final class ForgeFoodModel {
         await FoodHealthSync.wrote(entries, store: store)
         await reload(store: store)
         savedRevision += 1
+        // What each product is made of, so the score can count it, after the save so logging never waits for the
+        // model; with the found products' ingredient lists, which the stored copies do not keep.
+        if let coach, coachOn {
+            let kept = items
+            Task { [weak self] in
+                guard await coach.classifyingLogged(kept, originals: originals, store: store) > 0, let self else { return }
+                self.factsById = [:]
+                await self.loadQuality(store: store)
+            }
+        }
         return true
     }
 
@@ -669,6 +784,75 @@ final class ForgeFoodModel {
         guard let store = await repo.storeHandle() else { return }
         try? await store.setFoodFavourite(.init(foodId: item.id, name: item.name,
                                                 addedAt: Int(Date.now.timeIntervalSince1970)), on: on)
+        await loadFavourites(store: store)
+    }
+
+    // MARK: Favourite meals (2026-11-21)
+
+    private func loadFavourites(store: WhoopStore) async {
+        savedMeals = (try? await store.foodMeals()) ?? []
+        favouriteFoods = await FoodLibrary.favourites(store: store)
+        favouriteIds = Set(((try? await store.foodFavourites()) ?? []).map(\.foodId))
+        let recent = await FoodLibrary.recents(store: store, limit: 60)
+        lastGrams = Dictionary(recent.compactMap { pair in pair.lastGrams.map { (pair.item.id, $0) } },
+                               uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The name a meal is offered under when it is kept: its kind ("Breakfast"). Short on purpose: the favourites
+    /// show the foods beside it, and the wearer renames it in the same step.
+    func suggestedName(for entries: [FoodLogEntry]) -> String {
+        let kind = entries.first.map { FoodLog.MealKind(rawValue: $0.meal ?? "") ?? FoodLog.MealKind.around(
+            Date(timeIntervalSince1970: TimeInterval($0.loggedAt))) } ?? .snack
+        return FoodText.meal(kind)
+    }
+
+    func saveMeal(name: String, from entries: [FoodLogEntry], repo: Repository) async -> Bool {
+        guard let meal = FoodLog.savedMeal(name: name, from: entries) else { return false }
+        return await saveMeal(meal, repo: repo)
+    }
+
+    /// Keeps the cart as a meal. A food found online is kept as the wearer's own first, as logging does, so the
+    /// meal still works offline.
+    func saveMeal(name: String, cart lines: [FoodCartLine], repo: Repository) async -> Bool {
+        guard let store = await repo.storeHandle() else { return false }
+        var foods: [(item: FoodItem, grams: Double)] = []
+        for line in lines {
+            var item = line.item
+            if item.source == .online, let saved = await FoodLibrary.saveOwn(store: store, item, origin: .online) { item = saved }
+            foods.append((item, line.grams))
+        }
+        guard let meal = FoodLog.savedMeal(name: name, foods: foods) else { return false }
+        return await saveMeal(meal, repo: repo)
+    }
+
+    /// Stores a new or changed meal (the builder's save) and refreshes the favourites.
+    func saveMeal(_ meal: FoodSavedMeal, repo: Repository) async -> Bool {
+        guard let store = await repo.storeHandle(), (try? await store.saveFoodMeal(meal)) == true else { return false }
+        await loadFavourites(store: store)
+        return true
+    }
+
+    func deleteMeal(_ meal: FoodSavedMeal, repo: Repository) async {
+        guard let store = await repo.storeHandle() else { return }
+        try? await store.deleteFoodMeal(id: meal.id)
+        await loadFavourites(store: store)
+    }
+
+    /// Logs a kept meal again on the shown day, now on today, under the meal of that time. The meal moves to the
+    /// front of the favourites, since it is the one most likely wanted next.
+    @discardableResult
+    func logSavedMeal(_ meal: FoodSavedMeal, repo: Repository) async -> Bool {
+        guard let store = await repo.storeHandle() else { return false }
+        let at = defaultTime()
+        let entries = FoodLog.entries(of: meal, at: at, kind: FoodLog.MealKind.around(at))
+        guard await FoodLog.save(store: store, entries) else { return false }
+        await FoodHealthSync.wrote(entries, store: store)
+        var used = meal
+        used.updatedAt = Int(Date.now.timeIntervalSince1970)
+        try? await store.saveFoodMeal(used)
+        await reload(store: store)
+        savedRevision += 1
+        return true
     }
 }
 #endif

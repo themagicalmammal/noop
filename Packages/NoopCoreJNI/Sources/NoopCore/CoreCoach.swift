@@ -10,19 +10,44 @@ import WhoopStore
 @MainActor
 enum CoreCoach {
     private static var engine: AICoachEngine?
+    private static var engineData: CoreCoachData?
     private static var engineDeviceId: String?
 
-    /// The engine for this store and strap, made on first use. The data host reads its days and recent nights
-    /// once here, as `Repository` has them loaded on Apple.
-    private static func engine(reader: StoreReader, settings: CoreGoals.Settings) async -> AICoachEngine {
-        if let engine, engineDeviceId == reader.activeDeviceId { return engine }
-        let data = CoreCoachData(reader: reader, settings: settings)
+    /// The operations whose answer reads the wearer's days: every turn the coach starts or is asked for, and the
+    /// reads that weigh a plan or a meal against them. Each of these reads the store again first (`engine`).
+    static let freshDataOps: Set<String> = [
+        "coach.send", "coach.sendPhoto", "coach.brief", "coach.regenerate", "coach.deeper", "coach.card",
+        "coach.morning", "coach.morning.set", "coach.morning.confirmWake", "coach.morning.decide",
+        "coach.plan.compare", "coach.foodEnrich", "coach.foodClassifyKept", "coach.foodClassifyLater", "coach.foodCart",
+    ]
+
+    /// The engine for this store and strap, made on first use and kept for the process, so the transcript and a
+    /// running reply survive between calls. Its data does not: on Apple `Repository` keeps its days current as
+    /// data lands, and the one stand-in for that here is to read the store again before an operation that
+    /// answers from it (`freshDataOps`), never while a reply is still streaming from the days it began with.
+    private static func engine(reader: StoreReader, settings: CoreGoals.Settings,
+                               fresh: Bool = false, now: Date = Date()) async -> AICoachEngine {
+        if let engine, let engineData, engineDeviceId == reader.activeDeviceId {
+            if fresh, !engine.sending { await engineData.reload(settings: settings, now: now) }
+            return engine
+        }
+        let data = CoreCoachData(reader: reader, settings: settings, now: now)
         await data.load()
         let made = AICoachEngine(repo: data, memory: coachMemoryIndex())
         engine = made
+        engineData = data
         engineDeviceId = reader.activeDeviceId
         return made
     }
+
+    /// Test seam: the engine as an operation would get it, so a test can show it answers from the newest day.
+    static func engineForTesting(reader: StoreReader, settings: CoreGoals.Settings, op: String,
+                                 now: Date) async -> AICoachEngine {
+        await engine(reader: reader, settings: settings, fresh: freshDataOps.contains(op), now: now)
+    }
+
+    /// Test seam: forget the process's engine, as a fresh process would start.
+    static func resetForTesting() { engine = nil; engineData = nil; engineDeviceId = nil }
 
     static func run(_ op: String, args: [String: Any], reader: StoreReader) async -> String {
         await perform(op, args: args, reader: reader)
@@ -31,22 +56,69 @@ enum CoreCoach {
     private static func perform(_ op: String, args: [String: Any], reader: StoreReader) async -> String {
         // The swap sheet's comparison reads the wearer's own history through the engine (`planInputs`).
         if op == "coach.plan.compare" {
-            let coach = await engine(reader: reader, settings: CoreGoalEnergy.settings(args))
+            let coach = await engine(reader: reader, settings: CoreGoalEnergy.settings(args), fresh: true)
             return CoreRead.json(await CorePlan.compare(coach, args: args))
+        }
+        // "Ask coach" on a Momentum row: the row's own words and figures as the card the chat starts from
+        // (`MomentumCoachContext`), handed back to Kotlin for `coach.card`.
+        if op == "coach.momentumContext" {
+            guard let kind = MomentumKind(rawValue: args["kind"] as? String ?? "") else { return #"{"error":"kind"}"# }
+            let progress = (args["progress"] as? NSNumber).map {
+                MomentumProgress(fraction: $0.doubleValue, label: args["progressLabel"] as? String ?? "")
+            }
+            let message = MomentumMessage(kind: kind, tone: MomentumTone(rawValue: args["tone"] as? String ?? "") ?? .neutral,
+                                          headline: args["headline"] as? String ?? "", detail: args["detail"] as? String ?? "",
+                                          actionLine: args["actionLine"] as? String, progress: progress,
+                                          deltaText: args["deltaText"] as? String)
+            let card = MomentumCoachContext.card(message)
+            return CoreRead.json(["title": card.title, "summary": card.summary])
+        }
+        // The coach's words under today's advice, while they still belong to it (`TodayAdviceWords`).
+        if op == "coach.adviceWords" {
+            guard let words = TodayAdviceWords.load(day: StoreReader.localDayKey(Date()), adviceKey: args["key"] as? String ?? "")
+            else { return "{}" }
+            return CoreRead.json(["text": words.text, "messageId": words.messageId])
         }
         // The plan book needs no engine: it is the shared store the coach's tools write into.
         if op.hasPrefix("coach.plan") { return CorePlan.run(op, args: args) }
         // The daily check-in needs no engine either: the learned wake time and its words.
         if op == "coach.today" { return CoreRead.json(await TodayCoachCard(reader: reader)) }
         if op == "coach.checkin" { return CoreRead.json(await CheckInState(reader: reader, fixedMinutes: args["fixedMinutes"] as? Int ?? 480)) }
-        let coach = await engine(reader: reader, settings: CoreGoalEnergy.settings(args))
+        let coach = await engine(reader: reader, settings: CoreGoalEnergy.settings(args), fresh: freshDataOps.contains(op))
         if op == "coach.foodEnrich" {
-            // Missing vitamins and minerals borrowed from the closest BLS food (`CoachFoodEstimate`).
+            // What each product is made of (`CoachFoodClassify`), and missing vitamins and minerals borrowed from
+            // the closest BLS food when the wearer asked for that (`CoachFoodEstimate`, `fillGaps`).
             let items = ((args["items"] as? [[String: Any]]) ?? []).compactMap { value -> FoodItem? in
                 guard let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
                 return try? JSONDecoder().decode(FoodItem.self, from: data)
             }
-            return CoreRead.json(["items": await coach.fillingMissingNutrients(items, store: reader.store)])
+            let fillGaps = args["fillGaps"] as? Bool ?? false
+            // `classify` false leaves what a product is made of to `coach.foodClassifyLater`, after the log is saved.
+            let classify = args["classify"] as? Bool ?? true
+            return CoreRead.json(["items": await coach.enriching(items, store: reader.store, fillGaps: fillGaps,
+                                                                 classify: classify)])
+        }
+        if op == "coach.foodClassifyLater" {
+            // Just logged products classified after their entries were saved, so logging never waits for the model
+            // (`AICoachEngine.classifyingLogged`); the found products carry the ingredient lists the stored copies
+            // do not keep. Starts the work and answers at once; the page reads the result on its next load.
+            func decoded(_ key: String) -> [FoodItem] {
+                ((args[key] as? [[String: Any]]) ?? []).compactMap { value in
+                    guard let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+                    return try? JSONDecoder().decode(FoodItem.self, from: data)
+                }
+            }
+            let kept = decoded("items"), originals = decoded("originals")
+            guard kept.count == originals.count, !kept.isEmpty else { return CoreRead.json(["started": 0]) }
+            let store = reader.store
+            Task { _ = await coach.classifyingLogged(kept, originals: originals, store: store) }
+            return CoreRead.json(["started": kept.count])
+        }
+        if op == "coach.foodClassifyKept" {
+            // The wearer's own foods kept before the coach classified products, once each, a few per call
+            // (`AICoachEngine.classifyingKeptFoods`). Answers how many were classified, so the screen knows to
+            // work its notes out again.
+            return CoreRead.json(["classified": await coach.classifyingKeptFoods(store: reader.store)])
         }
         if op == "coach.foodPhotos" { return CoreRead.json(["reads": coach.readsFoodPhotos]) }
         if op == "coach.foodCart" {
@@ -118,6 +190,10 @@ enum CoreCoach {
             }
             struct Out: Encodable { var notes: [Note] }
             return CoreRead.json(Out(notes: notes.sorted { $0.date > $1.date }))
+        case "coach.momentumWords":
+            // The day's Momentum rows in the coach's words (`MomentumWords`), as Today does on iOS after its notes.
+            // Blocking for the length of one cheap call; the screen reads the feed again when this wrote.
+            return CoreRead.json(["wrote": await coach.wordMomentumIfNeeded()])
         case "coach.unseen":
             // The dot on the floating button (`hasUnseenCoachMessage`): a message the coach started, not yet seen.
             return CoreRead.json(["unseen": coach.hasUnseenCoachMessage])
@@ -228,6 +304,17 @@ enum CoreCoach {
                               String(localized: "Is this good, or something to watch?")]))
             Task { @MainActor in await coach.runCardAnalysisIfNeeded() }
             return #"{"ok":true}"#
+        case "coach.page":
+            // A main page's header button (`CoachEntryPage`, owner 2026-11-21): the page and its day ride the coming
+            // questions, its suggestions show as chips. Kotlin hands in the suggestions in the app's language.
+            // Without a kind the sheet closed: the page no longer frames the next question.
+            guard let kind = CoachEntryPage.Kind(rawValue: args["kind"] as? String ?? "") else {
+                coach.clearEntryPage()
+                return #"{"ok":true}"#
+            }
+            coach.openedFromPage(CoachEntryPage(kind: kind, day: args["day"] as? String,
+                                                suggestions: args["suggestions"] as? [String] ?? []))
+            return #"{"ok":true}"#
         case "coach.card.allowed":
             // Whether a metric card may offer "Ask coach": iOS hides the card buttons when the Data access
             // purposes a card read draws on are off (`CoachCardContext.isAllowed`); the read would stop silently.
@@ -333,6 +420,8 @@ enum CoreCoach {
             /// The memory receipt (`memoryReceipt`): what this reply saved, looked up by id so a forgotten
             /// fact drops out and an edited one shows its new text.
             var saved: [Saved] = []
+            /// "Show me": the help topic the reply's marker names (`HelpCatalog.split`), whose target the chat opens.
+            var showMe: CoreHelp.Row?
         }
         struct Saved: Encodable { var id: String, line: String, text: String, confirmed: Bool }
         /// The receipt's controls, worded by the iOS catalogue: confirm, edit, forget and the edit dialog's title.
@@ -362,10 +451,14 @@ enum CoreCoach {
         /// The action row under the last reply (`actionRow`).
         var actionLabels = ["breathe": "Breathe".localizedCatalogValue, "live": "Live Session".localizedCatalogValue,
                             "schedule": "Schedule a session".localizedCatalogValue]
+        var showMeLabel = String(localized: "Show me")
 
         @MainActor init(_ coach: AICoachEngine) {
             messages = coach.messages.map { m in
-                var out = Message(id: m.id.uuidString, role: m.role.rawValue, text: m.text)
+                // The marker never reaches the screen; the topic it names becomes the reply's "Show me".
+                let shown = m.role == .assistant ? HelpCatalog.split(m.text) : (text: m.text, topic: nil)
+                var out = Message(id: m.id.uuidString, role: m.role.rawValue, text: shown.text)
+                out.showMe = shown.topic.flatMap { $0.target == nil ? nil : CoreHelp.row($0) }
                 out.date = m.date.timeIntervalSince1970
                 out.gotInTouch = m.origin.gotInTouchLine?.localizedCatalogValue
                 let tools = ChatMessage.uniqueTools(from: m.toolsUsed)
@@ -421,7 +514,10 @@ enum CoreCoach {
         @MainActor init(_ coach: AICoachEngine) {
             conversations = coach.conversations.map { c in
                 let last = c.messages.last { !$0.text.isEmpty }?.text.replacingOccurrences(of: "\n", with: " ")
-                return Row(id: c.id.uuidString, title: c.title.isEmpty ? String(localized: "New chat") : c.title,
+                // The engine stores the English placeholder "New chat" for a chat nobody named yet; shown as stored it
+                // read English in every other language (iOS's `CoachView.shownTitle`).
+                let unnamed = c.title.isEmpty || c.title == "New chat"
+                return Row(id: c.id.uuidString, title: unnamed ? String(localized: "New chat") : c.title,
                            preview: last ?? String(localized: "No messages yet"), updatedAt: c.updatedAt.timeIntervalSince1970,
                            pinned: c.pinned, archived: c.archived, active: c.id == coach.activeConversationID,
                            searchText: ([c.title] + c.messages.map(\.text)).joined(separator: "\n"))
@@ -571,8 +667,7 @@ enum CorePlan {
 
     /// `CoachPlanView.dayLabel`: Today, Tomorrow, Yesterday, else a short weekday and date.
     static func dayLabel(_ day: String, now: Date) -> String {
-        let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd"
-        guard let date = df.date(from: day) else { return day }
+        guard let date = StoreReader.localDay(fromKey: day) else { return day }
         let cal = Calendar.current
         if cal.isDate(date, inSameDayAs: now) { return String(localized: "Today") }
         if let d = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: d) { return String(localized: "Tomorrow") }
@@ -722,6 +817,8 @@ struct SettingsState: Encodable {
             (.logs, "Logging", "Reading and logging caffeine, journal entries and Lab Book markers."),
             (.sensitiveLogs, "Sensitive journal", "Sexual, relationship, illness and cannabis entries need an extra choice."),
             (.memory, "Memory tools", "Saving, correcting and forgetting facts, and searching past chats."),
+            // iOS's own Food card on the coach settings (2026-11-21): on with the coach, one switch to keep it private.
+            (.food, "Food", "Reading your food log: what you ate, its notes, goals and nutrients."),
             (.patterns, "Also share my patterns & Lab Book",
              enabled.contains(.patterns)
                 ? "On: a short summary of your strongest patterns and logged health numbers is added. Summaries only, never raw readings."
@@ -879,6 +976,8 @@ struct MorningSuggestion: Encodable {
 extension CoreCoach {
     static let morningKey = "coach.morningSuggestion"
     private static var unsettledWake: Int?
+    /// When the verdict above was last read, so a card polled every 1.5 seconds does not re-read it.
+    private static var unsettledWakeAt: Date?
 
     /// Reads the card; `.set` switches it, `.decide` accepts or declines the waiting proposal, `.confirmWake`
     /// vouches for the detected wake. With `generate` it first runs the day's brief as Today opening does on
@@ -896,9 +995,21 @@ extension CoreCoach {
             generate = true
         }
         let on = defaults.bool(forKey: morningKey)
-        if generate, on, coach.isConfigured, coach.dataConsent, !coach.sending {
+        // The morning note is the timeline's own (`ForgeCoachNotes.Kind.morning`, on unless switched off), as iOS
+        // writes it when Today opens; the suggestion switch only decides whether this card shows the proposal.
+        // Until 2026-11-28 a wearer with the suggestion off got no morning note on Android at all.
+        if generate, on || ForgeCoachNotes.isEnabled(.morning), coach.isConfigured, coach.dataConsent, !coach.sending {
             await coach.startBriefIfNeeded()
+        }
+        // Outside every coach gate (2026-11-18): whether the strap has finished handing last night over is
+        // not a coach question. Inside them, the Android shell — which has no other home for this state —
+        // never told a wearer without a provider that their recovery was computed on a truncated night.
+        //
+        // At most once a minute, because the shell re-reads this card every 1.5 seconds while a brief is
+        // running and the verdict costs several store reads. The night does not change that fast.
+        if unsettledWakeAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true {
             unsettledWake = await coach.unconfirmedWakeNeedingReview()
+            unsettledWakeAt = Date()
         }
         let scale = EffortScale(rawValue: args["effortScale"] as? String ?? "") ?? .hundred
         let state = MorningSuggestionState.resolve(
@@ -913,8 +1024,18 @@ extension CoreCoach {
         let labels = [
             "setting": "Morning suggestion on Today", "note": "Needs a connected provider and data access, so the coach has something to suggest from.",
             "generating": "Working out today's session…", "accept": "Accept", "change": "Change", "decline": "Not this one",
-            "wakeTitle": "Check last night first", "wakeHint": "This usually means the strap hasn't finished syncing yet.",
+            // The unsettled-night card, worded as `UnsettledNightReadout` words it on Apple: the headline is
+            // about the RESULT, and the line underneath carries the reason, which is the one thing the
+            // headline cannot. Both lines travel, because only the Android shell knows whether an offload
+            // is running right now; it picks, it does not phrase.
+            "wakeTitle": "Still being scored",
+            "wakeHint": "If that's not right, today's recovery is off — and so would any plan built on it be.",
+            "wakeFetching": "Data up to %@, still coming in.",
+            "wakeIdle": "Data up to %@. The strap hasn't handed over the rest yet.",
             "confirm": "That's right", "fix": "Fix it",
+            // Shown with the card while the coach is on and today's note waits for this night
+            // (`UnsettledNightReadout.coachNoteFollows`, the same catalogue key).
+            "wakeCoach": "Your coach's morning note follows once the night is in.",
         ].mapValues(\.localizedCatalogValue)
         var out = MorningSuggestion(on: on, kind: "hidden", labels: labels)
         switch state {
@@ -930,7 +1051,9 @@ extension CoreCoach {
         case .confirmWake(let wake):
             out.kind = "confirmWake"
             out.wake = wake
-            out.wakeText = "Your strap recorded you waking at %@. If that's not right, today's recovery is off — and so would any plan built on it be.".localizedCatalogValue
+            // The idle wording, for a shell that does not pass its offload state: saying nothing is coming
+            // in is the safe half, since claiming otherwise is what must never happen.
+            out.wakeText = "Data up to %@. The strap hasn't handed over the rest yet.".localizedCatalogValue
         }
         return out
     }

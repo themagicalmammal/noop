@@ -25,6 +25,7 @@ struct NOOPWidgetBundle: WidgetBundle {
         NOOPRingsWidget()
         ForgeTodayWidget()
         NOOPEnergyWidget()
+        NOOPFoodWidget()
         NOOPLiveActivity()
         HeartRateWidget()
         StressWidget()
@@ -32,5 +33,6 @@ struct NOOPWidgetBundle: WidgetBundle {
         NOOPGoalWidget()
         SyncLiveActivity()
         NOOPFitnessWidgets().body
+        NOOPWeightWidgets().body
     }
 }

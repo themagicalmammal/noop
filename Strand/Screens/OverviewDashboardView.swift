@@ -426,7 +426,7 @@ struct OverviewDashboardView: View {
         // `effectiveEffort` floors at that row, the refinement can only raise the number, never drop it —
         // so nothing on screen moves backwards while this resolves.
         next.liveTodayStrain = selectedDayOffset == 0
-            ? await LiveEffort.today(repo: repo, profile: profile, restingHr: next.displayDay?.restingHr)
+            ? await LiveEffort.today(repo: repo, profile: profile)
             : nil
 
         guard !Task.isCancelled, key == loadKey, generation == loadGeneration else { return }
@@ -1100,6 +1100,10 @@ struct OverviewDashboardView: View {
                 NoopCard(padding: Self.cardPadding) {
                     HStack {
                         energyStat(label: "Basal", kcal: e.basalBurnedSoFar)
+                        if let everyday = e.everydayBurnedSoFar, everyday > 0 {
+                            Divider().overlay(StrandPalette.hairline).frame(height: 28)
+                            energyStat(label: "Everyday", kcal: everyday)
+                        }
                         Divider().overlay(StrandPalette.hairline).frame(height: 28)
                         energyStat(label: "Active", kcal: e.activeBurnedSoFar)
                         Divider().overlay(StrandPalette.hairline).frame(height: 28)

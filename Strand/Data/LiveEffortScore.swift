@@ -22,30 +22,50 @@ public enum LiveEffortScore {
     /// NEWEST rows, so a smaller cap silently stops the live score climbing partway through the day.
     public static let hrLimit = 200_000
 
-    /// The window the score is taken over: the logical day's midnight to now. One clock sample supplies
-    /// both ends, so the two can never straddle a tick.
-    public static func window(now: Date) -> (from: Int, to: Int) {
+    /// The window the score is taken over: the day in progress, to now. One clock sample supplies both
+    /// ends, so the two can never straddle a tick.
+    ///
+    /// In sleep-onset mode a day begins when the wearer fell asleep, which is what the nightly pass
+    /// scores each day over (`CycleDayWindow`). Taking local midnight here instead counted the hours
+    /// between midnight and bed a second time for anyone who goes to bed after midnight, and since
+    /// `StrainScorer.effectiveEffort` floors at the stored row, the inflated figure then stayed up: a
+    /// tester asleep from 04:41 to 13:19 saw Effort at 47 before getting out of bed (2026-11-19).
+    ///
+    /// With no cycle to go by — the first days of an install, a wearer whose nights are not detected —
+    /// the logical day stands, as before: there is nothing else to read it from.
+    public static func window(now: Date, mode: DayCycleMode,
+                              cycle: CycleDayWindow.Cycle?) -> (from: Int, to: Int) {
+        if mode == .sleepOnset, cycle != nil {
+            return CycleDayWindow.window(mode: mode, cycle: cycle, now: Int(now.timeIntervalSince1970),
+                                         offsetSec: TimeZone.current.secondsFromGMT(for: now))
+        }
         let dayStart = Calendar.current.startOfDay(for: LogicalDay.date(now))
         return (Int(dayStart.timeIntervalSince1970), Int(now.timeIntervalSince1970))
     }
 
-    /// How far back workout rows are read for the spans below: a session that began before midnight
-    /// still counts inside today's window.
-    public static func workoutWindow(now: Date) -> (from: Int, to: Int) {
-        let (from, to) = window(now: now)
-        return (from - 86_400, to + 1)
+    /// The day the window belongs to, `yyyy-MM-dd`: the cycle's wake day where the window is a cycle, the
+    /// logical day otherwise. Effort's resting heart rate is read for this day (`EffortRestingHR`).
+    public static func day(now: Date, mode: DayCycleMode, cycle: CycleDayWindow.Cycle?) -> String {
+        if mode == .sleepOnset, let cycle { return cycle.wakeDay }
+        return StoreReader.localDayKey(LogicalDay.date(now))
+    }
+
+    /// How far back workout rows are read for the spans below: a session begun before the day started
+    /// still counts inside it. Takes the window rather than the clock, so it cannot end up resolved
+    /// against a different day than the heart rate was.
+    public static func workoutWindow(forWindow window: (from: Int, to: Int)) -> (from: Int, to: Int) {
+        (window.from - 86_400, window.to + 1)
     }
 
     /// The score from the two reads and the two parameters, or nil when there is too little heart rate to
     /// score — callers then fall back to the stored row rather than to a fabricated number.
     ///
-    /// [restingHr] is the shown day's own resting rate, the daily pass's input; nil falls back to the
-    /// scorer's default, exactly as the pass does. Below 50 % of heart-rate reserve only workout time
-    /// counts, and those spans come from the same resolver the stored day reads.
+    /// [restingHR] is Effort's resting heart rate for the window's `day` (`StoreReader.effortRestingHR`), the
+    /// value the daily pass scores that day against, not the lower one the day shows. The day never falls
+    /// below its workouts, and those come from the same resolver the stored day reads.
     public static func score(hr: [HRSample], workoutRows: [WorkoutRow],
-                             maxHR: Double?, restingHr: Int?) -> Double? {
-        StrainScorer.strain(hr, maxHR: maxHR,
-                            restingHR: restingHr.map(Double.init) ?? StrainScorer.defaultRestingHR,
-                            lowIntensity: .countedIn(DailyAnalysis.effortWorkoutSpans(workoutRows)))
+                             maxHR: Double?, restingHR: Double) -> Double? {
+        StrainScorer.strain(hr, maxHR: maxHR, restingHR: restingHR,
+                            lowIntensity: .day(workouts: DailyAnalysis.effortWorkoutSpans(workoutRows)))
     }
 }

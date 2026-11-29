@@ -158,19 +158,41 @@ public enum SleepNight {
         return idx.map { sessions[$0] }.sorted { $0.effectiveStartTs < $1.effectiveStartTs }
     }
 
-    /// Below this many asleep minutes a block off the main night is a detector crumb, not a nap.
+    /// Below this many asleep minutes a block off the main night is a detector crumb, not a nap. A block
+    /// the stager has not reached yet carries no stages at all, so for one of those the same floor is read
+    /// against its SPAN: "no stages yet" is not "no sleep", and an hour-long afternoon window the recorder
+    /// handed us is a nap whether or not it has been staged.
     public static let napMinAsleepMinutes = 10.0
 
     /// The day's naps: blocks outside its main-night group (`mainGroup`) with at least `napMinAsleepMinutes`
     /// asleep, oldest first. A nap is "not the main night", never a duration gate, so a short night stays the
     /// night and the label cannot contradict the pick (#518). The Apple timeline and the Android core read both use
     /// this one rule.
+    ///
+    /// A nap the WEARER entered is kept whatever its stages say (#49). The asleep floor is there to drop
+    /// detector crumbs, and a hand-entered window is not one: when the strap has no dense data over it yet,
+    /// `addManualNap` stores it honestly as a single awake block and the self-heal re-stages it once the raw
+    /// lands. Without this exception the app took the entry, moved the day's figures with it, and then told
+    /// the wearer there was no nap on that day — which is the app contradicting the person who told it.
+    ///
+    /// This is the ONLY nap rule: the Apple timeline, the Forge Sleep page, Android through `CoreRead` and
+    /// the Coach's own context block all call it. The Coach used to carry its own version with no floor at
+    /// all while its doc claimed "a block is a nap here exactly when the Naps card calls it one", so a
+    /// crumb the card hid was described to the wearer as a nap.
     public static func naps(_ day: [CachedSleepSession], mainGroup: [CachedSleepSession]) -> [CachedSleepSession] {
         let mainStarts = Set(mainGroup.map(\.startTs))
-        return day.filter {
-            !mainStarts.contains($0.startTs)
-                && asleepMinutes($0.stagesJSON, effectiveStartTs: $0.effectiveStartTs) >= napMinAsleepMinutes
-        }.sorted { $0.effectiveStartTs < $1.effectiveStartTs }
+        return day.filter { !mainStarts.contains($0.startTs) && isNap($0) }
+            .sorted { $0.effectiveStartTs < $1.effectiveStartTs }
+    }
+
+    /// Whether one block OFF the main night is a nap rather than a crumb. Split out so the rule is stated
+    /// once and can be read on a single block.
+    public static func isNap(_ block: CachedSleepSession) -> Bool {
+        if block.userEdited { return true }
+        guard block.stagesJSON != nil else {
+            return Double(block.endTs - block.effectiveStartTs) / 60.0 >= napMinAsleepMinutes
+        }
+        return asleepMinutes(block.stagesJSON, effectiveStartTs: block.effectiveStartTs) >= napMinAsleepMinutes
     }
 
     /// The night's DISPLAYED onset (bedtime): the first fragment that is not a spurious leading pre-onset awake
@@ -189,13 +211,22 @@ public enum SleepNight {
     }
 
     /// One day's main night, merged from its group: onset to wake, the stage minutes summed over the shown
-    /// fragments, their timeline in seconds from the onset with the gaps between fragments as awake, and the
-    /// fragments themselves (`group` the whole bridged group, `shown` without a dropped lead stub).
+    /// fragments PLUS the wake gaps between them, their timeline in seconds from the onset with those gaps as
+    /// awake, and the fragments themselves (`group` the whole bridged group, `shown` without a dropped lead
+    /// stub).
     public struct Main: Sendable {
         public var onset: Int, wake: Int
         public var minutes: Minutes
         public var intervals: [Interval]
         public var group: [CachedSleepSession], shown: [CachedSleepSession]
+
+        /// The night's efficiency in [0,1], or nil when it has no time in bed: the ONE resolver every
+        /// readout of this night's efficiency goes through (the Sleep tab's stage breakdown and its
+        /// Night-detail tile, the Android Sleep screen through `CoreRead.nights`). Because `minutes`
+        /// counts the inter-fragment wake gap as awake, this reproduces the figure the daily rollup
+        /// stores for the same night (`AnalyticsEngine`, #777/#705), so the two can no longer disagree
+        /// on one screen (#2930).
+        public var efficiency: Double? { minutes.total > 0 ? minutes.asleep / minutes.total : nil }
     }
 
     /// The main night of one day's blocks, nil when its group decodes to no asleep minutes. (#170, #318, #555,
@@ -227,6 +258,13 @@ public enum SleepNight {
             intervals.append(Interval(stage: "awake", start: TimeInterval(gapStart - onset),
                                       end: TimeInterval(gapEnd - onset)))
         }
+        // The wake gap between two bridged fragments is time in bed, AWAKE: it is in no fragment's span, so
+        // the stage sums above miss it, and a night that reads 20 minutes of real awake as four was the
+        // #777/#705 report. The daily rollup already folds it into its in-bed denominator through
+        // `interFragmentAwakeSeconds`; this night reads the SAME function over the SAME fragments, so the
+        // efficiency the Sleep tab states equals the one the day row stores (#2930).
+        total.awake += SleepStageTotals.interFragmentAwakeSeconds(
+            shown.map { (start: $0.effectiveStartTs, end: $0.endTs) }) / 60.0
         guard total.asleep > 0 else { return nil }
         return Main(onset: onset, wake: wake, minutes: total, intervals: intervals.sorted { $0.start < $1.start },
                     group: group, shown: shown)

@@ -89,7 +89,7 @@ internal fun ForgeCoachHistoryPage(onBack: () -> Unit, onPicked: () -> Unit) {
             R.string.forge_ch_archived to matching.filter { it.archived },
         )
         sections.filter { it.second.isNotEmpty() }.forEach { (title, list) ->
-            SettingsCard(title = title?.let { stringResource(it) }, blurb = null) {
+            ForgeTitledCard(title = title?.let { stringResource(it) }, blurb = null) {
                 list.forEachIndexed { i, c ->
                     ConversationRow(c, onPick = { op("switch", c.id, picked = true) }, onRename = { renaming = c },
                                     onPin = { op("pin", c.id, value = !c.pinned) },
@@ -190,7 +190,7 @@ internal fun ForgeCoachPlanPage(onBack: () -> Unit) {
             return@SettingsColumn
         }
         if (p.pending.isNotEmpty()) {
-            SettingsCard(title = stringResource(R.string.forge_cp_waiting), blurb = null) {
+            ForgeTitledCard(title = stringResource(R.string.forge_cp_waiting), blurb = null) {
                 p.pending.forEachIndexed { i, row ->
                     PlanHeader(row)
                     if (row.rationale.isNotEmpty()) {
@@ -206,7 +206,7 @@ internal fun ForgeCoachPlanPage(onBack: () -> Unit) {
             }
         }
         if (p.agreed.isNotEmpty()) {
-            SettingsCard(title = stringResource(R.string.forge_cp_agreed), blurb = null) {
+            ForgeTitledCard(title = stringResource(R.string.forge_cp_agreed), blurb = null) {
                 p.agreed.forEachIndexed { i, row ->
                     PlanHeader(row)
                     row.swappedFrom?.let {
@@ -234,7 +234,7 @@ internal fun ForgeCoachPlanPage(onBack: () -> Unit) {
             }
         }
         if (p.recent.isNotEmpty()) {
-            SettingsCard(title = stringResource(R.string.forge_cp_recently), blurb = null) {
+            ForgeTitledCard(title = stringResource(R.string.forge_cp_recently), blurb = null) {
                 p.recent.forEachIndexed { i, row ->
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
@@ -249,7 +249,7 @@ internal fun ForgeCoachPlanPage(onBack: () -> Unit) {
             }
         }
         if (p.empty) {
-            SettingsCard(title = stringResource(R.string.forge_cp_empty_title), blurb = stringResource(R.string.forge_cp_empty_body)) {}
+            ForgeTitledCard(title = stringResource(R.string.forge_cp_empty_title), blurb = stringResource(R.string.forge_cp_empty_body)) {}
         }
     }
     skipping?.let { row ->
@@ -317,7 +317,7 @@ private fun ChoiceDialog(title: String, choices: List<Pair<String, String>>, onD
 private fun TimeDialog(row: CoreCoach.PlanRow, accepting: Boolean, onDismiss: () -> Unit, onSet: (Long) -> Unit, onUntimed: () -> Unit) {
     val zone = java.time.ZoneId.systemDefault()
     val start = row.time?.let { java.time.Instant.ofEpochSecond(it).atZone(zone).toLocalTime() } ?: java.time.LocalTime.of(18, 0)
-    val state = androidx.compose.material3.rememberTimePickerState(start.hour, start.minute, android.text.format.DateFormat.is24HourFormat(LocalContext.current))
+    val state = androidx.compose.material3.rememberTimePickerState(start.hour, start.minute, com.noop.ui.ClockPrefs.uses24Hour(LocalContext.current))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(row.summary) },

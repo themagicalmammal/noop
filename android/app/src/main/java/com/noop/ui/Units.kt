@@ -1,6 +1,7 @@
 package com.noop.ui
 
 import android.content.Context
+import com.noop.analytics.SkinTempDisplay
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -266,16 +267,17 @@ object UnitFormatter {
     /**
      * Format a distance given in METRES (the stored unit for workout distance).
      * Metric: "1.2 km" / "850 m". Imperial: "0.7 mi" / "230 yd" for sub-mile distances.
+     * [locale] decides the decimal mark: the app's language for a screen, `Locale.US` for a prompt a model reads.
      */
-    fun distanceFromMeters(meters: Double, system: UnitSystem): String = when (system) {
+    fun distanceFromMeters(meters: Double, system: UnitSystem, locale: Locale = Locale.getDefault()): String = when (system) {
         UnitSystem.METRIC -> {
             val km = meters / 1000.0
-            if (km >= 1) oneDecimal(km) + " km" else "${meters.roundToInt()} m"
+            if (km >= 1) oneDecimal(km, locale) + " km" else "${meters.roundToInt()} m"
         }
         UnitSystem.IMPERIAL -> {
             val miles = kmToMiles(meters / 1000.0)
             if (miles >= 0.1) {
-                oneDecimal(miles) + " mi"
+                oneDecimal(miles, locale) + " mi"
             } else {
                 // Below ~160 m show yards rather than a "0.0 mi" that reads as nothing.
                 "${(meters * 1.09361).roundToInt()} yd"
@@ -377,6 +379,26 @@ object UnitFormatter {
         TemperatureUnit.FAHRENHEIT -> decimalString(dc * 9.0 / 5.0, decimals) + " °F"
     }
 
+    /**
+     * The skin-temperature deviation for a line that already names what it is measured against
+     * ("+0.3 °C vs baseline", "-0.5 °F vs your normal"): SIGNED, in the wearer's unit, with the plain
+     * degree symbol. Twin of Swift `ChargeBreakdownFormat.skinTempDeviationFigure`.
+     *
+     * The one resolver for every Charge surface. The Forge breakdown and the classic Today driver row
+     * each built this string themselves, and both printed the engine's Celsius figure with a bare "C"
+     * whatever unit the wearer had chosen, so a Fahrenheit reader was shown Celsius and told it was
+     * something else. Apple fixed the same thing with `displayDriver` (#622); this is that fix here.
+     *
+     * Not [temperatureDeltaFromCelsius], which is unsigned, and not [SkinTempDisplay.unitSymbol], whose
+     * "Δ°C" would say "deviation" a second time beside a sentence that already says it. The sign comes
+     * from [SkinTempDisplay.numberString], so a value that rounds to zero drops it (#1842), exactly as
+     * on every other skin-temp surface in the app.
+     */
+    fun skinTempDeviation(deviationC: Double, unit: TemperatureUnit): String =
+        SkinTempDisplay.numberString(deviationC, SkinTempDisplay.Kind.DEVIATION,
+                                     fahrenheit = unit == TemperatureUnit.FAHRENHEIT, decimals = 1) +
+            " " + temperatureUnit(unit)
+
     /** Temperature unit label only. "°C" / "°F". */
     fun temperatureUnit(unit: TemperatureUnit): String =
         if (unit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
@@ -409,8 +431,10 @@ object UnitFormatter {
 
     // MARK: Helpers
 
-    private fun oneDecimal(v: Double): String = String.format(Locale.US, "%.1f", v)
+    // The app's language decides the decimal mark (it sets the default locale), as iOS's formatters do: Locale.US
+    // put "8.0 km" and "33.5 °C" beside "52,0" on a German screen (design critique 2026-11-28).
+    private fun oneDecimal(v: Double, locale: Locale = Locale.getDefault()): String = String.format(locale, "%.1f", v)
 
     private fun decimalString(v: Double, decimals: Int): String =
-        if (decimals == 0) "${v.roundToInt()}" else String.format(Locale.US, "%.${decimals}f", v)
+        if (decimals == 0) "${v.roundToInt()}" else String.format(Locale.getDefault(), "%.${decimals}f", v)
 }

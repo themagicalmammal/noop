@@ -88,13 +88,38 @@ enum StrapBatteryCopy {
 }
 
 /// Compact exact-fill header control shared by the two reference dashboards.
+extension StrapBatteryDisplayState {
+    /// Whether the header should show the battery at all (owner 2026-11-28: "nur wenn knapp"): the strap is not
+    /// connected, or what is left will not cover a night (`MomentumBuilder.nightRuntimeHours`), or, before an estimate
+    /// exists, the level is at a fifth or under. A full or charging strap stays off the header; the strap page shows it.
+    func needsAttention(hoursRemaining: Double?) -> Bool {
+        switch self {
+        case .notActiveDevice, .pending: return false
+        case .offline: return true
+        case .charge(let pct, let charging, _):
+            if charging { return false }
+            if let hours = hoursRemaining, hours.isFinite, hours > 0 { return hours < MomentumBuilder.nightRuntimeHours }
+            return pct <= 20
+        }
+    }
+}
+
 struct DashboardBatteryButton: View {
     @EnvironmentObject private var live: LiveState
     var size: CGFloat = 36
+    /// No ground of its own: the caller puts the ring on the ground its neighbours use (the new design's glass).
+    var plainGround = false
     /// The number beside the ring. The redesign's crowded header draws the ring alone.
     var showsPercent = true
+    /// The level INSIDE the ring instead of beside it (owner, 2026-11-19). A ring with the figure next to
+    /// it says the same thing twice and makes the header's widest element; inside, the ring is exactly as
+    /// wide as the profile picture it sits beside and still carries its number.
+    var percentInside = false
 
-    private var state: StrapBatteryDisplayState {
+    private var state: StrapBatteryDisplayState { Self.state(live) }
+
+    /// The state the button draws, for a caller deciding whether to draw it at all.
+    static func state(_ live: LiveState) -> StrapBatteryDisplayState {
         .resolve(activeIsWhoop: live.activeIsWhoop, connected: live.connected,
                  batteryPct: live.batteryPct, charging: live.charging, ringPct: nil, ringCharging: false)
     }
@@ -139,11 +164,13 @@ struct DashboardBatteryButton: View {
 
     private var ring: some View {
         ZStack {
-            Circle().fill(StrandPalette.surfaceInset)
-            Circle().stroke(StrandPalette.hairline, lineWidth: 1)
+            if !plainGround {
+                Circle().fill(StrandPalette.surfaceInset)
+                Circle().stroke(StrandPalette.hairline, lineWidth: 1)
+            }
             switch state {
             case .offline, .notActiveDevice:
-                Image(systemName: "battery.0").foregroundStyle(StrandPalette.textTertiary)
+                Image(systemName: "battery.0").foregroundStyle(plainGround ? StrandPalette.textPrimary : StrandPalette.textTertiary)
             case .pending(let charging):
                 Image(systemName: charging ? "bolt.fill" : "ellipsis")
                     .foregroundStyle(charging ? StrandPalette.statusPositive : StrandPalette.textSecondary)
@@ -153,9 +180,25 @@ struct DashboardBatteryButton: View {
                     .stroke(tint(pct), style: StrokeStyle(lineWidth: max(2.5, size * 0.09), lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .padding(3)
-                Image(systemName: charging ? "bolt.fill" : "battery.100")
-                    .font(.system(size: size * 0.32, weight: .semibold))
+                if percentInside {
+                    // The number alone, without the per-cent sign: at this size the sign costs a third of
+                    // the room and says nothing the ring has not already said.
+                    HStack(spacing: 1) {
+                        if charging {
+                            Image(systemName: "bolt.fill").font(.system(size: size * 0.26, weight: .bold))
+                        }
+                        Text(verbatim: String(Int(pct.rounded())))
+                            .font(.system(size: size * 0.34, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                    }
                     .foregroundStyle(tint(pct))
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+                } else {
+                    Image(systemName: charging ? "bolt.fill" : "battery.100")
+                        .font(.system(size: size * 0.32, weight: .semibold))
+                        .foregroundStyle(tint(pct))
+                }
             }
         }
         .frame(width: size, height: size)
@@ -188,7 +231,10 @@ struct BatteryDetailView: View {
     @EnvironmentObject private var live: LiveState
     @EnvironmentObject private var router: NavRouter
 
-    private var state: StrapBatteryDisplayState {
+    private var state: StrapBatteryDisplayState { Self.state(live) }
+
+    /// The state the button draws, for a caller deciding whether to draw it at all.
+    static func state(_ live: LiveState) -> StrapBatteryDisplayState {
         .resolve(activeIsWhoop: live.activeIsWhoop, connected: live.connected,
                  batteryPct: live.batteryPct, charging: live.charging, ringPct: nil, ringCharging: false)
     }

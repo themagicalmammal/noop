@@ -81,6 +81,11 @@ struct StrandiOSApp: App {
         // anything reads it. Idempotent; a no-op on fresh installs and after the first launch.
         PuffinExperiment.migrateContinuousHrvOvernightDefault()
 
+        // The new design goes to everyone (owner, 2026-11-18), once per install and before the first read
+        // below, so the first frame is already the one the wearer will keep.
+        ForgeDesignPrefs.flipOnce()
+        ForgeDesignPrefs.retireTheOldDesign()
+
         // The shared chrome follows the "New design" switch from the first frame, so every screen pushed
         // from the redesigned tabs wears its colours. RootTabView keeps it in step when the switch changes.
         NoopVisualStyle.skin = ForgeDesignPrefs.isEnabled() ? .forge : .standard
@@ -181,6 +186,12 @@ struct StrandiOSApp: App {
             await model?.checkStrapNotSeen()
         })
         StaleBatteryBackgroundScheduler.schedule()
+        // The automatic Hevy import's wake. Submitted only while the wearer chose an interval and a key is stored.
+        HevyAutoImportBackgroundScheduler.register(perform: { [weak model] in
+            guard let model else { return }
+            await HevyAutoImportRunner.runIfDue(repo: model.repo)
+        })
+        HevyAutoImportBackgroundScheduler.schedule()
         let bridge = HealthKitBridge(
             repo: model.repo,
             appleDeviceId: model.appleDeviceId,
@@ -207,6 +218,71 @@ struct StrandiOSApp: App {
         NotificationPresenter.shared.onGoalTapped = { [weak services] in
             services?.router.openGoals()
         }
+        // The pull gesture's sources, set once here for the same reason `AppModel.healthWriteBack` is a
+        // closure: HealthKit, Hevy's store and the strap live in types the view layer should not reach
+        // into. Who may be asked, how often and what the line says stays the shared core's.
+        // Captured strongly, on purpose: the bridge lives as long as the app does, and a weak capture
+        // here answers "not connected" for the rest of the session the moment nothing else happens to
+        // hold it — a silent, permanent no, which is the worst shape a source check can take.
+        ForgeConnectedRefresh.shared.health = .init(
+            isConnected: { bridge.auth == .authorized },
+            fetch: {
+                // `sync` answers true or false and never a count, so a successful run is "uncounted"
+                // rather than a zero the line would read as "everything is up to date".
+                if await bridge.sync(days: 31) { return .uncounted }
+                // A bare false is not a reason. Read the attributed one and say it, then decide from it:
+                // on the owner's iPhone every pull during a 183-day import reported Apple Health as
+                // unreachable, when what had happened was that his own import still held the bridge.
+                let refusal = bridge.lastRefusal
+                ForgeConnectedRefresh.shared.note(.health, declined: refusal?.rawValue ?? "unknown")
+                switch refusal {
+                // The same fetch, started a moment earlier, and it will land. Calling that a source
+                // that could not be reached is a claim about the daemon that never happened.
+                case .alreadyRunning: return .uncounted
+                // Not connected for this purpose at all, so it is left out of the line rather than
+                // named as a failure — the Data Sources screen is where an unconnected source belongs.
+                case .notAuthorized: return .notAvailable
+                default: return .failed
+                }
+            },
+            // `auth` begins `.unknown` and the launch pipeline resolves it; a pull can come first.
+            settle: { await bridge.refreshAuthIfPreviouslyGranted() })
+        ForgeConnectedRefresh.shared.hevy = .init(
+            isConnected: { HevyCredentials.isConnected },
+            fetch: { [weak model] in
+                guard let model, let store = await model.repo.storeHandle() else {
+                    ForgeConnectedRefresh.shared.note(.hevy, declined: "noStore")
+                    return .failed
+                }
+                do {
+                    let summary = try await HevySyncCoordinator(fetcher: HevyAPIClient(), store: store).run()
+                    // What arrived, as the wearer would count it: the workouts the run fetched.
+                    return .brought(summary.fetchedWorkouts)
+                } catch {
+                    // The lane throws a typed reason; read THAT rather than matching words in a
+                    // description, which is a check that breaks the day someone rewords a message.
+                    let hevy = error as? HevyError
+                    ForgeConnectedRefresh.shared.note(.hevy, declined: hevy.map { "\($0)" } ?? "\(error)")
+                    switch hevy {
+                    // A run already under way is the same fetch, not an unreachable service.
+                    case .syncInProgress: return .uncounted
+                    // No key, a key Hevy rejects, or an account its API does not serve. None of these
+                    // is "Hevy could not be reached", and none of them changes between two pulls, so
+                    // repeating it on every gesture is a nag about a lane only Data Sources can fix —
+                    // where the reason is already stated in full. Left out of the line (owner,
+                    // 2026-11-22: a complaint about a service the wearer does not use).
+                    case .notConnected, .unauthorized, .notPro: return .notAvailable
+                    default: return .failed
+                    }
+                }
+            })
+        ForgeConnectedRefresh.shared.strap = (
+            isReady: { model.live.connected && model.live.bonded },
+            ask: { model.ble.syncNow() })
+        // One line per pull, always on, so the next report does not need an evening of guessing: it was
+        // the Android log that made the same feature provable there within seconds.
+        ForgeConnectedRefresh.shared.log = { line in model.live.append(log: line, domain: nil) }
+
         // Register a separate, always-on-while-authorized refresh task for Apple Health write-back.
         // The operation is write-only and bounded to the bridge's recent window; fresh BLE offloads still
         // use the immediate hook below. BGTaskScheduler chooses the actual wake time.
@@ -292,12 +368,15 @@ struct StrandiOSApp: App {
                 // is exactly the wiring someone forgets on the next write path.
                 .onReceive(NotificationCenter.default.publisher(for: .noopWeightLogged)) { note in
                     guard let logged = WeightLogNotification(note) else { return }
+                    // A weigh-in today takes today's reminder back.
+                    if logged.day == Repository.localDayKey(Date()) { BodyMeasurementReminder.noteWeighIn(day: logged.day) }
                     Task {
                         await health.writeWeightReportingFailure(kg: logged.kg, day: logged.day)
                         // …and the profile follows the series, wherever the weigh-in was made. A
                         // back-dated entry moves nothing: the reconciler takes the NEWEST reading,
                         // not the one just written.
                         await model.repo.reconcileProfileWeight(model.profile)
+                        await WeightWidgetPublisher.refresh(repo: model.repo)
                     }
                 }
                 .noopAccent(accentRaw, customHex: accentCustomHex)
@@ -398,6 +477,8 @@ struct StrandiOSApp: App {
                         model.handleHealthImportURL(url)
                     } else if url.scheme == "noop", url.host == "energy" {
                         router.openEnergy()
+                    } else if url.scheme == "noop", url.host == "food" {
+                        router.openFood()
                     } else if url.scheme == "noop", url.host == "goals" {
                         // noop://goals or noop://goals/<uuid> from the goal widget and accessories.
                         router.openGoals(goalId: UUID(uuidString: url.lastPathComponent))
@@ -442,8 +523,20 @@ struct StrandiOSApp: App {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 model.traceAppState("foreground")
+                // The weight widgets' dates count down and a weigh-in may have arrived from Apple Health.
+                Task { @MainActor in await WeightWidgetPublisher.refresh(repo: model.repo) }
                 model.session.publishActivity()
                 model.drainPendingIntents(router: router)
+                // A reported problem that moved. Looks at most every six hours and only at this
+                // device's own reports; with none stored it reads nothing and builds no client.
+                Task { @MainActor in
+                    let changes = await ProjectReportWatcher.checkIfDue(service: {
+                        let page = await ProjectPageStore(directory: RoadmapModel.cacheDirectory)
+                            .cached()
+                        return ProjectService(service: page.service)
+                    })
+                    await ProjectReportWatcher.announce(changes)
+                }
                 // iOS grants a background refresh when it feels like it, and often not at all. Catch up
                 // on foreground so an enabled brief still lands on the day it was due instead of
                 // silently skipping whenever the system declined the wake. `catchUpIfDue` owns the
@@ -459,6 +552,12 @@ struct StrandiOSApp: App {
                     if let stored = CoachBriefScheduler.consumeStoredBrief() {
                         model.coach.surfaceScheduledBrief(stored)
                     }
+                }
+                // The automatic Hevy import: background refresh is the system's to grant, so the foreground
+                // catches up on a due run and re-arms the next wake. A no-op while the import is off.
+                Task { @MainActor in
+                    await HevyAutoImportRunner.runIfDue(repo: model.repo)
+                    HevyAutoImportBackgroundScheduler.schedule()
                 }
                 // Only the foreground may start the live heart rate banner: offer it now.
                 liveActivity.appBecameActive()
@@ -479,6 +578,9 @@ struct StrandiOSApp: App {
                 // the check-in is on and set to .afterWake; keeps the repeating trigger in step with the
                 // user's actual wake time rather than a clock time that drifts out of sync.
                 Task { await CoachCheckIn.refreshDynamicScheduleIfNeeded(repo: model.repo) }
+                // The food reminders are single notifications planned with their words; plan them again from
+                // the log as it now stands, so they keep coming without the Nutrition tab being opened.
+                Task { await FoodReminders.replan(repo: model.repo, profile: Repository.analyticsProfile(model.profile)) }
                 if CoachSemanticMemory.shared.foregroundCatchUpIsDue() {
                     CoachSemanticMemory.shared.markForegroundCatchUp()
                     Task { await model.coach.performSemanticMemoryMaintenance(limit: 64) }
@@ -778,7 +880,7 @@ enum DemoScreens {
         case "addworkout": return AnyView(ManualWorkoutSheet(onSave: { _, _ in }))
         case "onboarding": return AnyView(OnboardingWizard(onFinished: {}))
         case "longtermsetup": return AnyView(NavigationStack { LongTermGoalSetupView() })
-        case "weighin": return AnyView(WeightLogSheet(draft: WeightLogDraft(seedKg: 96.4), unitSystem: .metric, onSave: { _, _, _ in }, onDelete: nil))
+        case "weighin": return AnyView(WeightLogSheet(draft: WeightLogDraft(seedKg: 96.4), unitSystem: .metric, onSave: { _, _, _, _ in }, onDelete: nil))
         case "library": return AnyView(DemoExerciseLibraryHost())
         // The DEFAULT iOS Today (`noop.liquidTodayEnabled` ships true), so it needs its own entry — plain
         // "today" renders the CLASSIC screen, which is exactly the screen whose behaviour Liquid was found
@@ -789,6 +891,14 @@ enum DemoScreens {
         case "overviewdashboard": return AnyView(OverviewDashboardView())
         case "trends":   return AnyView(TrendsView())
         case "sleep":    return AnyView(SleepView())
+        // The NEW design's Sleep page, which `sleep` does not reach: that route renders the full Sleep
+        // screen in whatever skin is on, and the Forge page is a different view. Without this the nap
+        // card added for #49 could not be captured on the page most wearers see.
+        case "forgesleep": return AnyView(ForgeSleepView(onProfile: {}))
+        // The new design's Today, which `today` does not reach: that route renders the classic screen.
+        // Needed to put the two platforms' Today pages side by side, which is how the nap defects on
+        // Android were found at all.
+        case "forgetoday": return AnyView(DemoForgeTodayHost())
         case "live":     return AnyView(LiveView())
         case "stress":   return AnyView(StressView())
         case "workouts": return AnyView(WorkoutsView())
@@ -804,6 +914,13 @@ enum DemoScreens {
         case "health":   return AnyView(HealthView())
         case "insights": return AnyView(InsightsView())
         case "explore":  return AnyView(MetricExplorerView())
+        // One metric's detail page on its own: "metric-<key>", e.g. metric-sleep_total_min. The explorer
+        // reaches that page by a push, which this harness has no shell for, so the readings table and the
+        // correlation list were the one part of the explorer no screenshot could reach.
+        case let route where route.hasPrefix("metric-"):
+            let key = String(route.dropFirst("metric-".count))
+            guard let metric = MetricCatalog.all.first(where: { $0.key.lowercased() == key }) else { return nil }
+            return AnyView(NavigationStack { MetricDetailView(metric: metric) })
         case "compare":  return AnyView(CompareView())
         case "settings": return AnyView(SettingsView())
         // Analysis migration required: no. This DEBUG-only route only makes the existing filtered
@@ -850,6 +967,16 @@ enum DemoScreens {
 private struct DemoStartWorkoutHost: View {
     @EnvironmentObject private var session: ActiveSessionController
     var body: some View { StartWorkoutSheet(session: session) }
+}
+
+/// DEBUG-only host so `--demo-screen forgetoday` can render the new design's Today with the app's own
+/// model and coach, which it takes as parameters rather than from the environment.
+private struct DemoForgeTodayHost: View {
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        ForgeTodayView(coach: model.coach, model: model, onProfile: {}, onLog: {}, onWorkout: {},
+                       onCoach: {}, onSleep: {}, onCoachSettings: {}, onAsk: { _ in })
+    }
 }
 
 /// DEBUG-only host so `--demo-screen library` can render the exercise library.

@@ -87,12 +87,22 @@ public struct CustomFood: Equatable, Sendable {
     /// The BLS food missing nutrients were borrowed from, and which ones, when the wearer let the coach fill gaps.
     public var estimatedFrom: String?
     public var estimatedKeys: [String]
+    /// A drink, measured in millilitres (v92). False for every food saved before.
+    public var liquid: Bool
+    /// One piece of the package in g or ml and how many pieces it holds, as its label states (v92).
+    public var packageAmount: Double?
+    public var packageCount: Int?
+    /// What the food is made of, as the coach or the wearer worked it out, held as the JSON of StrandCore's
+    /// `FoodClassification` (v95). The store keeps it without reading it, so its shape lives in one place.
+    public var classification: String?
 
     public init(id: String, name: String, brand: String? = nil, barcode: String? = nil, group: String? = nil,
                 nova: Int? = nil, servingG: Double? = nil, servingLabel: String? = nil, per100g: FoodNutrientValues,
                 origin: Origin, sourceId: String? = nil, createdAt: Int, updatedAt: Int,
-                estimatedFrom: String? = nil, estimatedKeys: [String] = []) {
-        self.estimatedFrom = estimatedFrom; self.estimatedKeys = estimatedKeys
+                estimatedFrom: String? = nil, estimatedKeys: [String] = [], liquid: Bool = false,
+                packageAmount: Double? = nil, packageCount: Int? = nil, classification: String? = nil) {
+        self.liquid = liquid; self.packageAmount = packageAmount; self.packageCount = packageCount
+        self.estimatedFrom = estimatedFrom; self.estimatedKeys = estimatedKeys; self.classification = classification
         self.id = id; self.name = name; self.brand = brand; self.barcode = barcode; self.group = group
         self.nova = nova; self.servingG = servingG; self.servingLabel = servingLabel; self.per100g = per100g
         self.origin = origin; self.sourceId = sourceId; self.createdAt = createdAt; self.updatedAt = updatedAt
@@ -123,6 +133,21 @@ public struct FoodRecipe: Equatable, Sendable {
     public init(id: String, name: String, servings: Double, items: [Item], createdAt: Int, updatedAt: Int) {
         self.id = id; self.name = name; self.servings = servings; self.items = items
         self.createdAt = createdAt; self.updatedAt = updatedAt
+    }
+}
+
+/// A whole meal the wearer starred (2026-11-21): the foods with their amounts, logged again as separate entries in
+/// one tap. Unlike a recipe it is never one food: each item keeps its own entry, so the day's nutrients and score
+/// see the foods themselves.
+public struct FoodSavedMeal: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var items: [FoodRecipe.Item]
+    public var createdAt: Int
+    public var updatedAt: Int
+
+    public init(id: String, name: String, items: [FoodRecipe.Item], createdAt: Int, updatedAt: Int) {
+        self.id = id; self.name = name; self.items = items; self.createdAt = createdAt; self.updatedAt = updatedAt
     }
 }
 
@@ -395,17 +420,20 @@ extension WhoopStore {
     public func saveCustomFood(_ food: CustomFood) async throws -> Bool {
         guard !food.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               food.per100g.values.allSatisfy({ $0.isFinite && $0 >= 0 }),
-              food.servingG.map({ $0.isFinite && $0 > 0 }) ?? true else { return false }
+              food.servingG.map({ $0.isFinite && $0 > 0 }) ?? true,
+              food.packageAmount.map({ $0.isFinite && $0 > 0 }) ?? true,
+              food.packageCount.map({ $0 > 0 }) ?? true else { return false }
         try syncWrite { db in
             try db.execute(sql: """
                 INSERT OR REPLACE INTO foodCustom
                   (id, name, brand, barcode, foodGroup, nova, servingG, servingLabel, per100g, origin, sourceId,
-                   createdAt, updatedAt, estimatedFrom, estimatedKeys)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   createdAt, updatedAt, estimatedFrom, estimatedKeys, liquid, packageAmount, packageCount, classification)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, arguments: [
                     food.id, food.name, food.brand, food.barcode, food.group, food.nova, food.servingG,
                     food.servingLabel, Self.encodeNutrients(food.per100g), food.origin.rawValue, food.sourceId,
-                    food.createdAt, food.updatedAt, food.estimatedFrom, Self.encodeKeys(food.estimatedKeys)])
+                    food.createdAt, food.updatedAt, food.estimatedFrom, Self.encodeKeys(food.estimatedKeys),
+                    food.liquid ? 1 : 0, food.packageAmount, food.packageCount, food.classification])
         }
         return true
     }
@@ -446,7 +474,9 @@ extension WhoopStore {
                           group: row["foodGroup"], nova: row["nova"], servingG: row["servingG"],
                           servingLabel: row["servingLabel"], per100g: per100g, origin: origin,
                           sourceId: row["sourceId"], createdAt: row["createdAt"], updatedAt: row["updatedAt"],
-                          estimatedFrom: row["estimatedFrom"], estimatedKeys: decodeKeys(row["estimatedKeys"]))
+                          estimatedFrom: row["estimatedFrom"], estimatedKeys: decodeKeys(row["estimatedKeys"]),
+                          liquid: (row["liquid"] as Int?) == 1, packageAmount: row["packageAmount"],
+                          packageCount: row["packageCount"], classification: row["classification"])
     }
 
     // MARK: - Recipes
@@ -515,6 +545,74 @@ extension WhoopStore {
         try syncRead { db in
             try Row.fetchAll(db, sql: "SELECT * FROM foodFavourite ORDER BY addedAt DESC, foodId").map {
                 FoodFavourite(foodId: $0["foodId"], name: $0["name"], addedAt: $0["addedAt"])
+            }
+        }
+    }
+
+    // MARK: - Saved meals
+
+    static func createFoodSavedMealTables(_ db: Database) throws {
+        try db.create(table: "foodMeal") { t in
+            t.column("id", .text).notNull().primaryKey()
+            t.column("name", .text).notNull()
+            t.column("createdAt", .integer).notNull()
+            t.column("updatedAt", .integer).notNull()
+        }
+        try db.create(table: "foodMealItem") { t in
+            t.column("mealId", .text).notNull()
+            t.column("position", .integer).notNull()
+            t.column("foodId", .text)
+            t.column("name", .text).notNull()
+            t.column("grams", .double).notNull()
+            t.column("per100g", .text).notNull()
+            t.primaryKey(["mealId", "position"])
+        }
+    }
+
+    /// False (and nothing written) for a meal without a name, without items or with an amount that is not positive.
+    @discardableResult
+    public func saveFoodMeal(_ meal: FoodSavedMeal) async throws -> Bool {
+        guard !meal.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !meal.items.isEmpty,
+              meal.items.allSatisfy({ $0.grams.isFinite && $0.grams > 0 && $0.per100g.values.allSatisfy(\.isFinite) })
+        else { return false }
+        try syncWrite { db in
+            try db.execute(sql: "INSERT OR REPLACE INTO foodMeal (id, name, createdAt, updatedAt) VALUES (?, ?, ?, ?)",
+                           arguments: [meal.id, meal.name, meal.createdAt, meal.updatedAt])
+            try db.execute(sql: "DELETE FROM foodMealItem WHERE mealId = ?", arguments: [meal.id])
+            for (position, item) in meal.items.enumerated() {
+                try db.execute(sql: """
+                    INSERT INTO foodMealItem (mealId, position, foodId, name, grams, per100g) VALUES (?, ?, ?, ?, ?, ?)
+                    """, arguments: [meal.id, position, item.foodId, item.name, item.grams,
+                                     Self.encodeNutrients(item.per100g)])
+            }
+        }
+        return true
+    }
+
+    @discardableResult
+    public func deleteFoodMeal(id: String) async throws -> Bool {
+        try syncWrite { db in
+            try db.execute(sql: "DELETE FROM foodMealItem WHERE mealId = ?", arguments: [id])
+            try db.execute(sql: "DELETE FROM foodMeal WHERE id = ?", arguments: [id])
+            return db.changesCount > 0
+        }
+    }
+
+    /// Newest first, the order the favourites bar shows them in.
+    public func foodMeals() async throws -> [FoodSavedMeal] {
+        try syncRead { db in
+            let items = try Row.fetchAll(db, sql: "SELECT * FROM foodMealItem ORDER BY mealId, position")
+            var byMeal: [String: [FoodRecipe.Item]] = [:]
+            for row in items {
+                guard let per100g = Self.decodeNutrients(row["per100g"]) else { continue }
+                byMeal[row["mealId"], default: []].append(
+                    .init(foodId: row["foodId"], name: row["name"], grams: row["grams"], per100g: per100g))
+            }
+            return try Row.fetchAll(db, sql: "SELECT * FROM foodMeal ORDER BY updatedAt DESC, id").compactMap { row in
+                let id: String = row["id"]
+                guard let items = byMeal[id], !items.isEmpty else { return nil }
+                return FoodSavedMeal(id: id, name: row["name"], items: items,
+                                     createdAt: row["createdAt"], updatedAt: row["updatedAt"])
             }
         }
     }

@@ -42,6 +42,7 @@ class BackupSettingsCodecTest {
             "effort.scale" to "whoop",
             "dayCycle.mode" to "sleep_onset",
             "sleep.stagerMethod" to "v2",
+            "sleep.stagingRecipe" to "trained",
             // #today-hosted-cards: the one layout pref carried, a JSON [String] stored under the String kind.
             "today.hostedCards" to "[\"sleep.sleepMarks\"]",
             // #1361: custom journal behaviours, a newline-joined name list — the embedded newline must
@@ -64,6 +65,7 @@ class BackupSettingsCodecTest {
         assertEquals("whoop", back["effort.scale"])
         assertEquals("sleep_onset", back["dayCycle.mode"])
         assertEquals("v2", back["sleep.stagerMethod"])
+        assertEquals("trained", back["sleep.stagingRecipe"])
         assertEquals("[\"sleep.sleepMarks\"]", back["today.hostedCards"])
         assertEquals("Cold plunge\nMagnesium", back["journal.customBehaviors"])
         assertEquals(values.size, back.size)
@@ -98,6 +100,23 @@ class BackupSettingsCodecTest {
         val back = BackupSettingsCodec.decode("""{"profile.age": 28, "injected.key": "evil"}""")
         assertNull(back["injected.key"])
         assertEquals(28, back["profile.age"])
+    }
+
+    /** The energy plan's settings, the diet plan and the Food page's goal cross a backup (2026-11-28). */
+    @Test fun energyAndFoodSettingsRideTheWhitelist() {
+        val json = requireNotNull(BackupSettingsCodec.encode(mapOf(
+            "energy.bmrFormulaLog" to "[{\"day\":\"2026-11-01\",\"formula\":\"measured\"}]",
+            "energy.scaleCorrection" to "{\"status\":\"active\"}",
+            "food.plan" to "{\"form\":\"mediterranean\"}",
+            "food.goal.kcal" to 2300.0,
+            "training.weightUnit" to "pounds",
+        )))
+        val back = BackupSettingsCodec.decode(json)
+        assertEquals("{\"form\":\"mediterranean\"}", back["food.plan"])
+        assertEquals(2300.0, back["food.goal.kcal"])
+        assertEquals("pounds", back["training.weightUnit"])
+        assertEquals("{\"status\":\"active\"}", back["energy.scaleCorrection"])
+        assertNull(BackupSettingsCodec.decode("""{"food.goal.kcal": "lots"}""")["food.goal.kcal"])
     }
 
     @Test fun wrongTypedValuesAreDroppedNotCoerced() {

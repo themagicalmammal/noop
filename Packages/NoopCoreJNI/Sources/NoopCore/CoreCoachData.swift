@@ -14,15 +14,16 @@ import WhoopStore
 /// Call `load()` before handing it to the coach: `days`, `sleeps` and the readiness context are read once.
 @MainActor
 final class CoreCoachData: CoachDataReading {
-    private let goals: CoreGoals.Host
-    private let settings: CoreGoals.Settings
-    private let now: Date
+    private var goals: CoreGoals.Host
+    private var settings: CoreGoals.Settings
+    private var now: Date
     private var reader: StoreReader { goals.reader }
 
     private(set) var days: [DailyMetric] = []
     private(set) var sleeps: [CachedSleepSession] = []
     var deviceId: String { reader.activeDeviceId }
     private(set) var readinessLoadContext: ReadinessLoadContext?
+    private(set) var trainingGuidance: TrainingGuidanceReader.Snapshot?
     private(set) var restTraits: RestTraitLookup = .empty
     /// The rows `chargeBaselines(forDay:)` resolves from, reaching `ChargeBaselines.windowDays` before `days`.
     private var chargeRows: (imported: [DailyMetric], computed: [DailyMetric]) = ([], [])
@@ -33,6 +34,17 @@ final class CoreCoachData: CoachDataReading {
         self.goals = CoreGoals.Host(reader: reader, settings: settings, motivationEnabled: false, now: now)
         self.settings = settings
         self.now = now
+    }
+
+    /// Reads everything again as of `now`, with the settings Kotlin handed in for this call. The engine lives as
+    /// long as the process, which on Android runs for days beside the strap service; without this the coach kept
+    /// the days it read at its first question and answered a brief on Nov 27 from a list ending Nov 23. The goal
+    /// host caches its merged days, so a fresh one is made rather than the old one asked again.
+    func reload(settings: CoreGoals.Settings, now: Date = Date()) async {
+        self.settings = settings
+        self.now = now
+        goals = CoreGoals.Host(reader: reader, settings: settings, motivationEnabled: false, now: now)
+        await load()
     }
 
     /// Reads the merged daily rows and the last fortnight's sleep, which the protocol exposes synchronously.
@@ -75,6 +87,16 @@ final class CoreCoachData: CoachDataReading {
         cardioLanes = (cardio.byDay, cardio.unknownDays, cardio.activity)
         readinessLoadContext = TrainingLoadLanes.readinessContext(strengthWorkouts: strength.workouts, cardio: cardio,
                                                                   today: StoreReader.localDayKey(now), tzOffsetSeconds: offset)
+        // The same snapshot Today reads (`training.guidance`), from the guidance options Android passed along.
+        var guidanceArgs: [String: Any] = [:]
+        if let raw = settings.guidanceArgsJSON, let data = raw.data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { guidanceArgs = parsed }
+        guidanceArgs["maxHR"] = cardioLoadMaxHR
+        guidanceArgs["sex"] = strainProfileSex
+        guidanceArgs["dismissedWorkouts"] = settings.dismissedWorkoutSpans
+        let options = await CoreTrainingGuidance.options(guidanceArgs, store: reader.store)
+        trainingGuidance = await TrainingGuidanceReader.read(reader: reader, days: self.days, options: options, now: t,
+                                                             cache: CoreTrainingGuidance.cache)
     }
 
     var cardioLoadMaxHR: Double {
@@ -83,7 +105,7 @@ final class CoreCoachData: CoachDataReading {
     var strainProfileSex: String { settings.profileSex }
 
     func storeHandle() async -> WhoopStore? { reader.store }
-    func refresh(days nDays: Int) async { await load() }
+    func refresh(days nDays: Int) async { await reload(settings: settings) }
 
     func workoutRows(days: Int, reconcileHrCap: Int?) async -> [WorkoutRow] { await goals.goalWorkoutRows(days: days) }
     func workoutZoneMinutes(from: Int, to: Int, zoneSet: HRZoneSet, source: String) async -> [Double]? {

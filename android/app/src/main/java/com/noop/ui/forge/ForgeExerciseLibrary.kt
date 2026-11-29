@@ -51,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.noop.R
 import com.noop.core.CoreRead
@@ -475,7 +476,7 @@ private fun LibraryFilterSheet(c: CoreTrainingLibrary.Catalog, region: String?, 
                 FilterRow(stringResource(R.string.forge_library_type), mode?.let { measurementName(it) },
                     stringResource(R.string.forge_library_any_type), c.modes.map { it to measurementName(it) }, onMode)
                 FilterDivider()
-                LinkRow(stringResource(R.string.forge_library_available_equipment), null, onClick = onAvailableEquipment)
+                ForgeLinkRow(stringResource(R.string.forge_library_available_equipment), null, onClick = onAvailableEquipment)
             }
             if (active) TextButton(onClick = { onClear(); onDismiss() }) {
                 Text(stringResource(R.string.forge_library_clear_filters), color = Forge.colors.accent)
@@ -561,7 +562,7 @@ private fun LibraryExercisePage(id: String, favorite: Boolean, toggleFavorite: (
                     ReportNote(stringResource(R.string.forge_library_estimate_note))
                 }
                 d.recent.forEach { recent ->
-                    ReportFact(sessionDate(recent.startTs), stringResource(R.string.forge_library_sets, recent.workingSets))
+                    ReportFact(sessionDate(recent.startTs), pluralStringResource(R.plurals.forge_library_sets, recent.workingSets, recent.workingSets))
                     if (!recent.isNative) ReportNote(stringResource(R.string.forge_library_imported))
                     recent.heaviestKg?.let { ReportNote(UnitFormatter.massFromKilograms(it, units)) }
                 }

@@ -1,5 +1,5 @@
 import XCTest
-import StrandCore
+@testable import StrandCore
 import StrandTraining
 import WhoopStore
 import WhoopProtocol
@@ -13,6 +13,28 @@ final class SessionRatingRemindersTests: XCTestCase {
         XCTAssertNil(SessionRatingReminders.fireTime(startTs: 100, endTs: 200, now: 199))
         XCTAssertNil(SessionRatingReminders.fireTime(startTs: 200, endTs: 200, now: 201))
         XCTAssertNil(SessionRatingReminders.fireTime(startTs: 100, endTs: Int.max, now: Int.max))
+    }
+
+    /// Training Load plan, phase 2, Q12: a walk the app detects at the next sync is asked about at once, as
+    /// long as it ended no more than three hours ago; a session logged as it happened keeps the old clock.
+    func testASessionFoundLateIsAskedAboutWithinThreeHours() {
+        let end = 10_000
+        XCTAssertEqual(SessionRatingReminders.fireTime(startTs: 8_000, endTs: end, now: end + 5_000, foundLate: true),
+                       end + 5_000)
+        XCTAssertNil(SessionRatingReminders.fireTime(startTs: 8_000, endTs: end, now: end + 5_000))
+        XCTAssertNil(SessionRatingReminders.fireTime(startTs: 8_000, endTs: end, now: end + 3 * 3600 + 1, foundLate: true))
+        XCTAssertEqual(SessionRatingReminders.fireTime(startTs: 8_000, endTs: end, now: end + 9_000, forDelivery: true,
+                                                       foundLate: true), end + SessionRatingReminders.delaySeconds)
+        XCTAssertTrue(SessionRatingReminders.isFoundLate(source: "detected-confirmed"))
+        XCTAssertFalse(SessionRatingReminders.isFoundLate(source: "apple-health"))
+    }
+
+    /// A late session is handed out for an immediate ask once; the record expires after the window.
+    func testALateAskIsRememberedForItsWindow() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "late-ask-\(UUID().uuidString)"))
+        SessionRatingReminders.markLateAsked(["session-rpe-reminder-a"], defaults: defaults, now: 1_000)
+        XCTAssertNotNil(SessionRatingReminders.lateAsked(defaults, now: 2_000)["session-rpe-reminder-a"])
+        XCTAssertNil(SessionRatingReminders.lateAsked(defaults, now: 1_000 + 4 * 3600)["session-rpe-reminder-a"])
     }
 
     func testDeliveryRechecksTheCanonicalRatingAndDeletedWorkout() async throws {

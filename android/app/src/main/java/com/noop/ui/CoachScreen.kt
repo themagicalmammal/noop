@@ -124,6 +124,9 @@ fun CoachScreen(vm: CoachViewModel = viewModel(), onOpenSettings: () -> Unit = {
     // handoff degrades to showing setup rather than a failed request. Swift twin: CoachView's task.
     // Opening the chat shows what the coach sent on its own (`markCoachMessagesSeen`).
     LaunchedEffect(Unit) { vm.markSeen() }
+    // Closing it too, as iOS does since 2026-11-22: what arrived while the chat was open (a brief written as it
+    // opened) has been read, so the floating button's dot does not outlive it.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.markSeen() } }
     LaunchedEffect(configured) {
         val handed = CoachHandoff.consume()
         if (handed != null && configured) vm.send(context, handed)
@@ -184,12 +187,8 @@ private fun CoachSetup(vm: CoachViewModel) {
                 Text(uiString(R.string.l10n_coach_screen_connect_a_provider_6967f288), style = NoopType.headline, color = Palette.textPrimary)
             }
             Text(
-                if (isCustom)
-                    "Point the coach at any OpenAI-compatible server: a local model (Ollama, LM " +
-                        "Studio, llama.cpp) keeps everything on your device; an API key is optional."
-                else
-                    "Bring your own API key. It is stored encrypted on this device and only used to " +
-                        "send your question plus a short summary of your metrics to the provider you pick.",
+                stringResource(if (isCustom) R.string.coach_connect_custom
+                               else R.string.coach_connect_key),
                 style = NoopType.subhead, color = Palette.textSecondary,
             )
 
@@ -265,7 +264,7 @@ private fun CoachSetup(vm: CoachViewModel) {
                     value = keyInput,
                     onValueChange = { keyInput = it },
                     placeholder = if (isCustom) uiString(R.string.cx_only_if_your_server_requires)
-                                  else "Paste your ${provider.displayName} key",
+                                  else stringResource(R.string.coach_paste_key, provider.displayName),
                 )
             }
 
@@ -476,7 +475,8 @@ private fun CoachChat(vm: CoachViewModel, onOpenSettings: () -> Unit, onOpenPlan
                      textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
             if (sending) ThinkingBubble()
-            SuggestedPrompts(prompts = suggestions, onPick = { input = it })
+            // A page's own questions (its header's coach button) come before the general starters, as on iOS.
+            SuggestedPrompts(prompts = chrome.cardSuggestions.ifEmpty { suggestions }, onPick = { input = it })
         } else {
             Column(Modifier.fillMaxWidth()) {
                 val lastAssistant = messages.lastOrNull { it.role == "assistant" }?.id
@@ -838,6 +838,13 @@ private fun ChatBubble(msg: ChatMsg, vm: CoachViewModel, groupStart: Boolean = t
                         }
                     }
                     menu()
+                }
+            }
+            // "Show me" (onboarding round 7): the place the reply named, through the one help funnel.
+            if (msg.showMeTarget != null && !(sending && isLastAssistant)) {
+                androidx.compose.material3.TextButton(onClick = { com.noop.ui.forge.ForgeHelpRequest.target = msg.showMeTarget },
+                                                      modifier = Modifier.padding(start = 26.dp)) {
+                    Text(msg.showMeLabel, style = NoopType.caption, color = Palette.accent)
                 }
             }
             if (msg.evidence.isNotEmpty()) EvidenceChain(msg, Modifier.padding(start = 34.dp))
@@ -1295,7 +1302,8 @@ internal fun RefreshModelsButton(
             )
         }
         Text(
-            if (refreshing) "Fetching…" else stringResource(R.string.cx_coach_refresh_models),
+            stringResource(if (refreshing) R.string.coach_fetching
+                           else R.string.cx_coach_refresh_models),
             style = NoopType.caption,
             color = if (active) Palette.textPrimary else Palette.textTertiary,
         )
@@ -1568,12 +1576,8 @@ private fun PrivacyNote(local: Boolean = false) {
     ) {
         Icon(Icons.Filled.Lock, contentDescription = null, tint = Palette.textTertiary, modifier = Modifier.size(13.dp))
         Text(
-            if (local)
-                "The coach talks only to the server URL you set. Point it at a local model to " +
-                    "keep everything on your device. Nothing is sent until you ask."
-            else
-                "Private by default: only your question and a short metrics summary are sent, " +
-                    "and only after you set a key.",
+            stringResource(if (local) R.string.coach_privacy_local
+                           else R.string.coach_privacy_default),
             style = NoopType.footnote,
             color = Palette.textTertiary,
         )
